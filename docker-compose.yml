@@ -44,6 +44,25 @@ x-service-env: &service-env
   AWS_PROFILE: ${LOCAL_AWS_PROFILE:-default}
   LOG_LEVEL: INFO
 
+# A worker's health check: the image's HEALTHCHECK probes :8000, which a worker never
+# serves, so this is ECS's instead (infra-live-backend/terraform/services.tf): unhealthy once
+# the heartbeat file common/heartbeat.py touches every 15 s is 60 s old (APP-06). A missing
+# file (the worker never started its loop) fails too. start_interval checks every 5 s until
+# the first pass, so `up --wait` isn't held for the 30 s interval.
+x-worker-healthcheck: &worker-healthcheck
+  test:
+    [
+      "CMD",
+      "python",
+      "-c",
+      "import os, sys, tempfile, time; sys.exit(time.time() - os.path.getmtime(os.path.join(tempfile.gettempdir(), 'worker-heartbeat')) > 60)",
+    ]
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 60s
+  start_interval: 5s
+
 x-service: &service
   restart: unless-stopped
   volumes:
@@ -273,8 +292,7 @@ services:
     pull_policy: never
     command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/auth.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m auth.worker"]
     environment: *auth-env
-    healthcheck:
-      disable: true
+    healthcheck: *worker-healthcheck
     <<: *service
 
   users:
@@ -300,8 +318,7 @@ services:
     pull_policy: never
     command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/users.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m users.worker"]
     environment: *users-env
-    healthcheck:
-      disable: true
+    healthcheck: *worker-healthcheck
     <<: *service
 
   children:
@@ -332,8 +349,7 @@ services:
     pull_policy: never
     command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/children.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m children.worker"]
     environment: *children-env
-    healthcheck:
-      disable: true
+    healthcheck: *worker-healthcheck
     <<: *service
 
   onboarding:
@@ -359,8 +375,7 @@ services:
     pull_policy: never
     command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/onboarding.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m onboarding.worker"]
     environment: *onboarding-env
-    healthcheck:
-      disable: true
+    healthcheck: *worker-healthcheck
     <<: *service
 
   discover:
@@ -397,8 +412,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3-flash}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
-    healthcheck:
-      disable: true
+    healthcheck: *worker-healthcheck
     <<: *service
 
   grow:
@@ -435,8 +449,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3-flash}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
-    healthcheck:
-      disable: true
+    healthcheck: *worker-healthcheck
     <<: *service
 
   transform:
@@ -478,8 +491,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3-flash}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
-    healthcheck:
-      disable: true
+    healthcheck: *worker-healthcheck
     <<: *service
 
   release:
@@ -516,8 +528,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3-flash}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
-    healthcheck:
-      disable: true
+    healthcheck: *worker-healthcheck
     <<: *service
 
   shared:
