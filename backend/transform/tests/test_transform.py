@@ -593,6 +593,79 @@ def test_a_save_needs_the_version_it_was_made_on(mongo_uri):
 
 
 @pytest.mark.live_service
+def test_a_first_save_still_applies_after_a_job_made_the_plan(mongo_uri):
+    # The Life Pathway page starts its jobs as it opens, after StartJourneyModal has read
+    # the plan (version 0, none yet): the job's new document mustn't make that save stale.
+    async def test(r: Running) -> None:
+        child = await r.ready_child()
+        assert (await r.http.get(_path(child), headers=auth_header())).json()["version"] == 0
+        started = await _start(r, child, "life_pathway", area_id="self_care")
+        assert started.status_code == 202
+        assert (await r.http.get(_path(child), headers=auth_header())).json()["version"] == 0
+        first = await _patch(r, child, version=0, ask="Building things")
+        assert first.status_code == 200, first.text
+        assert first.json()["version"] == 1 and first.json()["ask"] == "Building things"
+        again = await _patch(r, child, version=0, ask="y")  # the first save's base, again
+        assert again.status_code == 409 and _code(again) == "plan_changed"
+        assert await generation.process(r.runtime, llm_client(), await claim(r.db)) == "completed"
+        assert (await _patch(r, child, version=1, ask="y")).json()["version"] == 2
+
+    live(mongo_uri, test)
+
+
+@pytest.mark.live_service
+def test_a_job_finishes_on_a_plan_it_made_and_leaves_it_unsaved(mongo_uri):
+    # The job's document is at version 0 (the validator's minimum): writing its result
+    # mustn't be refused, nor count as the parent's save.
+    async def test(r: Running) -> None:
+        child = await r.ready_child()
+        assert (await _start(r, child, "life_pathway", area_id="self_care")).status_code == 202
+        assert await generation.process(r.runtime, llm_client(), await claim(r.db)) == "completed"
+        view = (await r.http.get(_path(child), headers=auth_header())).json()
+        (area,) = view["areas"]
+        assert view["version"] == 0 and area["life_pathway_generating"] is False
+        assert set(area["life_pathway_milestones"]) == {"y1", "y2", "y3", "y5", "y8", "y10"}
+        stored = await r.db[PLANS].find_one({"_id": child})
+        assert stored["version"] == 0 and "ask" not in stored
+        first = await _patch(r, child, version=0, ask="Building things")
+        assert first.status_code == 200 and first.json()["version"] == 1
+        (area,) = first.json()["areas"]
+        assert area["life_pathway_milestones"]["y1"]["title"] == "Year 0 title"  # kept
+
+    live(mongo_uri, test)
+
+
+@pytest.mark.live_service
+def test_a_save_that_loses_mid_update_is_a_409_and_changes_nothing(mongo_uri, monkeypatch):
+    # Both saves passed the version check on the plan a job made (version 0); the other
+    # one's update lands first, so this one's version-conditional update finds nothing.
+    async def test(r: Running) -> None:
+        child = await r.ready_child()
+        assert (await _start(r, child, "life_pathway", area_id="self_care")).status_code == 202
+        real = main.is_tombstoned
+        mongo: MongoClient[dict[str, Any]] = MongoClient(mongo_uri)
+        raced: list[bool] = []
+
+        async def other_save_first(*args: Any, **kwargs: Any) -> bool:
+            if not raced:
+                raced.append(True)
+                mongo[r.db.name][PLANS].update_one(
+                    {"_id": child, "version": 0},
+                    {"$set": {"ask": "Theirs"}, "$inc": {"version": 1}},
+                )
+            return await real(*args, **kwargs)
+
+        monkeypatch.setattr(main, "is_tombstoned", other_save_first)
+        lost = await _patch(r, child, version=0, ask="Mine", applied={"a": True})
+        mongo.close()
+        assert raced and lost.status_code == 409 and _code(lost) == "plan_changed"
+        stored = await r.db[PLANS].find_one({"_id": child})
+        assert stored["version"] == 1 and stored["ask"] == "Theirs" and "applied" not in stored
+
+    live(mongo_uri, test)
+
+
+@pytest.mark.live_service
 def test_two_devices_saving_at_once_lose_nothing(mongo_uri):
     async def test(r: Running) -> None:
         child = await r.ready_child()

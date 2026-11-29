@@ -284,7 +284,7 @@ class AreaView(BaseModel):
 
 
 class Transform(BaseModel):
-    # What PATCH must send back: `0` until the plan's first save or job.
+    # What PATCH must send back: `0` until the plan's first save (a job's alone keeps it 0).
     version: int
     areas: list[AreaView]
     ask: str | None

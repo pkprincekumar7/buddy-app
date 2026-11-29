@@ -156,8 +156,11 @@ async def start(
         location=child["location"],
         target=target(child["_id"], kind, area_id),
         input_version=input_version,
-        # A new plan document: what the parent's first save would have made.
-        target_on_insert={"event_set": False, "version": 1},
+        # A new plan document, at version 0: the parent hasn't saved yet, so the first
+        # PATCH (made on the 0 a GET before this job saw) still applies. A version 1 here
+        # made that save `409 plan_changed` (the Life Pathway's jobs start as its page
+        # opens, after StartJourneyModal has read the plan).
+        target_on_insert={"event_set": False, "version": 0},
         target_status=None,
     )
 

@@ -73,7 +73,8 @@ PLANS_VALIDATOR: dict[str, Any] = {
             "photos": _MAP,
             "active_jobs": _MAP,
             "completed_at": _DATE,
-            "version": {"bsonType": ["int", "long"], "minimum": 1},
+            # 0 while only a job has written the plan (generation.start); each save adds 1.
+            "version": {"bsonType": ["int", "long"], "minimum": 0},
             "created_at": _DATE,
             "updated_at": _DATE,
             "schema_version": {"bsonType": ["int", "long"]},
