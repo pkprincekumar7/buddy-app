@@ -154,6 +154,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/children/{id}/intros": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Child Intros
+         * @description Which of the child's intros have played (parents only; child view uses the parent's session): each plays once per child, on any device.
+         */
+        get: operations["child_intros_api_v1_children__id__intros_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/children/{id}/intros/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Intro
+         * @description Record that one of the child's intros is done: played to the end, or skipped (parents only). Marking one already done changes nothing.
+         */
+        post: operations["mark_intro_api_v1_children__id__intros__key__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -255,6 +295,14 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** Intros */
+        Intros: {
+            /**
+             * Seen
+             * @description The child's intros that are done (played to the end, or skipped), on any device: `circles` (the circles' entrance), `grow` and `transform` (parent view's entry videos), `kids_grow` and `kids_transform` (child view's).
+             */
+            seen: ("circles" | "grow" | "transform" | "kids_grow" | "kids_transform")[];
         };
         /** KidActivity */
         KidActivity: {
@@ -750,6 +798,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KidActivity"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    child_intros_api_v1_children__id__intros_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The child's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Intros"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_intro_api_v1_children__id__intros__key__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The child's id */
+                id: string;
+                /** @description The intro that is done */
+                key: "circles" | "grow" | "transform" | "kids_grow" | "kids_transform";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Intros"];
                 };
             };
             /** @description Validation Error */

@@ -32,6 +32,7 @@ from pymongo import ASCENDING, ReturnDocument
 from pymongo.asynchronous.client_session import AsyncClientSession
 
 from children.app import kids
+from children.app.intros import CHILD_INTROS
 from children.app.kids import KID_ACTIVITY
 from children.app.runtime import SERVICE, Runtime
 from children.app.store import CHILDREN, snapshot
@@ -215,6 +216,10 @@ async def purge_one(runtime: Runtime, doc: Mapping[str, Any]) -> bool:
         await runtime.db[KID_ACTIVITY].delete_one(
             {"_id": doc["_id"], "location": doc["location"]}, session=session
         )
+        # And which of their intros have played (children/app/intros.py).
+        await runtime.db[CHILD_INTROS].delete_one(
+            {"_id": doc["_id"], "location": doc["location"]}, session=session
+        )
         # Its earlier snapshots (names, progress) go with it; child.deleted stays.
         await delete_child_events(
             runtime.db, location=doc["location"], child_id=doc["_id"], session=session
@@ -311,6 +316,7 @@ async def delete_user(runtime: Runtime, received: ReceivedEvent) -> int:
         child_ids = [doc["_id"] for doc in docs]
         await runtime.db[CHILDREN].delete_many(selector, session=session)
         await runtime.db[KID_ACTIVITY].delete_many(selector, session=session)
+        await runtime.db[CHILD_INTROS].delete_many(selector, session=session)
         await upload_tracking.forget_children(
             runtime.db, child_ids, location=location, session=session
         )

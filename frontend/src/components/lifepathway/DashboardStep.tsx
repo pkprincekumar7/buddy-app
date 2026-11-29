@@ -1064,6 +1064,7 @@ function ActivityField({
           <button
             type="button"
             onClick={() => progress.decCount(key, step)}
+            aria-label="Take one off"
             className="flex h-8 w-8 items-center justify-center rounded-[10px]"
             style={{
               cursor: 'pointer',

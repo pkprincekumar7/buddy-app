@@ -625,8 +625,9 @@ inventory row's test name into `FLOWS.md` as each test lands.
   unrun branches after each phase; each is either a missing test or dead code.
 - Don't gate CI on the percentage until phase 4 is done; then fail below the reached level
   (a ratchet), so it can only go up. **In place since phase 4**: CI and `check.sh` run
-  `npm run test:e2e:ci` (coverage, then `e2e/coverage-floor.mjs`), floor 90% of lines as
-  `coverage-summary.json` counts them (the console table shows about 2 points more).
+  `npm run test:e2e:ci` (coverage, then `e2e/coverage-floor.mjs`), floor 92% of lines as
+  `coverage-summary.json` counts them (the console table shows about 2 points more); raised
+  from 90% with the CON-02, dashboard, voice and journey tests (2026-11-29, 92.6% reached).
 
 ---
 

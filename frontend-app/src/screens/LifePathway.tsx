@@ -102,7 +102,11 @@ export default function LifePathway() {
       void navigate('/Home', { replace: true });
     }
   }, [childId, redirectCode, navigate]);
-  const [showSplash, startTimer] = useStageSplash(0);
+  // Transform's entry video: once per child, on any device (lib/intros.ts).
+  const [showSplash, startTimer, splashWaiting] = useStageSplash(0, {
+    childId,
+    key: 'transform',
+  });
   const { setSuppressed: setAmbientSuppressed } = useAmbientAudio();
 
   // The journey's shared ambient bed plays through this page automatically —
@@ -398,7 +402,9 @@ export default function LifePathway() {
         />
       )}
 
-      {showSplash && <StageSplash stage={4} onReady={startTimer} />}
+      {showSplash && (
+        <StageSplash stage={4} waiting={splashWaiting} onReady={startTimer} />
+      )}
     </View>
   );
 }

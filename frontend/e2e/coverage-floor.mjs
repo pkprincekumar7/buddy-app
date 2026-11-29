@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 
 // From coverage-summary.json, which counts lines its own way (the console table shows ~2 points more).
-const FLOOR = 90;
+const FLOOR = 92;
 const summary = JSON.parse(
   readFileSync(new URL('../coverage/coverage-summary.json', import.meta.url), 'utf8'),
 );

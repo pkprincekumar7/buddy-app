@@ -13,6 +13,8 @@ export type Child = Schemas['Child'];
 export type ChildIn = Schemas['ChildIn'];
 export type ChildPatch = Schemas['ChildPatch'];
 export type Progress = Schemas['Progress'];
+/** An intro that plays once per child: an entry video, or the circles' entrance. */
+export type IntroKey = Schemas['Intros']['seen'][number];
 export type ChildSort = 'created_at' | '-created_at' | 'name' | '-name';
 
 /** What children accepts for a photo; it refuses anything else when the photo is saved. */
@@ -63,6 +65,19 @@ export const children = {
   visitConnect: async (id: string): Promise<Progress> =>
     (await unwrap(services.children.POST('/api/v1/children/{id}/connect/visit', byId(id))))
       .progress,
+
+  /** Which of the child's intros have played, on any device (lib/intros.ts). */
+  intros: async (id: string): Promise<IntroKey[]> =>
+    (await unwrap(services.children.GET('/api/v1/children/{id}/intros', byId(id)))).seen,
+  /** Records that an intro is done (played to the end, or skipped): once per child. */
+  markIntro: async (id: string, key: IntroKey): Promise<IntroKey[]> =>
+    (
+      await unwrap(
+        services.children.POST('/api/v1/children/{id}/intros/{key}', {
+          params: { path: { id, key } },
+        }),
+      )
+    ).seen,
 };
 
 /** What the screens show for a refusal, matched on `detail.code`. */

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { CHILD_ID, aChild, aPersonality, anOnboarding, progressThrough } from '../data/builders';
 import { expect, test } from '../fixtures';
-import { stubMedia, stubUploads } from '../helpers/page';
+import { spoken, stubMedia, stubSpeechRecognition, stubUploads } from '../helpers/page';
 
 // Adding a child and the onboarding chat (e2e/FLOWS.md, ONB-01 to ONB-08), each write
 // checked against what the app sent.
@@ -266,6 +266,69 @@ test.describe('the chat', () => {
     await page.getByRole('button', { name: 'Stop recording' }).click();
     await expect(page.getByRole('textbox').first()).toHaveValue(/She loves drawing maps/);
     expect(api.callsTo('POST /speech/transcriptions')).toHaveLength(1);
+  });
+
+  test("ONB-05 the browser's own speech recognition fills the box, with no upload", async ({
+    api,
+    page,
+  }) => {
+    await stubSpeechRecognition(page, { transcript: 'She builds cities out of blocks' });
+    await page.goto(`/ConversationalOnboarding/${CHILD_ID}`);
+    await page.getByRole('button', { name: 'Start voice input' }).click();
+    await expect(page.getByRole('textbox').first()).toHaveValue(/She builds cities out of blocks/);
+    expect(api.callsTo('POST /speech/transcriptions')).toHaveLength(0);
+  });
+
+  test("ONB-05 the browser's speech recognition, stopped while it listens", async ({ page }) => {
+    await stubSpeechRecognition(page, 'listening');
+    await page.goto(`/ConversationalOnboarding/${CHILD_ID}`);
+    await page.getByRole('button', { name: 'Start voice input' }).click();
+    await page.getByRole('button', { name: 'Stop recording' }).click();
+    await expect(page.getByRole('button', { name: 'Start voice input' })).toBeVisible();
+    await expect(page.getByRole('textbox').first()).toHaveValue('');
+  });
+
+  for (const [what, outcome, message] of [
+    [
+      'refused',
+      { error: 'not-allowed' },
+      'Microphone access was denied. Please allow mic access and try again.',
+    ],
+    [
+      'offline',
+      { error: 'network' },
+      'Speech recognition needs a network connection. Please try again.',
+    ],
+    ['failing', { error: 'no-speech' }, 'Speech recognition failed. Please try again.'],
+    ['that will not start', 'throws', 'Could not start voice input. Please try again.'],
+  ] as const)
+    test(`ONB-05 the browser's speech recognition ${what} says so`, async ({ page }) => {
+      await stubSpeechRecognition(page, outcome);
+      await page.goto(`/ConversationalOnboarding/${CHILD_ID}`);
+      await page.getByRole('button', { name: 'Start voice input' }).click();
+      await expect(page.getByText(message)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Start voice input' })).toBeVisible();
+    });
+
+  test('ONB-04 with voice on, Ivy says her hello, then reads each question', async ({
+    api,
+    page,
+  }) => {
+    api.set('GET /users/{user_id}/preferences', { body: { tts_enabled: true } });
+    // The voices load a moment after the page, as in a real browser: Ivy waits for them.
+    await page.addInitScript(() => {
+      window.speechSynthesis.addEventListener = ((type: string, listener: () => void) => {
+        if (type === 'voiceschanged') setTimeout(listener, 50);
+      }) as typeof window.speechSynthesis.addEventListener;
+    });
+    await page.goto(`/ConversationalOnboarding/${CHILD_ID}`);
+    await expect
+      .poll(async () => (await spoken(page)).join(' | '))
+      .toContain("Hi, I am Ivy. Let's transform your child to their superpower personality.");
+    // The first question, read out without its line breaks or emoji.
+    await expect
+      .poll(async () => (await spoken(page)).join(' | '), { timeout: 15_000 })
+      .toMatch(/Let's now explore what makes \S+ unique\. Mention the top 3 strengths/);
   });
 
   test('ONB-05 a refused microphone says so', async ({ api, page }) => {

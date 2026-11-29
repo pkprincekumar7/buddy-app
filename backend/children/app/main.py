@@ -9,6 +9,8 @@ endpoint is in docs/auth-users-split-api.md:
 - `POST /api/v1/children/{id}/connect/visit`: served here until a connect service exists;
 - `GET /api/v1/children/{id}/kids` and `POST …/kids/events`: what the child does in child
   view (`kid_activity`, children/app/kids.py; docs/child-view-build-plan.md, 2.1);
+- `GET /api/v1/children/{id}/intros` and `POST …/intros/{key}`: which of the child's entry
+  videos are done (played or skipped), on any device (`child_intros`, children/app/intros.py);
 - `GET /internal/children/{id}`: the circles' read-through for their child_access copy.
 
 **Ownership (12.3):** a parent's queries filter by their own `{location, user_id}`, so
@@ -37,7 +39,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from pymongo.asynchronous.client_session import AsyncClientSession
 
-from children.app import kids
+from children.app import intros, kids
+from children.app.intros import CHILD_INTROS, IntroKey
 from children.app.kids import KID_ACTIVITY
 from children.app.runtime import SERVICE, Runtime
 from children.app.store import (
@@ -928,6 +931,79 @@ async def kid_event(
 
     await _transaction(runtime, write)
     return _kid_view(result["doc"], today)
+
+
+class Intros(BaseModel):
+    seen: list[IntroKey] = Field(
+        description="The child's intros that are done (played to the end, or skipped), on any "
+        "device: "
+        "`circles` (the circles' entrance), `grow` and `transform` (parent view's entry "
+        "videos), `kids_grow` and `kids_transform` (child view's)."
+    )
+
+
+IntroKeyPath = Annotated[IntroKey, Path(description="The intro that is done")]
+
+
+async def _intros_doc(
+    runtime: Runtime, child: Mapping[str, Any], session: AsyncClientSession | None = None
+) -> dict[str, Any] | None:
+    return await runtime.db[CHILD_INTROS].find_one(
+        {"_id": child["_id"], "location": child["location"]}, session=session
+    )
+
+
+@router.get(
+    "/{id}/intros",
+    dependencies=[Depends(per_user("60/minute"))],
+    description="Which of the child's intros have played (parents only; child view uses "
+    "the parent's session): each plays once per child, on any device.",
+)
+async def child_intros(id: ChildId, runtime: Ready, caller: SignedIn) -> Intros:
+    _parents_only(caller)
+    child = await _owned(runtime, caller, id)
+    return Intros(seen=intros.seen(await _intros_doc(runtime, child)))
+
+
+@router.post(
+    "/{id}/intros/{key}",
+    dependencies=[Depends(per_user("60/minute"))],
+    description="Record that one of the child's intros is done: played to the end, or "
+    "skipped (parents only). Marking one already done changes nothing.",
+)
+async def mark_intro(id: ChildId, key: IntroKeyPath, runtime: Ready, caller: SignedIn) -> Intros:
+    _parents_only(caller)
+    child = await _owned(runtime, caller, id)
+    db = runtime.db
+    now = datetime.now(UTC)
+    result: dict[str, Any] = {}
+
+    async def write(session: AsyncClientSession) -> None:
+        # Not for a child or account being deleted: their tombstones, behind their guards,
+        # so a deletion in flight and this write conflict and one runs again.
+        stones = [tombstone_key("user", child["user_id"]), tombstone_key("child", id)]
+        await write_guards(db, stones, location=child["location"], session=session)
+        if await is_tombstoned(db, stones, session, location=child["location"]):
+            raise _not_found()
+        live = await db[CHILDREN].find_one(
+            {"_id": id, "location": child["location"], "is_deleted": False}, session=session
+        )
+        if live is None:
+            raise _not_found()
+        await db[CHILD_INTROS].update_one(
+            {"_id": id, "location": child["location"]},
+            {
+                "$addToSet": {"seen": key},
+                "$set": {"updated_at": now},
+                "$setOnInsert": intros.on_insert(child["user_id"], child["location"], now),
+            },
+            upsert=True,
+            session=session,
+        )
+        result["doc"] = await _intros_doc(runtime, child, session)
+
+    await _transaction(runtime, write)
+    return Intros(seen=intros.seen(result["doc"]))
 
 
 app.include_router(health_router)

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { rgb } from '@/theme';
 import { useHideAppBar } from '@/lib/appBar';
 import { Portal } from '@/components/ui/portal';
@@ -7,6 +7,8 @@ import Animated, { Easing, Keyframe } from 'react-native-reanimated';
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { env } from '@/lib/env';
+import { Pressable } from '@/components/ui/pressable';
+import type { SplashEnd } from '@/hooks/useStageSplash';
 
 /**
  * Full-screen stage splash — image for most stages, video for stages 1, 2, 4, and 7.
@@ -17,6 +19,11 @@ import { env } from '@/lib/env';
  *   splash to dismiss it, and the exiting animation fades it out (0.5s).
  * Video: the splash fades in (0.5s); the video fades in once playing, plays
  *   once unmuted, and onReady() fires on end (pass delay=0 to useStageSplash).
+ *   onReady says how it ended (`SplashEnd`): `ended`, `skipped` (the Skip button, shown a
+ *   moment after the video starts) or `failed` (it wouldn't load).
+ *
+ * While `waiting` (it isn't known yet whether this intro is done: useStageSplash), only the
+ * backdrop shows: no video starts that might be cut off a moment later.
  */
 
 const VIDEO_STAGES = new Set([1, 2, 4, 7]);
@@ -38,15 +45,20 @@ interface StageSplashProps {
    *  even if it runs longer. Fitted like every stage video (not the prototype's cover, which
    *  zooms it). */
   portal?: boolean;
-  onReady?: () => void;
+  /** Only the backdrop, no video yet (useStageSplash's `waiting`). */
+  waiting?: boolean;
+  onReady?: (how: SplashEnd) => void;
 }
 
 /** How long the Discover portal plays before it moves on. */
 const PORTAL_MS = 3000;
+/** How long a video plays before its Skip button shows: a tap on the way in isn't a skip. */
+const SKIP_AFTER_MS = 1000;
 
 export default function StageSplash({
   stage,
   portal = false,
+  waiting = false,
   onReady,
 }: StageSplashProps) {
   // No app bar behind the splash: the page it opens over shows none until it's revealed.
@@ -66,7 +78,7 @@ export default function StageSplash({
         exiting={CONTAINER_OUT}
         className="flex-1 bg-background"
       >
-        {isVideo ? (
+        {waiting ? null : isVideo ? (
           <VideoSplash uri={`${base}.mp4`} portal={portal} onReady={onReady} />
         ) : (
           <ImageSplash uri={`${base}.png`} stage={stage} onReady={onReady} />
@@ -100,16 +112,21 @@ function VideoSplash({
 }: {
   uri: string;
   portal: boolean;
-  onReady?: () => void;
+  onReady?: (how: SplashEnd) => void;
 }) {
   const firedRef = useRef(false);
   const [videoReady, setVideoReady] = useState(false);
+  const [canSkip, setCanSkip] = useState(false);
 
-  const handleEnded = useCallback(() => {
-    if (firedRef.current) return;
-    firedRef.current = true;
-    onReady?.();
-  }, [onReady]);
+  const finish = useCallback(
+    (how: SplashEnd) => {
+      if (firedRef.current) return;
+      firedRef.current = true;
+      onReady?.(how);
+    },
+    [onReady],
+  );
+  const handleEnded = useCallback(() => finish('ended'), [finish]);
 
   const player = useVideoPlayer(uri, p => {
     p.loop = false;
@@ -123,8 +140,14 @@ function VideoSplash({
   useEventListener(player, 'playToEnd', handleEnded);
   // A failed load would otherwise leave the caller's content hidden forever (web: onError).
   useEventListener(player, 'statusChange', ({ status }) => {
-    if (status === 'error') handleEnded();
+    if (status === 'error') finish('failed');
   });
+  // The Skip button, a moment after the video shows.
+  useEffect(() => {
+    if (!videoReady) return;
+    const id = setTimeout(() => setCanSkip(true), SKIP_AFTER_MS);
+    return () => clearTimeout(id);
+  }, [videoReady]);
   // The portal moves on 3 s after the video shows, as the prototype's does, however long the
   // video is. Counted from then, not from mount: a slow load would otherwise use up the 3 s
   // before anything is seen.
@@ -152,9 +175,40 @@ function VideoSplash({
         nativeControls={false}
       />
       {portal ? <View pointerEvents="none" style={PORTAL_GLOW} /> : null}
+      {canSkip ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Skip video"
+          onPress={() => {
+            player.pause();
+            finish('skipped');
+          }}
+          style={SKIP_BUTTON}
+        >
+          <Text style={SKIP_TEXT}>Skip</Text>
+        </Pressable>
+      ) : null}
     </Animated.View>
   );
 }
+
+const SKIP_BUTTON = {
+  position: 'absolute',
+  right: 24,
+  bottom: 40,
+  paddingHorizontal: 20,
+  paddingVertical: 10,
+  borderRadius: 999,
+  backgroundColor: 'rgba(0,0,0,0.45)',
+  borderWidth: 1,
+  borderColor: 'rgba(255,255,255,0.35)',
+} as const;
+const SKIP_TEXT = {
+  color: 'rgba(255,255,255,0.92)',
+  fontSize: 14,
+  fontWeight: '600',
+  letterSpacing: 0.5,
+} as const;
 
 function ImageSplash({
   uri,
@@ -163,7 +217,7 @@ function ImageSplash({
 }: {
   uri: string;
   stage: number;
-  onReady?: () => void;
+  onReady?: (how: SplashEnd) => void;
 }) {
   const [imageReady, setImageReady] = useState(false);
   const firedRef = useRef(false);
@@ -172,7 +226,7 @@ function ImageSplash({
     setImageReady(true);
     if (firedRef.current) return;
     firedRef.current = true;
-    onReady?.();
+    onReady?.('ended');
   }, [onReady]);
 
   useEffect(() => () => void (firedRef.current = true), []);

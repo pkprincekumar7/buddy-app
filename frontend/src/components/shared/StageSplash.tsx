@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { useHideAppBar } from '@/lib/appBar';
+import type { SplashEnd } from '@/hooks/useStageSplash';
 
 /**
  * Full-screen stage splash — image for most stages, video for stages 1, 2, 4, and 7.
@@ -14,6 +15,11 @@ import { useHideAppBar } from '@/lib/appBar';
  *   Splash fades in (0.3s). Video element fades in when buffered (onCanPlay).
  *   Plays once unmuted. onReady() fires on end so parent can dismiss immediately
  *   (pass delay=0 to useStageSplash). Splash fades out over 0.5s.
+ *   onReady says how it ended (`SplashEnd`): `ended`, `skipped` (the Skip button, shown a
+ *   moment after the video starts), `failed` (it wouldn't load) or `blocked` (autoplay).
+ *
+ * While `waiting` (it isn't known yet whether this intro has played: useStageSplash), only
+ * the backdrop shows: no video starts that might be cut off a moment later.
  */
 
 const VIDEO_STAGES = new Set([1, 2, 4, 7]);
@@ -24,13 +30,22 @@ interface StageSplashProps {
    *  onReady fires 3 s after it shows even if it runs longer. Fitted like every stage video
    *  (not the prototype's cover, which zooms it). */
   portal?: boolean;
-  onReady?: () => void;
+  /** Only the backdrop, no video yet (useStageSplash's `waiting`). */
+  waiting?: boolean;
+  onReady?: (how: SplashEnd) => void;
 }
 
 /** How long the Discover portal plays before it moves on. */
 const PORTAL_MS = 3000;
+/** How long a video plays before its Skip button shows: a tap on the way in isn't a skip. */
+const SKIP_AFTER_MS = 1000;
 
-export default function StageSplash({ stage, portal = false, onReady }: StageSplashProps) {
+export default function StageSplash({
+  stage,
+  portal = false,
+  waiting = false,
+  onReady,
+}: StageSplashProps) {
   const padded = String(stage).padStart(2, '0');
   const isVideo = VIDEO_STAGES.has(stage);
   const theme = 'dark';
@@ -45,7 +60,7 @@ export default function StageSplash({ stage, portal = false, onReady }: StageSpl
       transition={{ duration: 0.5, ease: 'easeInOut' }}
       className="fixed inset-0 z-[100] bg-background"
     >
-      {isVideo ? (
+      {waiting ? null : isVideo ? (
         <VideoSplash
           src={`/app-assets/avatars/stage-${padded}-${theme}.mp4`}
           portal={portal}
@@ -71,17 +86,29 @@ function VideoSplash({
 }: {
   src: string;
   portal: boolean;
-  onReady?: () => void;
+  onReady?: (how: SplashEnd) => void;
 }) {
   const firedRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoReady, setVideoReady] = useState(false);
+  const [canSkip, setCanSkip] = useState(false);
 
-  const handleEnded = useCallback(() => {
-    if (firedRef.current) return;
-    firedRef.current = true;
-    onReady?.();
-  }, [onReady]);
+  const finish = useCallback(
+    (how: SplashEnd) => {
+      if (firedRef.current) return;
+      firedRef.current = true;
+      onReady?.(how);
+    },
+    [onReady],
+  );
+  const handleEnded = useCallback(() => finish('ended'), [finish]);
+
+  // The Skip button, a moment after the video shows.
+  useEffect(() => {
+    if (!videoReady) return;
+    const id = setTimeout(() => setCanSkip(true), SKIP_AFTER_MS);
+    return () => clearTimeout(id);
+  }, [videoReady]);
 
   // Unmuted autoplay is frequently blocked by the browser (most reliably on a
   // plain page load/refresh, rather than after in-app navigation) — a blocked
@@ -92,9 +119,9 @@ function VideoSplash({
   useEffect(() => {
     videoRef.current?.play().catch((err: unknown) => {
       console.warn('[StageSplash] Autoplay blocked, skipping splash:', err);
-      handleEnded();
+      finish('blocked');
     });
-  }, [handleEnded]);
+  }, [finish]);
 
   // The portal moves on 3 s after the video shows, as the prototype's does, however long the
   // video is. Counted from then, not from mount: a slow load would otherwise use up the 3 s
@@ -114,7 +141,7 @@ function VideoSplash({
       playsInline
       onCanPlay={() => setVideoReady(true)}
       onEnded={handleEnded}
-      onError={handleEnded}
+      onError={() => finish('failed')}
       style={{
         opacity: videoReady ? 1 : 0,
         transition: 'opacity 0.4s ease',
@@ -122,11 +149,29 @@ function VideoSplash({
       className={cn('h-full w-full object-contain', portal && 'stage-portal-video')}
     />
   );
-  if (!portal) return video;
+  const skip = canSkip && (
+    <button
+      type="button"
+      onClick={() => {
+        videoRef.current?.pause();
+        finish('skipped');
+      }}
+      className="absolute bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-6 rounded-full px-5 py-2.5 text-sm font-semibold tracking-wide"
+      style={{
+        background: 'rgb(0 0 0 / .45)',
+        border: '1px solid rgb(255 255 255 / .35)',
+        color: 'rgb(255 255 255 / .92)',
+        backdropFilter: 'blur(6px)',
+      }}
+    >
+      Skip
+    </button>
+  );
   return (
     <>
       {video}
-      <div className="stage-portal-glow" aria-hidden="true" />
+      {portal && <div className="stage-portal-glow" aria-hidden="true" />}
+      {skip}
     </>
   );
 }
@@ -140,13 +185,13 @@ function ImageSplash({
 }: {
   src: string;
   stage: number;
-  onReady?: () => void;
+  onReady?: (how: SplashEnd) => void;
 }) {
   const [imageReady, setImageReady] = useState(false);
 
   const handleLoad = useCallback(() => {
     setImageReady(true);
-    onReady?.();
+    onReady?.('ended');
   }, [onReady]);
 
   return (

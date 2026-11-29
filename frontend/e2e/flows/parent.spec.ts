@@ -112,6 +112,139 @@ test.describe('Connect', () => {
       await expect(page.getByRole('dialog')).toContainText('Quest done: Draw your street');
     });
 
+  for (const channel of ['WhatsApp', 'Instagram', 'Twitter'] as const)
+    test(`CON-02 the ${channel} share's Copy puts the join link on the clipboard`, async ({
+      page,
+    }) => {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.goto(`/Connect/${C}`);
+      await page.getByRole('button', { name: channel, exact: true }).click();
+      const modal = page.getByRole('dialog');
+      // The link card (and, where the text names it, the message's own link) opens the site.
+      const links = modal.getByRole('link', { name: /superpower\.app\/join\/asha$/ });
+      await expect(links.first()).toBeVisible();
+      for (const link of await links.all())
+        await expect(link).toHaveAttribute('href', 'https://superpower.app/join/asha');
+      await modal.getByRole('button', { name: 'Copy', exact: true }).click();
+      await expect(page.getByText('Join link copied')).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+        'https://superpower.app/join/asha',
+      );
+    });
+
+  test('CON-02 WhatsApp: the message, choosing the chats, Send, then Done', async ({ page }) => {
+    await page.goto(`/Connect/${C}`);
+    await page.getByRole('button', { name: 'WhatsApp', exact: true }).click();
+    const modal = page.getByRole('dialog');
+    await expect(modal).toContainText(
+      "Join Superpower for free and see your child's transformation: https://superpower.app/join/asha",
+    );
+    // Each chat is named by its initials, then its name.
+    const chat = (name: string) =>
+      modal.getByRole('checkbox', { name: new RegExp(`\\b${name}\\b`) });
+    const send = modal.getByRole('button', { name: 'Send', exact: true });
+    // Family is picked to start with.
+    await expect(chat('Family')).toHaveAttribute('aria-checked', 'true');
+    await expect(modal).toContainText('1 chat selected');
+    await chat('Grandparents').click();
+    await expect(modal).toContainText('2 chats selected');
+    // None picked: nothing to send.
+    await chat('Family').click();
+    await chat('Grandparents').click();
+    await expect(modal).toContainText('Choose at least one');
+    await expect(send).toBeDisabled();
+    // From the keyboard too.
+    await chat('Cousins').focus();
+    await page.keyboard.press(' ');
+    await chat('Coach Raghav').focus();
+    await page.keyboard.press('Enter');
+    await expect(modal).toContainText('2 chats selected');
+    await send.click();
+    await expect(modal.getByText('Sent on WhatsApp')).toBeVisible();
+    await expect(modal).toContainText('Cousins, Coach Raghav will see it in a moment.');
+    await modal.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    // Opened again, it starts over: Family alone.
+    await page.getByRole('button', { name: 'WhatsApp', exact: true }).click();
+    await expect(chat('Family')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('dialog')).toContainText('1 chat selected');
+  });
+
+  test('CON-02 Instagram: each destination, a backdrop, Share, Share again, then Done', async ({
+    page,
+  }) => {
+    await page.goto(`/Connect/${C}`);
+    await page.getByRole('button', { name: 'Instagram', exact: true }).click();
+    const modal = page.getByRole('dialog');
+    const dest = (name: string) => modal.getByRole('button', { name: new RegExp(`^${name}`) });
+    // Your story first: a story frame with the link sticker.
+    await expect(modal).toContainText('Join Superpower link sticker added');
+    await expect(modal).toContainText('9:16 story frame');
+    await expect(modal.getByRole('button', { name: 'Add to story' })).toBeVisible();
+    await dest('Close friends').click();
+    await expect(modal.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
+    await dest('Feed post').click();
+    await expect(modal).toContainText('4:5 feed post');
+    await expect(modal).toContainText('Join link included in the caption');
+    await expect(modal.getByRole('button', { name: 'Post', exact: true })).toBeVisible();
+    // A direct message: the caption is the message, sent after picking the chats.
+    await dest('Direct message').focus();
+    await page.keyboard.press('Enter');
+    await expect(modal).toContainText('Join link included in the message');
+    await expect(modal.getByText('Message', { exact: true })).toBeVisible();
+    // A backdrop: the first to start with, then the one picked (by click and by keyboard).
+    const backdrop = (n: number) => modal.getByRole('button', { name: `Backdrop ${n}` });
+    await expect(backdrop(1)).toHaveAttribute('aria-pressed', 'true');
+    await backdrop(3).click();
+    await expect(backdrop(3)).toHaveAttribute('aria-pressed', 'true');
+    await expect(backdrop(1)).toHaveAttribute('aria-pressed', 'false');
+    await backdrop(2).focus();
+    await page.keyboard.press('Enter');
+    await expect(backdrop(2)).toHaveAttribute('aria-pressed', 'true');
+    await expect(backdrop(3)).toHaveAttribute('aria-pressed', 'false');
+    await modal.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(modal.getByText('Ready to send')).toBeVisible();
+    await expect(modal).toContainText('Choose the chats on the next screen inside Instagram.');
+    await modal.getByRole('button', { name: 'Share again' }).click();
+    await expect(modal.getByRole('button', { name: 'Next', exact: true })).toBeVisible();
+    await modal.getByRole('button', { name: 'Next', exact: true }).click();
+    await modal.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+  });
+
+  test('CON-02 Twitter: tags, the audience, Post, Edit and repost, then Done', async ({ page }) => {
+    await page.goto(`/Connect/${C}`);
+    await page.getByRole('button', { name: 'Twitter', exact: true }).click();
+    const modal = page.getByRole('dialog');
+    const tag = (name: string) => modal.getByRole('button', { name, exact: true });
+    await expect(modal).toContainText('Quest done: Draw your street');
+    // A tag goes on the end of the post, and comes off again.
+    await tag('#Superpower').click();
+    await tag('#SmallWins').focus();
+    await page.keyboard.press('Enter');
+    await expect(modal).toContainText(/superpower\.app\/join\/asha #Superpower #SmallWins/);
+    await tag('#Superpower').click();
+    await expect(modal).not.toContainText('#Superpower #SmallWins');
+    await expect(modal).toContainText(/join\/asha #SmallWins/);
+    // Everyone to start with; the Circle only after a tap.
+    const audience = modal.getByRole('button', { name: /^Everyone/ });
+    await audience.click();
+    await expect(modal.getByRole('button', { name: /^Circle only/ })).toBeVisible();
+    await modal.getByRole('button', { name: 'Post', exact: true }).click();
+    await expect(modal.getByText('Posted on Twitter')).toBeVisible();
+    await expect(modal).toContainText('Your Circle can see it. It will not appear in retweets.');
+    // Back to the post as it was.
+    await modal.getByRole('button', { name: 'Edit and repost' }).click();
+    await expect(modal).toContainText(/join\/asha #SmallWins/);
+    await modal.getByRole('button', { name: 'Post', exact: true }).click();
+    await modal.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    // Opened again, the post is back to its own text: no tags on the end.
+    await page.getByRole('button', { name: 'Twitter', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('superpower.app/join/asha');
+    await expect(page.getByRole('dialog')).not.toContainText(/join\/asha #/);
+  });
+
   test('CON-03 the visit is recorded once', async ({ api, page }) => {
     await page.goto(`/Connect/${C}`);
     await expect(page.getByRole('heading', { name: 'Share Asha’s wins' })).toBeVisible();

@@ -192,7 +192,11 @@ export default function LifePathway() {
       void navigate('/Home', { replace: true });
     }
   }, [childId, redirectCode, navigate]);
-  const [showSplash, startTimer] = useStageSplash(0);
+  // Transform's entry video: once per child, on any device (lib/intros.ts).
+  const [showSplash, startTimer, splashWaiting] = useStageSplash(0, {
+    childId,
+    key: 'transform',
+  });
   const { setSuppressed: setAmbientSuppressed } = useAmbientAudio();
 
   // Measured width of the 90-day rail, so its labels can hold a constant rendered
@@ -1742,20 +1746,24 @@ export default function LifePathway() {
                 </button>
               </section>
             </main>
-
-            <StartJourneyModal
-              open={showStartJourneyModal}
-              onClose={closeStartJourneyModal}
-              childName={childName}
-              childGender={gender}
-              childId={childId}
-            />
           </div>
+        )}
+        {/* Outside the keyed content above, which remounts as the splash ends: the popup's
+            plan (useNinetyDayPlan) is read and its generations joined once, not again. A
+            Radix dialog, so it renders into the body wherever it sits. */}
+        {!isLoading && childId && !redirectCode && !loadFailed && (
+          <StartJourneyModal
+            open={showStartJourneyModal}
+            onClose={closeStartJourneyModal}
+            childName={childName}
+            childGender={gender}
+            childId={childId}
+          />
         )}
       </motion.div>
 
       <AnimatePresence>
-        {showSplash && <StageSplash stage={4} onReady={startTimer} />}
+        {showSplash && <StageSplash stage={4} waiting={splashWaiting} onReady={startTimer} />}
       </AnimatePresence>
     </>
   );

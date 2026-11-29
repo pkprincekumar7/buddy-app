@@ -156,7 +156,11 @@ export default function GrowthAreas() {
   const [recommendations, setRecommendations] = useState<
     GrowthRecommendation[]
   >([]);
-  const [showSplash, startTimer] = useStageSplash(0);
+  // Grow's entry video: once per child, on any device (lib/intros.ts).
+  const [showSplash, startTimer, splashWaiting] = useStageSplash(0, {
+    childId,
+    key: 'grow',
+  });
   // Which area the shown recommendations belong to: a generation outlives the sheet,
   // and must not show its result in another area's sheet.
   const recsAreaRef = useRef<string | null>(null);
@@ -775,7 +779,9 @@ export default function GrowthAreas() {
         />
       )}
 
-      {showSplash && <StageSplash stage={7} onReady={startTimer} />}
+      {showSplash && (
+        <StageSplash stage={7} waiting={splashWaiting} onReady={startTimer} />
+      )}
     </View>
   );
 }
