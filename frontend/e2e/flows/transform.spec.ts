@@ -304,10 +304,10 @@ test.describe('the dashboard', () => {
     await d.getByRole('button', { name: 'Log today' }).click();
     await d.getByRole('button', { name: 'Log today' }).click();
     await expect(d.getByText('2 / 20')).toBeVisible();
-    await d.getByRole('button', { name: 'Take one off' }).click();
+    await d.getByRole('button', { name: 'Remove one from Pages logged' }).click();
     await expect(d.getByText('1 / 20')).toBeVisible();
-    await d.getByRole('button', { name: 'Take one off' }).click();
-    await d.getByRole('button', { name: 'Take one off' }).click();
+    await d.getByRole('button', { name: 'Remove one from Pages logged' }).click();
+    await d.getByRole('button', { name: 'Remove one from Pages logged' }).click();
     await expect(d.getByText('0 / 20')).toBeVisible();
     await expect.poll(() => Object.values(tf.doc.act_counts)).toEqual([0]);
   });

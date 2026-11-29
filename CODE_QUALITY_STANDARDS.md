@@ -6,7 +6,7 @@ Actions CI/CD.
 
 This document is a **code-quality analysis**: what the repo enforces today, and the verified
 gaps against the target standard, each with how to close it. Status was checked against the code
-on **2026-10-16** — re-verify before acting on an item, and update the status when one is closed.
+on **2026-11-30** — re-verify before acting on an item, and update the status when one is closed.
 
 Status legend: ✅ in place · ⚠️ partial · ❌ missing
 
@@ -41,44 +41,43 @@ Status legend: ✅ in place · ⚠️ partial · ❌ missing
 |---|---|---|
 | Backend lint / format / types | `ruff check`, `ruff format --check`, `mypy tools/ common/` and `mypy <service>/` per service (non-strict), import-linter service boundaries | `check.yml` → `backend-lint`, `backend-service` |
 | Backend tests | pytest, **99% line + branch coverage gate** on `common` and on each service, real Mongo/Valkey integration tests in CI | `check.yml` → `backend-test`, `backend-service` |
-| Frontend lint / types / build | ESLint, Prettier check, `tsc`, build, bundle-size budget (≤ 1.4 MB) | `check.yml` → `frontend-lint` |
-| React Native app | ESLint, Prettier check, `tsc`, Jest unit tests | `check.yml` → `frontend-app-lint` |
-| Lambda@Edge | unit tests + `shared/routing.json` and `shared/service-routes.json` sync checks | `check.yml` → `lambda-edge-test` |
-| Terraform | `terraform fmt -check`, tflint (default rules) on all 4 stacks and each shared module, `terraform test` (mock provider) | `check.yml` → `terraform-lint` |
-| SAST | Bandit, Semgrep (`p/security-audit`), CodeQL | `check.yml` |
+| Frontend lint / types / build | ESLint, Prettier check, `tsc`, build, bundle-size budget (≤ 1.4 MB), both apps' generated API clients in sync | `check.yml` → `frontend-lint` |
+| Frontend (web) tests | Vitest component tests; Playwright against a stubbed API, sharded, with a line-coverage floor (92%, a ratchet) | `check.yml` → `frontend-test`, `frontend-e2e-shard`, `frontend-e2e` |
+| React Native app | ESLint, Prettier check, `tsc`, Jest unit tests | `check.yml` → `frontend-app-lint`, `frontend-app-test` |
+| Edge, scripts, scheduler | edge function tests, every `scripts/*.test.sh`, the scheduler dispatcher's tests, ShellCheck, actionlint, the `shared/routing.json` and `shared/service-routes.json` sync checks | `check.yml` → `lambda-edge-test` |
+| Terraform | `terraform fmt -check`, `terraform validate`, tflint with `.tflint.hcl` (AWS ruleset) on all 4 stacks and each shared module, `terraform test` (mock providers, and each stack once per environment) | `check.yml` → `terraform-lint`, `terraform-test` |
+| End to end | `scripts/e2e/` journeys (every public route but Google sign-in) against the compose stack in test mode | `check.yml` → `e2e` |
+| SAST | Bandit, Semgrep (`p/security-audit`), CodeQL | `check.yml` → `security-scan`, `codeql` |
 | Secrets | Gitleaks (full history, `.gitleaks.toml`) | `check.yml` → `security-scan` |
 | Dependencies | pip-audit, npm audit, yarn audit, Retire.js, Trivy (deps + licenses), Dependency Review | `check.yml` |
 | IaC security | Checkov + `trivy config` on all 4 modules | `check.yml` → `security-scan` |
-| Containers | Hadolint (both Dockerfiles), Trivy image scan, Dockle and an SBOM for every service image | `check.yml` → `security-scan` |
+| Containers | Hadolint (both Dockerfiles), Trivy image scan, Dockle and an SBOM for every service image; base images pinned by digest | `check.yml` → `security-scan`, `image-scan` |
 | DAST / API contract | committed `backend/openapi/<service>.json` drift check per service, Spectral lint, Nuclei against the compose stack's gateway | `check.yml` → `backend-service`, `dast` |
-| Pre-commit | Husky: lint-staged (`frontend/src`) + ruff; `pre-commit` framework: file hygiene + ruff | `frontend/.husky/`, `.pre-commit-config.yaml` |
+| Pre-commit | Husky: lint-staged (`frontend/src`) + ruff on staged backend files; `pre-commit` framework: file hygiene + ruff | `frontend/.husky/`, `.pre-commit-config.yaml` |
 | Auth | RS256 JWT (`kid`; only auth holds the private key, the other services verify with `JWT_PUBLIC_KEYS`), refresh tokens rotated within a `family_id` (reuse revokes the family), token revocation, Valkey-backed rate limits, signed service-to-service calls | `backend/auth/app/` (`tokens.py`, `sessions.py`), `backend/common/authz.py`, `backend/common/limiter.py`, `backend/common/internal_client.py` |
 | Transport | CloudFront `redirect-to-https`, HTTPS-only origin, ALB HTTPS-only (443), HSTS 2 years + `includeSubDomains` + `preload` | `infra-live-edge`, `infra-live-backend` |
-| Deploy safety | ECS circuit breaker with automatic rollback; deploy waits for steady state | `ecs.tf`, `deploy-live-backend.yml` |
+| Deploy safety | ECS circuit breaker with automatic rollback; deploy waits for steady state, then smoke-tests the public path through CloudFront | `modules/ecs-service`, `deploy-live-*`, `promote-live-*`, `restart-live-backend`, `rollback-live-frontend`, `scripts/smoke.sh` |
+| Drift | Daily `terraform plan -refresh-only` of every deployed stack (a stack with no state counts as not deployed) | `terraform-drift.yml`, `scripts/drift.sh` |
 
 ### Open gaps (priority order)
 
 | # | Gap | Current state | Target | Section |
 |---|---|---|---|---|
-| 1 | Frontend (web) tests | No test runner, no tests | Vitest + Testing Library + MSW | [8](#8-testing) |
-| 2 | mypy strict | `strict = false` — **440 errors** on `tools/ common/` and **524** across the nine services under `--strict` | `strict = true` | [4](#4-backend--python--fastapi) |
-| 3 | Ruff `S` + `ANN` rules | Not selected — **123 findings** outside the tests | Selected, findings fixed | [4](#4-backend--python--fastapi) |
-| 4 | `terraform validate` on PRs | Only runs inside the `terraform-live-*` deploy workflows (not scheduler); not in `check.yml` | All 4 modules in `terraform-lint` | [6](#6-infrastructure--terraform) |
-| 5 | tflint config | No `.tflint.hcl` → AWS ruleset not enabled | `.tflint.hcl` per module | [6](#6-infrastructure--terraform) |
-| 6 | Readiness endpoint | Only each service's `/health` (liveness) and shared's `/api/health` (build info) | `/health/ready` checking Mongo + Valkey | [4](#4-backend--python--fastapi) |
-| 7 | Post-deploy smoke test | Deploy checks ECS steady state only | HTTP smoke test after each deploy | [15](#15-cicd-pipeline) |
-| 8 | Error monitoring | OpenTelemetry tracing in the backend; no Sentry | Sentry (backend + frontends) | [14](#14-observability-and-error-monitoring) |
-| 9 | Base image digests | ✅ Every image pinned as `tag@sha256:…` (Dockerfiles, docker-compose, CI, the collector) | Pinned by digest | [7](#7-container-security) |
-| 10 | CODEOWNERS | `.github/CODEOWNERS` missing | Present | [2](#2-github-repository-configuration) |
-| 11 | Branch protection | Not verifiable from the repo | 1 review, CI required, no force-push | [2](#2-github-repository-configuration) |
-| 12 | Pre-commit secrets + Terraform fmt | Gitleaks and `terraform fmt` run in CI only | Also on commit | [11](#11-security--cross-cutting) |
-| 13 | Accessibility lint | No `eslint-plugin-jsx-a11y` (web or app) | Recommended rules on | [5](#5-frontend--react--typescript) |
-| 14 | Conventional Commits / CHANGELOG | Commit messages are free-form (`Updated code.`); no `CHANGELOG.md` | Conventional Commits + release-please | [2](#2-github-repository-configuration), [12](#12-documentation-standards) |
-| 15 | READMEs | Missing in `infra-live-*/` (4), `scripts/` and the services (`backend/common/` has one) | One per runnable directory | [12](#12-documentation-standards) |
-| 16 | ADRs | No `docs/adr/` | MADR records for major decisions | [12](#12-documentation-standards) |
-| 17 | RFC 7807 errors | FastAPI `{"detail": ...}` shape | Problem Details (breaking change) | [9](#9-api-quality) |
-| 18 | Schemathesis / k6 / Lighthouse / Playwright | None configured | Advisory runs against staging | [8](#8-testing), [9](#9-api-quality), [10](#10-performance) |
-| 19 | Prettier `trailingComma` | Not set in `frontend/.prettierrc` | `"all"` | [5](#5-frontend--react--typescript) |
+| 1 | Unit-test coverage thresholds (web, app) | Vitest (8 test files) and Jest (58) run with no coverage threshold; only Playwright has a floor | A `--coverage` threshold for each, once a baseline exists | [8](#8-testing) |
+| 2 | mypy strict | `strict = false` — **572 errors** on `tools/ common/` and **702** across the nine services under `--strict` | `strict = true` | [4](#4-backend--python--fastapi) |
+| 3 | Ruff `S` + `ANN` rules | Not selected — **139 findings** outside the tests | Selected, findings fixed | [4](#4-backend--python--fastapi) |
+| 4 | Readiness endpoint | Only each service's `/health` (liveness) and shared's `/api/health` (build info) | `/health/ready` checking Mongo + Valkey | [4](#4-backend--python--fastapi) |
+| 5 | Error monitoring | OpenTelemetry tracing in the backend; no Sentry | Sentry (backend + frontends) | [14](#14-observability-and-error-monitoring) |
+| 6 | CODEOWNERS | `.github/CODEOWNERS` missing | Present | [2](#2-github-repository-configuration) |
+| 7 | Branch protection | Not verifiable from the repo | 1 review, CI required, no force-push | [2](#2-github-repository-configuration) |
+| 8 | Pre-commit secrets + Terraform fmt | Gitleaks and `terraform fmt` run in CI only | Also on commit | [11](#11-security--cross-cutting) |
+| 9 | Accessibility lint | No `eslint-plugin-jsx-a11y` (web) or `eslint-plugin-react-native-a11y` (app) | Recommended rules on | [5](#5-frontend--react--typescript) |
+| 10 | Conventional Commits / CHANGELOG | Commit messages are free-form (`Updated code.`); no `CHANGELOG.md` | Conventional Commits + release-please | [2](#2-github-repository-configuration), [12](#12-documentation-standards) |
+| 11 | READMEs | Missing in `backend/`, `infra-live-*/` (4) and `scripts/` | One per runnable directory | [12](#12-documentation-standards) |
+| 12 | ADRs | No `docs/adr/` | MADR records for major decisions | [12](#12-documentation-standards) |
+| 13 | RFC 7807 errors | FastAPI `{"detail": ...}` shape | Problem Details (breaking change) | [9](#9-api-quality) |
+| 14 | Schemathesis / k6 / Lighthouse | None configured | Advisory runs against staging | [9](#9-api-quality), [10](#10-performance) |
+| 15 | Prettier `trailingComma` | Not set in `frontend/.prettierrc` | `"all"` | [5](#5-frontend--react--typescript) |
 
 ---
 
@@ -110,18 +109,27 @@ Create `.github/CODEOWNERS`:
 Configure on GitHub → Settings → Branches (or a ruleset) for `main`:
 - Require 1 approved review before merging
 - Dismiss stale reviews on new pushes
-- Require status checks: `backend-lint`, `backend-test`, `frontend-lint`, `frontend-app-lint`,
-  `lambda-edge-test`, `terraform-lint`, `terraform-test`, `security-scan`, `dast`, `codeql`,
+- Require status checks: `backend-lint`, `backend-test`, `backend-services`, `frontend-lint`,
+  `frontend-test`, `frontend-e2e`, `frontend-app-lint`, `frontend-app-test`, `lambda-edge-test`,
+  `terraform-lint`, `terraform-test`, `security-scan`, `image-scan`, `dast`, `e2e`, `codeql`,
   `dependency-review`
 - No force-push, no deletion
 
 ### Dependabot ✅
 
-`.github/dependabot.yml` opens one grouped pull request per ecosystem:
-- **Weekly:** GitHub Actions (their SHA pins and version comments), pip (every backend requirements file in a single PR, since `requirements-dev.txt` must stay their exact union), npm for `frontend/` and `frontend-app/`, and the Dockerfiles' base images.
-- **Monthly:** the Terraform providers, for every stack and module.
+`.github/dependabot.yml` opens one minor/patch pull request per ecosystem and each major on its
+own, every update waiting out a 7-day cooldown (security updates don't wait):
+- **Weekly:** GitHub Actions (their SHA pins and version comments), pip (every backend requirements file together, since `requirements-dev.txt` must stay their exact union; a major is one PR per package across all ten folders), npm for `frontend/` and `frontend-app/`, the Dockerfiles' base images and `docker-compose.yml`'s images.
+- **Monthly:** the Terraform providers (the committed `.terraform.lock.hcl` files), for every stack and module.
 
-`buddy-common` is ignored: it's built from `backend/common`, never fetched from PyPI.
+`frontend-app/`'s React Native and Expo packages move as one platform: their patches come in
+`mobile-platform-patches`, anything bigger in `mobile-platform`, to upgrade with native builds and
+a device test. The Expo SDK 58 pins (`react`, `react-native`, `react-native-gesture-handler`,
+`react-native-reanimated`/`react-native-worklets`, `react-test-renderer`) are held with
+`@dependabot ignore` comments on their PRs, not in `dependabot.yml`, until an Expo SDK upgrade.
+Python and Node take no new major (Python no new minor), nor do the local `mongo` and `valkey`,
+which mirror production. `buddy-common` is ignored: it's built from `backend/common`, never
+fetched from PyPI.
 
 ### Git workflow conventions ⚠️
 
@@ -203,10 +211,19 @@ cross-cutting reviewer checklist.
 - [ ] New logic has tests; the 99% coverage gate still passes
 - [ ] At least one failure/edge case tested, not just the happy path
 - [ ] DB-touching behaviour also covered by a `live_service` test (real MongoDB, not mocked)
+- [ ] A web change has its Playwright tests and its `frontend/e2e/FLOWS.md` row in the same change;
+      the coverage floor still passes (raise it when coverage rises, never lower it)
+- [ ] Test doubles behave like the real service (the Playwright stubs in `frontend/e2e/data/`, Jest
+      mocks): a mock that differs lets a test pass against behaviour the service doesn't have
+- [ ] No unused exports or unreachable branches left behind (e.g. an empty config table with code
+      paths behind it)
 
 **API contracts**
 - [ ] Response shape changes are backwards-compatible, or documented as a breaking change
-- [ ] The service's `backend/openapi/<service>.json` and the apps' generated clients regenerated (CI fails on drift)
+- [ ] The service's `backend/openapi/<service>.json` (`tools/export-openapi.py`) and both apps' generated
+      clients (`node scripts/sync-api-clients.mjs`) regenerated in the same change (CI fails on drift)
+- [ ] A new endpoint has a stub in `frontend/e2e/data/scenarios.ts` (an unstubbed request fails the
+      Playwright test, `api.missing`) and a call in `scripts/e2e/full-journey.py`
 - [ ] New endpoints have a `description=` on the route decorator (flows into the OpenAPI spec)
 - [ ] Web change ported to `frontend-app/` where applicable (`frontend-app/CLAUDE.md`)
 
@@ -227,8 +244,9 @@ preferences without real ambiguity.
 Each service's `requirements.txt` (its runtime pins) plus `backend/requirements-dev.txt` (their
 union, kept exact by `tools/tests/test_dev_requirements.py`), `requirements-lint.txt`,
 `requirements-test.txt` and `requirements-security.txt` are the single source of truth, installed
-with pip in CI, `check.sh` and the Dockerfile. The orphaned `uv.lock`
-was removed. If you later move to uv, add a `[project]` table + `[dependency-groups]`, `uv lock`,
+with pip in CI, `check.sh` and the Dockerfile. The security tools go in a venv of their own
+(`backend/.venv-security`; a job of their own in CI): checkov pins a `boto3` and semgrep an
+OpenTelemetry that conflict with the services' pins. The orphaned `uv.lock` was removed. If you later move to uv, add a `[project]` table + `[dependency-groups]`, `uv lock`,
 switch every install site in one change, then delete the requirements files.
 
 ### Python version pin ⚠️
@@ -240,8 +258,9 @@ switch every install site in one change, then delete the requirements files.
 ### Ruff — add security and annotation rules ❌
 
 `select` currently has `E, W, F, I, B, UP, C4, RET, SIM, N`. Enabling `S` and `ANN` on
-`backend/` outside the tests today reports **123 findings** — 117 × `ANN401` (`Any`),
-4 × `S101` (`assert`), 1 × `S104` (bind to all interfaces), 1 × `S603` (subprocess).
+`backend/` outside the tests today reports **139 findings** — 130 × `ANN401` (`Any`),
+5 × `S101` (`assert`), and one each of `S104` (bind to all interfaces), `S105` (hard-coded
+password string), `S311` (non-cryptographic random) and `S603` (subprocess).
 
 ```toml
 [tool.ruff.lint]
@@ -262,8 +281,9 @@ Bandit already runs in CI on `backend/tools/`, `backend/common/` and each servic
 ### mypy — enable strict mode ❌
 
 Current config: `strict = false`, `disallow_untyped_defs = false`, `warn_return_any = false`,
-`check_untyped_defs = true`. Under `--strict`, `mypy tools/ common/` today reports **440 errors in
-24 files**, and the nine services (each checked on its own, as CI does) **524 errors in 53 files**.
+`check_untyped_defs = true`. Under `--strict` (mypy 2.4.1), `mypy tools/ common/` today reports
+**572 errors in 30 files**, and the nine services (each checked on its own, as CI does) **702
+errors in 61 files**.
 
 Target:
 
@@ -359,6 +379,10 @@ React Native (`frontend-app/`): `eslint-plugin-react-native-a11y`.
 Fix all reported violations before enabling — do not suppress with `eslint-disable`. Lighthouse
 accessibility score target: ≥ 90 (advisory).
 
+Until the lint is on, review enforces the rule it would catch most: an icon-only control (a
+button or link with no visible text) has an accessible name, `aria-label` on the web and
+`accessibilityLabel` in the app.
+
 ### Dependency scanning ✅
 
 npm audit, yarn audit, Retire.js, Trivy, CodeQL and Dependency Review already run on every PR.
@@ -371,40 +395,20 @@ Snyk would be redundant — only add it if you need its reachability analysis.
 Modules: `infra-live-backend`, `infra-live-edge`, `infra-live-frontend`, `infra-live-scheduler`
 (each under `terraform/`).
 
-### terraform validate — add to PR CI ⚠️
+### terraform validate and tflint ✅
 
-`terraform validate` runs only inside `terraform-live-backend/edge/frontend.yml` (at deploy time,
-never for the scheduler). It should fail the PR instead. Add it to `check.yml` → `terraform-lint`:
+`check.yml` → `terraform-lint` runs `terraform validate` (`init -backend=false`) on every stack and
+module, and tflint with the root `.tflint.hcl` (the `terraform` plugin's recommended preset and
+the AWS ruleset, version pinned there; `tflint --init` first) on the 4 stacks and each module.
+`check.sh terraform` runs the same. tflint errors block merge.
 
-```yaml
-- name: Terraform validate (all modules)
-  run: |
-    for m in infra-live-backend infra-live-edge infra-live-frontend infra-live-scheduler; do
-      terraform -chdir=$m/terraform init -backend=false -input=false
-      terraform -chdir=$m/terraform validate
-    done
-```
+### Drift detection ✅
 
-### tflint configuration file ❌
-
-tflint runs on all 4 modules, but with no `.tflint.hcl`, so only the core Terraform rules apply —
-the AWS ruleset (invalid instance types, deprecated arguments, etc.) is off. Create
-`.tflint.hcl` in each `infra-live-*/terraform/` (or one at the root, passed with `--config`):
-
-```hcl
-plugin "terraform" {
-  enabled = true
-  preset  = "recommended"
-}
-
-plugin "aws" {
-  enabled = true
-  version = "<latest from github.com/terraform-linters/tflint-ruleset-aws/releases>"
-  source  = "github.com/terraform-linters/tflint-ruleset-aws"
-}
-```
-
-Add `tflint --init` before the tflint steps in CI. tflint errors block merge; warnings are advisory.
+`terraform-drift.yml` runs daily (in the window when the scheduled environments are up) and
+calls `terraform-drift-env.yml` for each environment: `scripts/drift.sh` runs a read-only
+`terraform plan -refresh-only` of every deployed stack and fails, naming the resource, on a change
+made outside Terraform. A stack with no state file counts as not deployed; changes the workflows
+make on purpose are listed, each with its reason, in `scripts/drift-ignore.json`.
 
 ### infracost ❌ (optional)
 
@@ -415,10 +419,9 @@ in the PR description. See `docs/aws-cost-estimate.md` for the current baseline.
 
 - ✅ Remote state in S3 with native S3 locking (`use_lockfile = true`) — DynamoDB is not needed.
 - ✅ State key per environment, and per region for the backend.
-- ❌ **No `.terraform.lock.hcl` is committed in any module**, so every `init` can resolve different
-  provider builds. Run `terraform init` in each module, then
-  `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64`, and commit the lock
-  files. Update them deliberately when provider versions change.
+- ✅ Each stack's `.terraform.lock.hcl` is committed (`infra-live-*/terraform/`); Dependabot's
+  `terraform` ecosystem updates them monthly. Update them deliberately when provider versions
+  change.
 - `terraform plan` output goes in the PR description for infrastructure-affecting changes.
 
 ---
@@ -431,7 +434,7 @@ CycloneDX SBOMs.
 ### Base image digest pinning ✅
 
 Every image is pinned as `tag@sha256:<index digest>`: `python:3.13.18-slim-trixie` (backend,
-both stages, with no `apt-get upgrade`), `node:22.23.4-alpine3.24` and `nginx:1.31.6-alpine`
+both stages, with no `apt-get upgrade`), `node:22.23.5-alpine3.24` and `nginx:1.31.9-alpine`
 (frontend), docker-compose's `mongo`, `valkey`, `moto` and gateway `nginx`, CI's `mongo` and
 `valkey`, and the ECS collector image (`otel_collector_image`). To read a digest:
 
@@ -458,8 +461,11 @@ collector move by hand with the compose PR. Tags can be moved upstream; a digest
 - `live_service` marker: tests against a real MongoDB/Valkey. They're skipped locally without one,
   but **fail** the run in CI (`REQUIRE_LIVE_SERVICES=1`). Never point `MONGODB_TEST_URI` at a real
   cluster.
-- End-to-end runs against the local compose stack: `scripts/e2e/full-journey.py`,
-  `account-deletion.py`, `convergence.py` (`RUN_E2E=1 ./check.sh`).
+- End-to-end runs against the local compose stack in test mode (`docker compose --env-file .env
+  --env-file .env.test up -d --build`; `scripts/e2e/stack.py` refuses any other stack):
+  `scripts/e2e/full-journey.py`, `account-deletion.py`, `convergence.py` (`./check.sh e2e`, and
+  the `e2e` job in CI). `full-journey.py` calls every public route but Google sign-in, so a new
+  public route gets a call there; `check()` logs each call it checks, `poll()` doesn't.
 
 Rules:
 - **Do not mock the database for DB behaviour** — cover it with a `live_service` test.
@@ -477,44 +483,33 @@ def test_name_validator_never_raises_unexpectedly(name: str) -> None:
 
 ### React Native app — Jest ⚠️
 
-Jest with React Native Testing Library runs in CI. Only 7 test files exist (routing, theme,
-class names, portal, and so on) and there's no coverage threshold. Add screen-level tests for the
-critical flows, and a `--coverage` threshold once a baseline exists.
+Jest with React Native Testing Library runs in CI (`frontend-app-test`): 58 test files, from
+library units to screen-level flows, but no coverage threshold. Add a `--coverage` threshold once
+a baseline exists.
 
-### Frontend (web) — Vitest ❌
+### Frontend (web) — Vitest ⚠️
 
-No test runner or tests exist in `frontend/`.
+Vitest (jsdom) runs in CI (`frontend-test`, `npm test`): 8 test files for components and
+library code, no coverage threshold. Most of the web app's behaviour is covered by Playwright
+instead (below). Add a threshold once a baseline exists.
 
-```bash
-npm install -D vitest @vitest/coverage-v8 @testing-library/react @testing-library/user-event jsdom msw
-```
+### Frontend (web) — Playwright ✅
 
-`frontend/vitest.config.ts`:
-```ts
-import { defineConfig } from 'vitest/config';
-import react from '@vitejs/plugin-react';
-import { resolve } from 'node:path';
+`frontend/e2e/` drives the app (on the Vite dev server) in Chromium against a stubbed API, on every PR
+(`frontend-e2e-shard`, merged and gated in `frontend-e2e`; `npm run test:e2e` locally, plan in
+`docs/web-ui-test-plan.md`). Rules:
+- **Coverage floor:** `e2e/coverage-floor.mjs` fails below 92% of `src/` lines. It is a ratchet:
+  raise `FLOOR` when coverage rises, never lower it to make a change pass.
+- **Flow inventory:** `e2e/FLOWS.md` lists every flow and its tests; update it in the same change
+  as the tests.
+- **No unstubbed requests:** a request with no stub fails the test (`api.missing`), so a new
+  endpoint needs a stub in `e2e/data/scenarios.ts` (or in the test).
+- **Stubs behave like the service:** e.g. the transform stub replaces a map field sent in a save
+  whole, as the service does. A stub that differs lets a test pass against behaviour the app
+  never sees.
 
-export default defineConfig({
-  plugins: [react()],
-  resolve: { alias: { '@': resolve(import.meta.dirname, './src') } },
-  test: {
-    globals: true,
-    environment: 'jsdom',
-    setupFiles: ['./vitest.setup.ts'],
-    coverage: { provider: 'v8', thresholds: { lines: 70, functions: 70, branches: 65 } },
-  },
-});
-```
-
-Add `"test": "vitest"` and `"test:coverage": "vitest run --coverage"` scripts, plus a CI step in
-`frontend-lint`. Use **MSW** to intercept at the network level — don't mock `fetch` directly.
-
-### End-to-End — Playwright ❌
-
-Cover the onboarding flow (`Onboarding → LifePathway → GrowthAreas`) and auth (login,
-registration, Google sign-in callback, session expiry/refresh). Run on `main` against staging only,
-not on every PR.
+Not covered: the real backend (that is `scripts/e2e/`) and staging; a run against staging on
+`main` remains optional.
 
 ---
 
@@ -619,7 +614,7 @@ CLS < 0.1. A score drop of > 10 points triggers a review comment (advisory).
 | A05 Security Misconfiguration | Checkov + `trivy config` + tflint on all Terraform; no wildcard CORS; Hadolint/Dockle | ✅ |
 | A06 Vulnerable Components | pip-audit, npm/yarn audit, Retire.js, Trivy, Dependency Review, Dependabot | ✅ |
 | A07 Auth Failures | Short-lived access JWT; refresh tokens rotated within a family (reuse revokes it); revocation; Valkey-backed rate limits; login throttling | ✅ |
-| A08 Integrity Failures | SBOMs generated; actions pinned by commit SHA; downloaded binaries checksum-verified; image digest pinning pending | ⚠️ |
+| A08 Integrity Failures | SBOMs generated; actions pinned by commit SHA; downloaded binaries checksum-verified; base images pinned by digest | ✅ |
 | A09 Logging Failures | JSON logs with `request_id` and trace ids, personal data dropped; Sentry pending | ⚠️ |
 
 ### GitHub Actions — pinned to commit SHAs ✅
@@ -636,7 +631,7 @@ Dependabot's `github-actions` ecosystem keeps the SHAs and comments current. To 
 grep -nE 'uses: [^.][^@ ]*@' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40}([[:space:]]|$)'
 ```
 
-Every binary `check.yml` downloads (gitleaks, Dockle, Nuclei) is checked against a pinned SHA-256 before it runs: bump a version and its digest together. The Android build's Gradle wrapper pins `distributionSha256Sum` too.
+Every binary `check.yml` downloads (gitleaks, actionlint, Dockle, Nuclei) is checked against a pinned SHA-256 before it runs: bump a version and its digest together. The Android build's Gradle wrapper pins `distributionSha256Sum` too.
 
 ### Gitleaks configuration ✅
 
@@ -650,8 +645,8 @@ If a real secret is ever committed: **rotate it immediately**, then remediate hi
 ### Pre-commit hooks — add gitleaks and terraform fmt ⚠️
 
 Two hook systems run today:
-- **Husky** (`frontend/.husky/pre-commit`): lint-staged for `frontend/src/` and ruff for `backend/`.
-  `frontend-app/` is not covered.
+- **Husky** (`frontend/.husky/pre-commit`): lint-staged for `frontend/src/` and ruff (from
+  `backend/.venv`) for staged `backend/` files. `frontend-app/` is not covered.
 - **pre-commit framework** (`.pre-commit-config.yaml`): file hygiene (trailing whitespace, YAML/JSON
   checks, large files > 500 KB, LF endings) and ruff.
 
@@ -691,8 +686,8 @@ non-obvious internals.
 ### Type annotations ⚠️
 
 All public functions in services, routers and database modules must be fully annotated. This will
-be enforced once Ruff `ANN` and `mypy --strict` are on (Section 4) — 46 public functions currently
-lack a return type.
+be enforced once Ruff `ANN` and `mypy --strict` are on (Section 4). Every function outside the
+tests has its annotations today; what `ANN` would still report is `Any` (`ANN401`).
 
 ### Inline comments
 
@@ -701,8 +696,9 @@ surprising invariant. Do not comment what the code does.
 
 ### README completeness ⚠️
 
-Present: root, `frontend/`, `frontend-app/`, `shared/`, plus guides in `docs/` (`getting-started`,
-`ci-cd`, `tests`, `code-quality`, `api`, infra architecture).
+Present: root, `frontend/`, `frontend-app/`, `shared/`, `backend/common/`, `modules/`, plus guides
+in `docs/` (`getting-started`, `ci-cd`, `tests`, `code-quality`, `api`, `infra-operations`, infra
+architecture).
 
 Missing: `backend/`, `infra-live-backend/`, `infra-live-edge/`, `infra-live-frontend/`,
 `infra-live-scheduler/`, `scripts/`. Each should cover how to run locally, required environment
@@ -732,7 +728,7 @@ to every region's ECR.
 | Type | Cadence |
 |---|---|
 | Security patches (any CVE) | CRITICAL: 24h, HIGH: 3 business days, MEDIUM/LOW: next cycle |
-| Minor/patch bumps | Weekly via Dependabot (Section 2 — pending) |
+| Minor/patch bumps | Weekly via Dependabot (Section 2) |
 | Major version bumps | Quarterly, manual review + smoke test on staging |
 
 Transitive CVE floor pins (e.g. `starlette`, `urllib3` in the services' `requirements.txt`, with
@@ -802,11 +798,14 @@ metrics to the ones an alarm or a scaling policy needs.
 
 ### Current pipeline ✅
 
-`check.yml` runs on every PR to `main`, on every push to `main`, and on manual dispatch. Jobs:
-`backend-lint`, `backend-test`, `backend-service-list`, `backend-service` (one per service, found
-from the tree), `backend-services` (the stable gate), `frontend-lint`, `frontend-app-lint`,
-`lambda-edge-test`, `terraform-lint`, `terraform-test`, `security-scan`, `dast`, `codeql`, `dependency-review`. pip, npm and yarn
-caching is configured through the `setup-*` actions.
+`check.yml` runs on every PR to `main` or `develop`, on every push to `main`, weekly (for new
+CVEs), and on manual dispatch. Jobs: `backend-lint`, `backend-test`, `backend-service-list`,
+`backend-service` (one per service, found from the tree), `backend-services` (the stable gate),
+`frontend-lint`, `frontend-test`, `frontend-e2e-shard`, `frontend-e2e`, `frontend-app-lint`,
+`frontend-app-test`, `lambda-edge-test`, `terraform-lint`, `terraform-test`, `security-scan`,
+`image-scan`, `dast`, `e2e`, `codeql`, `code-scanning`, `dependency-review`. pip, npm and yarn
+caching is configured through the `setup-*` actions. Node is 22 everywhere (`node-version: "22"`;
+jsdom needs `^22.22.2`), Python 3.13.
 
 Deployment is manual (`workflow_dispatch`):
 - `terraform-live-*` — plan, apply, plan-destroy or destroy, per environment and region set.
@@ -814,38 +813,41 @@ Deployment is manual (`workflow_dispatch`):
   a worker runs its service's image), pushes each to that service's ECR repository in every
   selected region, then rolls the selected runtimes out in each region in parallel.
 - `promote-live-*` — promotes between environments along fixed paths.
-- `restart-live-backend` — restarts ECS services.
+- `restart-live-backend` — restarts ECS services; `rollback-live-frontend` restores a kept
+  frontend release.
+- `terraform-live-all` (Full Stack) — every stack in order, and optionally a deploy; the
+  scheduler dispatches it to start and stop the non-prod environments.
+- `terraform-drift` — daily drift check (Section 6).
 
-Deploy, promote and restart share one lock per environment.
+Deploy, promote and restart share one lock per environment. A call to one of this repository's own
+stack workflows (in `terraform-live-all.yml`, `terraform-drift.yml`, `terraform-drift-env.yml`)
+passes `secrets: inherit`: without it the called jobs got their environment's variables but empty
+secrets. `.github/zizmor.yml` allows it for exactly those three files, with the reason.
 
-### SHA pinning ❌
+### SHA pinning ✅
 
 See Section 11.
 
-### Post-deploy smoke tests ❌
+### Post-deploy smoke tests ✅
 
-`deploy-live-backend` and `promote-live-backend` wait for ECS steady state, but never call the
-service over HTTP. Add a final step that hits the public endpoint through CloudFront:
-
-```bash
-curl -fsS --retry 5 --retry-delay 5 "https://<api-host>/health/ready"
-curl -fsS "https://<api-host>/api/health" | jq -e --arg sha "$GIT_SHA" '.commit == $sha'
-```
-
-The second call confirms the new build is actually being served. A deploy is not successful until
-both pass.
+After each deploy, promote, restart or rollback, the workflow sources `scripts/smoke.sh` and checks
+the public path through CloudFront, anonymously: `smoke_api` (`/api/health` through the ALB,
+gateway and service reports the new commit, and the JWT edge function refuses an anonymous
+`/api/v1/users/me`) and `smoke_web` (the version file, the page, an SPA route and the response
+headers). `/api/health` only reaches the bootstrap region; the other regions' check is
+the rollout's own. Once `/health/ready` exists (Section 4), add it to `smoke_api`.
 
 ### Deployment strategy ✅
 
 ECS rolling update with the deployment circuit breaker (`rollback = true`) and a 90s health-check
-grace period. The minimum healthy / maximum percentages use the AWS defaults (100% / 200%), so
-capacity never drops during a deploy. Set them explicitly in `ecs.tf` if you want them visible in
-code.
+grace period (`modules/ecs-service`). Minimum healthy is 100%, so capacity never drops during a
+deploy; maximum is 150% for a service with a desired count of 2 or more, else 200%
+(`infra-live-backend/terraform/services.tf`).
 
 ### Missing CI checks ❌
 
-On merge to `main`, against staging (advisory): Playwright E2E (Section 8), k6 (Section 10),
-Lighthouse CI (Section 10), Schemathesis (Section 9), Sentry release + source maps (Section 14).
+On merge to `main`, against staging (advisory): k6 (Section 10), Lighthouse CI (Section 10),
+Schemathesis (Section 9), Sentry release + source maps (Section 14).
 
 ---
 

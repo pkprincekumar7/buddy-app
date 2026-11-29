@@ -29,7 +29,7 @@ Playwright version.
 |---|---|---|
 | Every browser test (~475), with the pause | `npm run test:e2e` | ~6 min |
 | Every browser test, full speed | `SLOWMO=0 npm run test:e2e` | ~5 min |
-| The same as CI: full speed, with coverage, then the floor check (90% of lines) | `npm run test:e2e:ci` | ~5 min |
+| The same as CI: full speed, with coverage, then the floor check (92% of lines) | `npm run test:e2e:ci` | ~7–9 min |
 | With coverage, no floor check | `npm run test:e2e:coverage` | ~6 min |
 | Component and logic tests (Vitest, jsdom) | `npm test` | seconds |
 | Both kinds | `npm test && npm run test:e2e:ci` | ~5 min |
@@ -116,7 +116,7 @@ The flow IDs (`AUTH-`, `ADM-`, `ACC-`, `NAV-`, `ONB-`, `DIS-`, `GRW-`, `TRN-`, `
 | Stop after a few failures | `npm run test:e2e -- --max-failures=3` |
 | Retry failures once (as CI does) | `npm run test:e2e -- --retries=1` |
 | A trace for every test, passed or not | `npm run test:e2e -- --trace=on -g "TRN-01"` |
-| Fewer tests at once (a slow or busy machine) | `npm run test:e2e -- --workers=2` |
+| Fewer tests at once (a slow or busy machine, e.g. with the Docker stack up: timeouts there are load, not failures) | `npm run test:e2e -- --workers=4` (or `2`) |
 | Tests in a random order (to catch tests that depend on each other) | `npm run test:e2e -- --shuffle` |
 | The same random order again (the seed the last run printed) | `npm run test:e2e -- --shuffle=1234` |
 | Fail a run where a test passed only on its retry | `npm run test:e2e -- --retries=1 --fail-on-flaky-tests` |
