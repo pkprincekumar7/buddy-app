@@ -29,7 +29,7 @@ export interface ConversationStep {
   id: string;
   message: string | ((data: Record<string, unknown>) => string);
   field: string;
-  type: 'text' | 'multi_text' | 'choice' | 'auto' | 'final';
+  type: 'text' | 'multi_text' | 'choice' | 'auto';
   options?: string[];
   placeholder?: string;
   hint?: string;
@@ -48,15 +48,6 @@ export interface AnalyzingState {
   name: string;
   showingDots: boolean;
   dotCount: number;
-}
-
-export interface PhaseSplash {
-  icon: string;
-  /** className(s) for the icon circle (web: color + ring classes). */
-  iconColor: string;
-  title: string;
-  subtitle: string;
-  displayStep: number;
 }
 
 export interface SummaryItem {
@@ -103,10 +94,6 @@ export const OPTION_ICONS: Record<string, LucideIcon> = {
   Impulsive: Zap,
   Moody: Cloud,
 };
-
-// ── Phase splash definitions (triggered when crossing these flow indices) ─────
-
-export const PHASE_SPLASHES: Record<number, PhaseSplash> = {};
 
 // ── Helper functions ──────────────────────────────────────────────────────────
 

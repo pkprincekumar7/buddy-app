@@ -33,13 +33,9 @@ import { gradient, hsl } from '@/theme';
 import AnimatedOrb from './conversational/AnimatedOrb';
 import MCQGrid from './conversational/MCQGrid';
 import ResumeSummary from './conversational/ResumeSummary';
-import {
-  IvyIntroOverlay,
-  PhaseSplashOverlay,
-} from './conversational/IntroOverlays';
+import { IvyIntroOverlay } from './conversational/IntroOverlays';
 import {
   ANALYZING_INITIAL,
-  PHASE_SPLASHES,
   buildAccThrough,
   buildConversationFlow,
   buildResumeSummary,
@@ -48,7 +44,6 @@ import {
   type AnalyzingState,
   type ChatMessage,
   type ConversationStep,
-  type PhaseSplash,
   type SummaryItem,
 } from './conversational/flow';
 
@@ -192,7 +187,6 @@ export default function ConversationalOnboarding({
   const [allAnswered, setAllAnswered] = useState(false);
   const [continuing, setContinuing] = useState(false);
   const continuingRef = useRef(false);
-  const [phaseSplash, setPhaseSplash] = useState<PhaseSplash | null>(null);
   const [resumeSummary, setResumeSummary] = useState<SummaryItem[] | null>(
     null,
   );
@@ -509,51 +503,6 @@ export default function ConversationalOnboarding({
       userTurnCountRef.current += 1;
       setWaitingForResponse(false);
 
-      if (step?.field === 'age') {
-        const trimmed = response.trim();
-        const ageMatch = trimmed.match(/^(\d+)\s*(years?|months?|y|m)?/i);
-        if (!ageMatch) {
-          schedule(() => {
-            addBotMessage(
-              'Please enter age as a number in years (e.g., 10 or 10 years).',
-            );
-            setWaitingForResponse(true);
-          }, 400);
-          return;
-        }
-        const unit = ageMatch[2]?.toLowerCase();
-        if (unit && !unit.startsWith('year')) {
-          schedule(() => {
-            addBotMessage(
-              'Age must be in years only (e.g., 10 or 10 years). Please re-enter.',
-            );
-            setWaitingForResponse(true);
-          }, 400);
-          return;
-        }
-        const ageNum = parseInt(ageMatch[1] ?? '', 10);
-        if (ageNum < 8) {
-          schedule(() => {
-            addBotMessage(
-              'Age must be at least 8 years. Please enter a valid age.',
-            );
-            setWaitingForResponse(true);
-          }, 400);
-          return;
-        }
-      }
-
-      if (step?.field === 'gender') {
-        const lower = response.trim().toLowerCase();
-        if (lower !== 'male' && lower !== 'female' && lower !== 'other') {
-          schedule(() => {
-            addBotMessage('Please select Male, Female, or Other.');
-            setWaitingForResponse(true);
-          }, 400);
-          return;
-        }
-      }
-
       let nextCollected = collectedData;
       if (step?.field) {
         let value: unknown = response;
@@ -567,56 +516,14 @@ export default function ConversationalOnboarding({
         setCollectedData(nextCollected);
       }
 
-      if (step?.id === 'complete') {
-        const finalData = nextCollected;
-        setAnalyzingState({
-          show: true,
-          progress: 100,
-          name:
-            typeof finalData.name === 'string' ? finalData.name : 'your child',
-          showingDots: true,
-          dotCount: 0,
-        });
-        // Not schedule(): leaving within these 2 s must not drop the answers. The page
-        // saves them even after the chat unmounts, and doesn't navigate then.
-        setTimeout(() => {
-          Promise.resolve(onComplete(finalData)).catch(() => {});
-        }, 2000);
-        return;
-      }
-
       const nextStep = currentStep + 1;
       if (nextStep < conversationFlow.length) {
-        // Check if we need to show a phase splash before advancing
-        const splash = PHASE_SPLASHES[nextStep];
-        if (splash) {
-          const childName =
-            typeof nextCollected.name === 'string'
-              ? nextCollected.name
-              : 'your child';
-          const resolvedTitle = splash.title.replace('{name}', childName);
-          setPhaseSplash({ ...splash, title: resolvedTitle });
-          schedule(() => {
-            setPhaseSplash(null);
-            setCurrentStep(nextStep);
-            const nextMessage = stepMessage(
-              conversationFlow[nextStep],
-              nextCollected,
-            );
-            schedule(() => addBotMessage(nextMessage), 400);
-          }, 2400);
-        } else {
-          setCurrentStep(nextStep);
-          const nextStepData = conversationFlow[nextStep];
-          const nextMessage = stepMessage(nextStepData, nextCollected);
-          schedule(() => addBotMessage(nextMessage), 600);
-
-          if (nextStepData?.type === 'final') {
-            schedule(() => {
-              void onComplete(nextCollected);
-            }, 2000);
-          }
-        }
+        setCurrentStep(nextStep);
+        const nextMessage = stepMessage(
+          conversationFlow[nextStep],
+          nextCollected,
+        );
+        schedule(() => addBotMessage(nextMessage), 600);
       }
     },
     [
@@ -624,7 +531,6 @@ export default function ConversationalOnboarding({
       currentStep,
       collectedData,
       addBotMessage,
-      onComplete,
       newMsgId,
       schedule,
     ],
@@ -710,207 +616,202 @@ export default function ConversationalOnboarding({
         style={{ experimental_backgroundImage: gradient.onboardingBgGlow }}
       />
 
-      {/* Phase splash — full-screen overlay */}
-      <PhaseSplashOverlay splash={phaseSplash} />
+      <View className="flex-1 overflow-hidden">
+        {/* ── Static: orb + greeting (never flips) ───────────────────────── */}
+        <View className="shrink-0 items-center px-6 pb-3 pt-8">
+          <AnimatedOrb />
+          <Animated.Text
+            entering={GREETING_ENTERING}
+            className="mt-5 text-[22px] font-medium text-white/60"
+          >
+            Hello {parentName}!
+          </Animated.Text>
+        </View>
 
-      {!phaseSplash && (
-        <View className="flex-1 overflow-hidden">
-          {/* ── Static: orb + greeting (never flips) ───────────────────────── */}
-          <View className="shrink-0 items-center px-6 pb-3 pt-8">
-            <AnimatedOrb />
-            <Animated.Text
-              entering={GREETING_ENTERING}
-              className="mt-5 text-[22px] font-medium text-white/60"
+        {/* ── Single flip unit: question (scrollable) + input (pinned bottom) */}
+        <KeyboardAvoider>
+          {showThankYou ? (
+            <Animated.View
+              key="thank-you"
+              entering={thankYouEntering(enterDelay)}
+              exiting={THANK_YOU_EXITING}
+              className="flex-1 items-center justify-center gap-6 px-6 pb-40"
             >
-              Hello {parentName}!
-            </Animated.Text>
-          </View>
-
-          {/* ── Single flip unit: question (scrollable) + input (pinned bottom) */}
-          <KeyboardAvoider>
-            {showThankYou ? (
-              <Animated.View
-                key="thank-you"
-                entering={thankYouEntering(enterDelay)}
-                exiting={THANK_YOU_EXITING}
-                className="flex-1 items-center justify-center gap-6 px-6 pb-40"
+              <Text
+                className="w-full max-w-2xl text-center text-xl font-normal text-white/90"
+                style={{ lineHeight: 20 * 1.08 }}
               >
-                <Text
-                  className="w-full max-w-2xl text-center text-xl font-normal text-white/90"
-                  style={{ lineHeight: 20 * 1.08 }}
-                >
-                  Thank you for your responses, continuing ahead
-                </Text>
-                <View className="flex-row items-center gap-2.5">
-                  {[0, 150, 300].map((delay, i) => (
-                    <Animated.View
-                      key={i}
-                      className="h-3 w-3 rounded-full bg-info/60"
-                      style={{
-                        animationName: DOT_BOUNCE,
-                        animationDuration: '0.7s',
-                        animationDelay: `${delay}ms`,
-                        animationIterationCount: 'infinite',
-                        animationTimingFunction: 'ease-in-out',
-                      }}
-                    />
-                  ))}
+                Thank you for your responses, continuing ahead
+              </Text>
+              <View className="flex-row items-center gap-2.5">
+                {[0, 150, 300].map((delay, i) => (
+                  <Animated.View
+                    key={i}
+                    className="h-3 w-3 rounded-full bg-info/60"
+                    style={{
+                      animationName: DOT_BOUNCE,
+                      animationDuration: '0.7s',
+                      animationDelay: `${delay}ms`,
+                      animationIterationCount: 'infinite',
+                      animationTimingFunction: 'ease-in-out',
+                    }}
+                  />
+                ))}
+              </View>
+            </Animated.View>
+          ) : (
+            <Animated.View
+              key={`step-${currentStep}`}
+              entering={flipEntering(enterDelay)}
+              exiting={FLIP_EXITING}
+              className="flex-1 overflow-hidden"
+              style={{ backfaceVisibility: 'hidden' }}
+            >
+              {/* Scrollable: question text + summary + continue button + MCQ options */}
+              <ScrollView
+                ref={scrollContainerRef}
+                className="min-h-0 flex-1"
+                contentContainerStyle={{ flexGrow: 1 }}
+                keyboardShouldPersistTaps="handled"
+              >
+                <View className="items-center px-6 pb-5 pt-4">
+                  <Text
+                    accessibilityRole="header"
+                    className="mx-auto w-full max-w-2xl text-center text-xl font-normal text-white/90"
+                    style={{ lineHeight: 20 * 1.08 }}
+                  >
+                    {latestBotContent}
+                  </Text>
                 </View>
-              </Animated.View>
-            ) : (
-              <Animated.View
-                key={`step-${currentStep}`}
-                entering={flipEntering(enterDelay)}
-                exiting={FLIP_EXITING}
-                className="flex-1 overflow-hidden"
-                style={{ backfaceVisibility: 'hidden' }}
-              >
-                {/* Scrollable: question text + summary + continue button + MCQ options */}
-                <ScrollView
-                  ref={scrollContainerRef}
-                  className="min-h-0 flex-1"
-                  contentContainerStyle={{ flexGrow: 1 }}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  <View className="items-center px-6 pb-5 pt-4">
-                    <Text
-                      accessibilityRole="header"
-                      className="mx-auto w-full max-w-2xl text-center text-xl font-normal text-white/90"
-                      style={{ lineHeight: 20 * 1.08 }}
+
+                {/* ── Previously answered summary ────────────────────────── */}
+                {resumeSummary && resumeSummary.length > 0 && (
+                  <ResumeSummary items={resumeSummary} />
+                )}
+
+                {/* ── All answered — continue button ─────────────────────── */}
+                {allAnswered &&
+                  typeof onContinueToPersonality === 'function' && (
+                    <View
+                      className="items-center px-4 pt-6"
+                      style={{ paddingBottom: Math.max(32, insets.bottom) }}
                     >
-                      {latestBotContent}
-                    </Text>
-                  </View>
-
-                  {/* ── Previously answered summary ────────────────────────── */}
-                  {resumeSummary && resumeSummary.length > 0 && (
-                    <ResumeSummary items={resumeSummary} />
-                  )}
-
-                  {/* ── All answered — continue button ─────────────────────── */}
-                  {allAnswered &&
-                    typeof onContinueToPersonality === 'function' && (
-                      <View
-                        className="items-center px-4 pt-6"
-                        style={{ paddingBottom: Math.max(32, insets.bottom) }}
+                      <Button
+                        className="h-12 rounded-full bg-info-strong px-8 text-white"
+                        disabled={continuing}
+                        accessibilityState={{
+                          disabled: continuing,
+                          busy: continuing,
+                        }}
+                        onPress={() => {
+                          if (continuingRef.current) return;
+                          continuingRef.current = true;
+                          setContinuing(true);
+                          // The thank-you screen, as at the end of the chat, while the
+                          // answers save and the personality is made.
+                          setAnalyzingState(s => ({
+                            ...s,
+                            show: true,
+                            showingDots: true,
+                          }));
+                          const result = onContinueToPersonality();
+                          // A returned promise re-enables the button once it settles
+                          // (still mounted only when the save failed); a void
+                          // handler leaves it disabled (the screen takes over).
+                          if (result instanceof Promise) {
+                            const done = () => {
+                              continuingRef.current = false;
+                              setContinuing(false);
+                              setAnalyzingState(s => ({
+                                ...s,
+                                show: false,
+                                showingDots: false,
+                              }));
+                            };
+                            void result.then(done, done);
+                          }
+                        }}
+                        accessibilityLabel="Continue to personality analysis"
                       >
-                        <Button
-                          className="h-12 rounded-full bg-info-strong px-8 text-white"
-                          disabled={continuing}
-                          accessibilityState={{
-                            disabled: continuing,
-                            busy: continuing,
-                          }}
-                          onPress={() => {
-                            if (continuingRef.current) return;
-                            continuingRef.current = true;
-                            setContinuing(true);
-                            // The thank-you screen, as at the end of the chat, while the
-                            // answers save and the personality is made.
-                            setAnalyzingState(s => ({
-                              ...s,
-                              show: true,
-                              showingDots: true,
-                            }));
-                            const result = onContinueToPersonality();
-                            // A returned promise re-enables the button once it settles
-                            // (still mounted only when the save failed); a void
-                            // handler leaves it disabled (the screen takes over).
-                            if (result instanceof Promise) {
-                              const done = () => {
-                                continuingRef.current = false;
-                                setContinuing(false);
-                                setAnalyzingState(s => ({
-                                  ...s,
-                                  show: false,
-                                  showingDots: false,
-                                }));
-                              };
-                              void result.then(done, done);
-                            }
-                          }}
-                          accessibilityLabel="Continue to personality analysis"
-                        >
-                          Continue to personality analysis
-                        </Button>
-                      </View>
-                    )}
-                  {/* MCQ grid for choice steps — inside the scroll area, pushed to the
+                        Continue to personality analysis
+                      </Button>
+                    </View>
+                  )}
+                {/* MCQ grid for choice steps — inside the scroll area, pushed to the
                       bottom (mt-auto): a long option list scrolls with the question
                       instead of squeezing it out of view. */}
-                  {waitingForResponse &&
-                    !allAnswered &&
-                    currentStepData?.type === 'choice' && (
-                      <View
-                        className="mt-auto gap-3 px-4 pt-2"
-                        style={{ paddingBottom: Math.max(32, insets.bottom) }}
-                      >
-                        <MCQGrid
-                          options={currentStepData.options ?? []}
-                          selected={
-                            typeof selectedChoice === 'string'
-                              ? selectedChoice
-                              : undefined
-                          }
-                          onSelect={handleChoiceSelect}
-                          stepKey={currentStep}
-                        />
-                        <View className="flex-row justify-end">
-                          {!!selectedChoice && (
-                            <Animated.View
-                              key={String(selectedChoice)}
-                              entering={SELECTED_PILL_ENTERING}
-                              className="rounded-xl bg-info-strong/25 px-4 py-2"
-                            >
-                              <Text className="text-sm font-medium text-foreground">
-                                {String(selectedChoice)}
-                              </Text>
-                            </Animated.View>
-                          )}
-                        </View>
-                      </View>
-                    )}
-                </ScrollView>
-
-                {/* Pinned bottom: chat input — part of same flip unit */}
-                <View className="shrink-0">
-                  {/* Chat input bar for text steps */}
-                  {waitingForResponse &&
-                    !allAnswered &&
-                    (currentStepData?.type === 'text' ||
-                      currentStepData?.type === 'multi_text') && (
-                      <>
-                        {currentStepData.hint && (
-                          <View className="mb-1 flex-row items-center gap-1.5 px-5">
-                            <Sparkles size={12} color={hsl('info', 0.6)} />
-                            <Text className="text-xs text-white/40">
-                              {currentStepData.hint}
+                {waitingForResponse &&
+                  !allAnswered &&
+                  currentStepData?.type === 'choice' && (
+                    <View
+                      className="mt-auto gap-3 px-4 pt-2"
+                      style={{ paddingBottom: Math.max(32, insets.bottom) }}
+                    >
+                      <MCQGrid
+                        options={currentStepData.options ?? []}
+                        selected={
+                          typeof selectedChoice === 'string'
+                            ? selectedChoice
+                            : undefined
+                        }
+                        onSelect={handleChoiceSelect}
+                        stepKey={currentStep}
+                      />
+                      <View className="flex-row justify-end">
+                        {!!selectedChoice && (
+                          <Animated.View
+                            key={String(selectedChoice)}
+                            entering={SELECTED_PILL_ENTERING}
+                            className="rounded-xl bg-info-strong/25 px-4 py-2"
+                          >
+                            <Text className="text-sm font-medium text-foreground">
+                              {String(selectedChoice)}
                             </Text>
-                          </View>
+                          </Animated.View>
                         )}
-                        <ChatInputBar
-                          inputRef={inputRef}
-                          value={currentInput}
-                          onChange={e => setCurrentInput(e.target.value)}
-                          onSubmit={handleSubmit}
-                          onVoiceTranscript={text =>
-                            setCurrentInput(prev =>
-                              prev ? `${prev} ${text}` : text,
-                            )
-                          }
-                          disabled={!waitingForResponse}
-                          placeholder={
-                            currentStepData.placeholder ?? 'Type your response…'
-                          }
-                        />
-                      </>
-                    )}
-                </View>
-              </Animated.View>
-            )}
-          </KeyboardAvoider>
-        </View>
-      )}
+                      </View>
+                    </View>
+                  )}
+              </ScrollView>
+
+              {/* Pinned bottom: chat input — part of same flip unit */}
+              <View className="shrink-0">
+                {/* Chat input bar for text steps */}
+                {waitingForResponse &&
+                  !allAnswered &&
+                  (currentStepData?.type === 'text' ||
+                    currentStepData?.type === 'multi_text') && (
+                    <>
+                      {currentStepData.hint && (
+                        <View className="mb-1 flex-row items-center gap-1.5 px-5">
+                          <Sparkles size={12} color={hsl('info', 0.6)} />
+                          <Text className="text-xs text-white/40">
+                            {currentStepData.hint}
+                          </Text>
+                        </View>
+                      )}
+                      <ChatInputBar
+                        inputRef={inputRef}
+                        value={currentInput}
+                        onChange={e => setCurrentInput(e.target.value)}
+                        onSubmit={handleSubmit}
+                        onVoiceTranscript={text =>
+                          setCurrentInput(prev =>
+                            prev ? `${prev} ${text}` : text,
+                          )
+                        }
+                        disabled={!waitingForResponse}
+                        placeholder={
+                          currentStepData.placeholder ?? 'Type your response…'
+                        }
+                      />
+                    </>
+                  )}
+              </View>
+            </Animated.View>
+          )}
+        </KeyboardAvoider>
+      </View>
     </View>
   );
 }

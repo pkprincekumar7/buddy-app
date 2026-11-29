@@ -8,7 +8,6 @@ import { services, unwrap } from './services';
 type Schemas = components['schemas'];
 
 export type KidWorlds = Schemas['Worlds'];
-export type KidWorld = Schemas['World'];
 export type KidWorldGame = Schemas['WorldGame'];
 export type ScoreBand = Schemas['Band'];
 export type WorldRun = Schemas['WorldRun'];

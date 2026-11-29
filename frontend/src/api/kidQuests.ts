@@ -9,7 +9,6 @@ type Schemas = components['schemas'];
 
 export type KidQuests = Schemas['KidQuests'];
 export type QuestInterestKey = Schemas['CurrentIn']['interest'];
-export type QuestInterest = Schemas['QuestInterestView'];
 
 const at = (id: string, day: string) => ({ params: { path: { id }, query: { date: day } } });
 

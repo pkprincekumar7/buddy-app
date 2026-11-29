@@ -1,6 +1,6 @@
 import type { Child } from '@/api/children';
 import type { KidActivity } from '@/api/kids';
-import { KIDS_AREAS, type KidsArea } from '@/lib/childView';
+import { type KidsArea } from '@/lib/childView';
 
 /** The circles' names on the kids page. */
 export const AREA_NAMES: Record<KidsArea, string> = {
@@ -10,9 +10,6 @@ export const AREA_NAMES: Record<KidsArea, string> = {
   connect: 'Connect',
   release: 'Release',
 };
-
-/** The kids page's tabs, in the hub's order. */
-export const AREA_ORDER: readonly KidsArea[] = KIDS_AREAS;
 
 /** The order circles open in (the hub's: Discover → Grow → Transform → Release → Connect). */
 export const UNLOCK_ORDER: readonly KidsArea[] = [
