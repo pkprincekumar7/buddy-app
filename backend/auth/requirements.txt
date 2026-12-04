@@ -7,9 +7,9 @@ uvicorn[standard]==0.54.0
 PyJWT==2.15.1
 cryptography==50.0.2
 redis==5.2.1
-pymongo==4.20.1
+pymongo==4.20.2
 jsonschema==4.26.0
-httpx==0.28.1
+httpx==0.29.0
 limits==5.8.0
 pydantic-settings==2.16.3
 opentelemetry-api==1.45.2
@@ -23,10 +23,10 @@ opentelemetry-instrumentation-redis==0.66b2
 
 # auth's own: passwords, Google sign-in, address checks.
 bcrypt==4.2.1
-google-auth[requests]==2.62.2
+google-auth[requests]==2.63.1
 email-validator==2.4.0
 # The worker's SNS and SQS clients, as in the other services.
-boto3==1.44.7
+boto3==1.44.12
 # auth.seed reads .env; same floor in every service (GHSA-mf9w-mj56-hr94).
 python-dotenv>=1.2.2
 
