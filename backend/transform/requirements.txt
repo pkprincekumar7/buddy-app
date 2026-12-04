@@ -7,9 +7,9 @@ uvicorn[standard]==0.54.0
 PyJWT==2.15.1
 cryptography==50.0.2
 redis==5.2.1
-pymongo==4.20.1
+pymongo==4.20.2
 jsonschema==4.26.0
-httpx==0.28.1
+httpx==0.29.0
 limits==5.8.0
 pydantic-settings==2.16.3
 opentelemetry-api==1.45.2
@@ -23,7 +23,7 @@ opentelemetry-instrumentation-redis==0.66b2
 
 # S3 for plan photos (common[uploads]), the worker's SNS and SQS clients and CloudWatch
 # metrics, as in the other services.
-boto3==1.44.7
+boto3==1.44.12
 
 # starlette CVE floor (reasons: backend/requirements-dev.txt).
 starlette>=1.3.1
@@ -31,7 +31,7 @@ starlette>=1.3.1
 # The LLM SDKs (common[generation]), pinned as in the other generating services. Only the worker
 # gets LLM keys; the HTTP runtime starts jobs and never calls an LLM.
 openai==1.68.2
-anthropic==2.12.0
+anthropic==2.14.0
 google-genai==2.32.0
 # CVE floors for what the SDKs pull in (reasons: backend/requirements-dev.txt).
 urllib3>=2.8.0
