@@ -47,15 +47,21 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # ---- the image -----------------------------------------------------------------------------
 FROM python:3.13.18-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
 
-# libzstd1 from trixie-security (CVE-2026-124851), which no python:3.13-slim-trixie digest
-# had yet. Pinned, so builds stay the same; once a base digest ships this version or later,
-# drop this step with that bump. Until then, if Debian supersedes the version (its old one
-# leaves the mirror), the build fails here: pin the new one. Only the final stage: the select
-# stage never reaches the image.
+# Fixes from trixie-security that no python:3.13-slim-trixie digest had yet:
+#   libzstd1 (CVE-2026-124851)
+#   openssl, libssl3t64, openssl-provider-legacy 3.5.10 (CVE-2026-107494, CVE-2026-124709;
+#   the 2026-11-24 digest still has 3.5.9)
+# Pinned, so builds stay the same; once a base digest ships a version or later, drop that
+# package (or the whole step) with that bump. Until then, if Debian supersedes a version (its
+# old one leaves the mirror), the build fails here: pin the new one. Only the final stage: the
+# select stage never reaches the image.
 RUN set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends --only-upgrade \
-      libzstd1=1.5.7+dfsg-1+deb13u1; \
+      libzstd1=1.5.7+dfsg-1+deb13u1 \
+      openssl=3.5.10-1~deb13u1 \
+      libssl3t64=3.5.10-1~deb13u1 \
+      openssl-provider-legacy=3.5.10-1~deb13u1; \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
