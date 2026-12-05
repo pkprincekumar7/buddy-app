@@ -5,4 +5,6 @@ const EnvSchema = z.object({
   VITE_API_URL: z.string().url().or(z.literal('')).optional(),
 });
 
-export const env = EnvSchema.parse(import.meta.env);
+// Checked once at startup (main.tsx imports this file): a bad value fails at once. The app
+// reads import.meta.env itself.
+EnvSchema.parse(import.meta.env);

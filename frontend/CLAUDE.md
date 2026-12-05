@@ -1,8 +1,10 @@
 # frontend — Coding Standards
 
 React 19 + Vite + TypeScript + Tailwind CSS 3 + shadcn/radix-ui + `@tanstack/react-query` +
-`next-themes`. These are the standards to follow when writing or editing code in this directory.
-They were distilled from an explicit best-practices review of this codebase; see
+`react-router` + `framer-motion` + `next-themes`, on Node 22. `../frontend-app` is a React Native
+port of this app, kept feature-for-feature in sync: a change here is carried over there (see
+`../frontend-app/CLAUDE.md`). These are the standards to follow when writing or editing code in
+this directory. They were distilled from an explicit best-practices review of this codebase; see
 `.claude/skills/standards-review/SKILL.md` for the on-demand audit that checks a file against
 this same list.
 
@@ -58,6 +60,46 @@ this same list.
 - Never silently swallow a failed write/mutation with an empty `.catch(() => {})` — surface it to
   the user (toast) and log it.
 
+## API clients
+
+- Each backend service has a typed `openapi-fetch` client in `src/api/services.ts`, typed by
+  `src/api/generated/<service>.ts`. Those files are generated from `backend/openapi/*.json` by
+  `node scripts/sync-api-clients.mjs` (run from the repository root; it writes both apps). Never
+  edit them by hand: when a service spec changes, rerun the script. CI runs it with `--check`
+  and fails on a stale file.
+- Service calls are wrapped per area in `src/api/<area>.ts` (`children`, `grow`, `transform`…),
+  which pages and hooks import; an error response becomes an `ApiError` (`src/api/errors.ts`)
+  whose `code` is the service's `detail.code`.
+
+## Stage splashes and intros
+
+- An entry video ("intro") plays once per child, on any device. `lib/intros.ts` reads and saves
+  which intros are done through the children service (`GET/POST /api/v1/children/{id}/intros`),
+  keeps a copy for this tab in sessionStorage (`lib/seenThisSession.ts`), and sends a failed
+  save again the next time that child's intros are read. The keys are `circles`, `grow`,
+  `transform`, `kids_grow` and `kids_transform` (`IntroKey` in `api/children.ts`).
+- Use `useStageSplash(delay, { childId, key })`, which returns `[show, endSplash, waiting]`, with
+  `<StageSplash waiting={waiting} onReady={endSplash} …>`. `onReady` says how the splash ended
+  (`SplashEnd`): `ended` or `skipped` is saved on the server, `failed` (the video wouldn't load)
+  only in this tab, and `blocked` (autoplay refused) or a page left part-way not at all. While
+  `waiting`, only the backdrop shows. The Skip button appears 1 s after the video starts.
+- `PersonalityJourney`'s circles entrance (`.journey-hub-in`) is the `circles` intro: it also
+  plays once per child.
+- Don't put a component whose hooks do work on mount inside content keyed on the splash.
+  `LifePathway` renders its content with `key={showSplash ? 'splash' : 'content'}`, so that block
+  remounts when the splash ends; `StartJourneyModal` (whose `useNinetyDayPlan` joins running
+  generations on mount) once sat inside it, mounted twice and started every generation twice.
+  It now sits outside the keyed block — keep stateful work there too.
+
+## Dead code
+
+- Remove a component, export, type or branch once nothing uses it; `noUnusedLocals` only
+  catches locals, not unused exports. Recent removals in both apps: the `StartOverButton`
+  component (only `ConfirmModal` remains in that file), `slideUp`, `AREA_ORDER`, unused types,
+  and the chat's phase splash, which ran behind an empty `PHASE_SPLASHES` table, with checks
+  and a `'final'` step type that could never be reached. Don't add a code path behind an empty
+  config table "for later"; add it with the first real entry. A removal is made in both apps.
+
 ## Theming
 
 - If a feature anticipates something not ready yet (e.g. light mode, before colors are
@@ -71,13 +113,17 @@ this same list.
   `onKeyDown` handler for Enter/Space (see `InstagramModal.tsx`, `TwitterModal.tsx`,
   `AccomplishmentCards.tsx`, `Observations.tsx`, `Connect.tsx`). Never add a clickable `div`/`span`
   without all three — or use a native `<button>` instead, which needs none of them.
-- Prefer the existing `src/components/ui/dialog.tsx` (Radix) wrapper for any new modal/dialog — it
-  gives focus-trap and focus-return for free. It's currently used in two places
-  (`AdminAllowedEmails.tsx`, `lifepathway/StartJourneyModal.tsx`);
-  the remaining modals (`StartOverButton.tsx`, `GrowthAreaSheet.tsx`, `Layout.tsx`'s profile panel)
-  are hand-rolled with a manual `document.addEventListener('keydown', ...)` for Escape and
-  trap/restore focus nowhere. Don't add another hand-rolled modal — build new ones on
-  `ui/dialog.tsx` instead of copying the hand-rolled pattern.
+- Prefer the existing Radix wrappers for any new modal/dialog — `src/components/ui/dialog.tsx`
+  (used by `AdminAllowedEmails.tsx`, `lifepathway/StartJourneyModal.tsx`, `connect/shared.tsx`)
+  or, for a confirmation, `ui/alert-dialog.tsx` (used by `ConfirmModal` in
+  `shared/StartOverButton.tsx` and by `AccountSettings.tsx`). They give Escape, focus trap and
+  focus return for free. The remaining overlays (`GrowthAreaSheet.tsx`, `kids/GameDialog.tsx`,
+  `Layout.tsx`'s profile panel) are hand-rolled with a manual `keydown` listener for Escape and
+  no focus trap. Don't add another hand-rolled modal — build new ones on the Radix wrappers
+  instead of copying the hand-rolled pattern.
+- Every icon-only control needs an accessible name: `aria-label` on the `<button>` (the
+  dashboard's minus button, "Remove one from {label}", as on mobile; the Instagram backdrop swatches, "Backdrop N").
+  A toggle in a set also says which one is selected with `aria-pressed`.
 - Images already carry meaningful `alt` text everywhere they appear in this codebase — keep that
   up for any new `<img>`.
 - Every form input needs a programmatically-associated label — `<label htmlFor="id">` matching
@@ -95,23 +141,36 @@ this same list.
 
 ## Testing
 
-- There is currently zero test infrastructure in this codebase — no vitest/jest/testing-library/
-  playwright, no `test` script in `package.json`, no `*.test.tsx`/`*.spec.tsx` files anywhere.
-  Treat this as a known, flaggable gap rather than assuming coverage exists: when reviewing new
-  code on a critical path (auth, forms that write user data, payment/limit flows), flag missing
-  test coverage as a real finding, the same way the backend checklist does.
+`TESTING.md` explains how to run everything; `docs/web-ui-test-plan.md` is the plan behind it.
+
+- **Unit and component tests**: Vitest + Testing Library in jsdom (`vitest.config.ts`, setup in
+  `src/test/setup.ts`), files next to the code as `src/**/*.test.{ts,tsx}`. No server, no API.
+- **Browser tests**: Playwright in `e2e/` (`playwright.config.ts`), against a stubbed API.
+  - Every new or changed test updates `e2e/FLOWS.md` in the same change. Test titles start with
+    the row's ID (`test('NAV-03 …')`).
+  - The stubbed API (`e2e/fixtures.ts`) fails a test on any request that has no stub
+    (`api.missing`). A new endpoint needs a default answer in every scenario in
+    `e2e/data/scenarios.ts`, not only in the test that exercises it.
+  - Mocks behave like the service. The transform mock (`e2e/data/transform.ts`) replaces each
+    map field sent in a save whole and leaves a plan created by a job at version 0, as the
+    service does; a mock that is kinder than the service hides real bugs.
+  - Use the existing helpers rather than new ones: `stubMedia`, `spoken`,
+    `stubSpeechRecognition`, `axe` and others in `e2e/helpers/page.ts`; `holdVideos` in
+    `e2e/nav.spec.ts` for a stage video that must not end yet.
+  - The coverage floor in `e2e/coverage-floor.mjs` (92% of lines in `src/`) is a ratchet: raise
+    it when coverage rises, never lower it to make a change pass — add the tests instead.
+  - Run with `SLOWMO=0` (the local default pauses 800 ms per step). On a loaded machine, use
+    `--workers=4`; timeouts there are load, not failures, so rerun before debugging them.
+- Flag missing tests on new critical-path code (auth, forms that write user data, limits) as a
+  real finding, the same way the backend checklist does.
 
 ## Form validation
 
-- `src/components/ui/form.tsx` (the shadcn wrapper around `react-hook-form`) and `zod`/
-  `@hookform/resolvers` are already dependencies but effectively unused for forms today —
-  `ui/form` is imported by zero files, and `zod` is used only once, for env-var validation in
-  `src/lib/env.ts`. Every real form (`Login.tsx`, `Register.tsx`, `AdminAllowedEmails.tsx`,
-  `ChildProfileStep.tsx`, `Observations.tsx`) is hand-rolled with per-field `useState` and its own
-  duplicated error-string state.
-- Don't add a sixth hand-rolled form. When a new form has more than a couple of fields or needs
-  cross-field validation, wire it through the existing `react-hook-form` + `zod` infrastructure in
-  `ui/form.tsx` rather than adding another one-off `useState`-per-field implementation.
+- There is no form library: `react-hook-form` is not a dependency and there is no `ui/form.tsx`.
+  `zod` is used only for env-var validation in `src/lib/env.ts`. Every form (`Login.tsx`,
+  `Register.tsx`, `AdminAllowedEmails.tsx`, `ChildProfileStep.tsx`, `Observations.tsx`) is
+  hand-rolled with per-field `useState`, and the mobile app ports them the same way. Adding a
+  form library is a decision for both apps, not one form.
 - Surface validation/submission errors via the existing conventions only: an inline `error` string
   near the field for form-level errors (as in `Login.tsx`), or a `sonner` `toast.error(...)` for
   request-level failures. Don't introduce a third error-display pattern.
@@ -120,8 +179,9 @@ this same list.
 
 - A top-level class-based Error Boundary in `src/App.tsx` wraps `<AppShell />` and renders a
   friendly fallback with a retry button on any render-time throw. A throw outside that boundary
-  (inside `AppThemeProvider`, `QueryClientProvider`, `Router`, or `AuthProvider` setup in
-  `App.tsx`) is **not** caught and will hard-crash the whole app. Be aware of this boundary when
+  (in `AppThemeProvider`, `QueryClientProvider`, `Router`, `AuthProvider`, `ViewModeProvider`,
+  `TtsProvider`, `AmbientAudioProvider`, `NavigationTracker` or the toaster in `App.tsx`) is
+  **not** caught and will hard-crash the whole app. Be aware of this boundary when
   adding new top-level providers or setup code — don't assume everything above `<AppShell />` is
   protected.
 - For a component/page whose crash shouldn't take down the whole app (an isolated modal or
@@ -141,11 +201,25 @@ this same list.
   ts-ignore/expect-error comment as a shortcut past a type error; fix the underlying type instead.
 - Catch blocks type their variable as `unknown` under `strict`, but most existing call sites
   blindly cast it (`e as Error | undefined`, `e as { status?: number; detail?: unknown }`, etc. —
-  see `Login.tsx`, `Register.tsx`, `AuthContext.tsx`, `useJob.ts`) instead of narrowing with a
-  runtime check. Prefer the `instanceof Error`/`instanceof ApiError` pattern already established
-  in `src/lib/apiError.ts` over an unchecked `as` cast on an `unknown` catch variable or on
-  loosely-typed API payloads/`location.state`.
+  see `Login.tsx`, `Register.tsx`, `AuthContext.tsx`, and the `httpErrorMessage(err as Error, …)`
+  calls in the hooks) instead of narrowing with a runtime check. Prefer the
+  `instanceof ApiError` pattern (`ApiError` in `src/api/errors.ts`, narrowed as in
+  `src/lib/apiError.ts` and `src/api/*.ts`) over an unchecked `as` cast on an `unknown` catch
+  variable or on loosely-typed API payloads/`location.state`.
 - With `noUncheckedIndexedAccess` on, array/object index access is typed as possibly `undefined` —
   don't reach for the non-null assertion operator (`!`) to silence that; it's the same unsafe
   escape hatch as `as any` with a different spelling; handle the `undefined` case (optional
   chaining, a default, or an explicit check) instead.
+
+## Commands
+
+```
+npm run dev                 # vite
+npm run lint                # eslint
+npm run typecheck           # tsc for the app, vite/node config and e2e
+npm test                    # vitest
+SLOWMO=0 npm run test:e2e   # playwright, full speed
+npm run test:e2e:ci         # playwright with coverage, then the floor check (as CI)
+npm run build
+node ../scripts/sync-api-clients.mjs   # regenerate src/api/generated in both apps
+```

@@ -59,9 +59,9 @@ The install step runs `pip install -r requirements-dev.txt -r requirements-lint.
 
 | Step | Tool | What it checks |
 |---|---|---|
-| `ruff check` | ruff 0.11.2 | Linting — unused imports, bugbear, naming, isort, … |
-| `ruff format --check` | ruff 0.11.2 | Formatting (black-compatible, line-length 100) — fails if any file is unformatted |
-| `mypy` | mypy 1.15.0 | Static type checking of `tools/` and `common/` against real package stubs (Python 3.13, `check_untyped_defs`); each service is type-checked in its own `backend-service` job |
+| `ruff check` | ruff 0.17.6 | Linting — unused imports, bugbear, naming, isort, … |
+| `ruff format --check` | ruff 0.17.6 | Formatting (black-compatible, line-length 100) — fails if any file is unformatted |
+| `mypy` | mypy 2.4.1 | Static type checking of `tools/` and `common/` against real package stubs (Python 3.13, `check_untyped_defs`); each service is type-checked in its own `backend-service` job |
 | Service tree valid | `tools/services.py --check` | Every directory under `backend/` with a `requirements.txt` is a well-formed service, and no spec in `backend/openapi/` is orphaned |
 | import-linter | `tools/import_contracts.py` | Service import boundaries: `common` never imports service code, and services never import each other (contracts generated from the services in the tree) |
 | Install common | `pip install ./common './common[generation,uploads]'` | The shared `buddy-common` package installs on its own and with each extra, the way every service image installs it |
@@ -90,7 +90,7 @@ The browser tests took about 13 minutes on one runner, the workflow's longest pa
 | Job | Tool | What it checks |
 |---|---|---|
 | `frontend-e2e-shard` | Playwright (`npm run test:e2e:shard -- --shard=N/4`) | A quarter of the tests: the app in Playwright's Chromium against a stubbed API (`e2e/`), at phone, tablet and desktop widths. Each keeps its raw coverage (`COVERAGE_RAW=1`, `coverage/raw`) as an artifact; screenshots and traces are uploaded on a failure. Chromium is cached by Playwright's version |
-| `frontend-e2e` | `e2e/coverage-merge.mjs`, then `e2e/coverage-floor.mjs` | Every shard passed; their raw coverage merged with the settings a single run uses (`e2e/coverage-options.mjs`, shared with `playwright.config.ts`), and the merged lines over the 90% floor. The merged report is uploaded |
+| `frontend-e2e` | `e2e/coverage-merge.mjs`, then `e2e/coverage-floor.mjs` | Every shard passed; their raw coverage merged with the settings a single run uses (`e2e/coverage-options.mjs`, shared with `playwright.config.ts`), and the merged lines over the 92% floor. The merged report is uploaded |
 
 Locally, `npm run test:e2e:ci` (and `check.sh`) still runs the suite in one go, with the same coverage settings and floor.
 
@@ -161,7 +161,7 @@ Coverage reports are printed to the job log with `--cov-report=term-missing` so 
 
 | Step | Tool | What it checks |
 |---|---|---|
-| `mypy <service>/` | mypy 1.15.0 | The service's own code, with only its own packages installed |
+| `mypy <service>/` | mypy 2.4.1 | The service's own code, with only its own packages installed |
 | `pytest <service>/tests --cov=<service> --cov-branch --cov-fail-under=99` | pytest + pytest-cov | The service's tests, line + branch coverage gated at 99% |
 | OpenAPI spec up to date | `tools/export-openapi.py --service <service>` + `git status` | Regenerates `backend/openapi/<service>.json` from the code and fails if the committed copy is missing or differs, i.e. someone changed an endpoint without regenerating and committing it. A service without an `app/main.py` would be skipped (every service has one today) |
 
@@ -194,9 +194,9 @@ All steps run without cloud credentials. The checkout uses `fetch-depth: 0` so g
 | Hadolint | hadolint-action 3.3.0 | `backend/Dockerfile` and `frontend/Dockerfile` — Dockerfile best practices: running as root, `latest` tag, insecure instructions |
 | Bandit | bandit 1.9.4 | `backend/tools/`, `backend/common/` and each service directory — Python SAST: hard-coded secrets, injection, insecure API calls (medium+ severity) |
 | Semgrep | semgrep 1.179.0 (`p/security-audit`) | `backend/tools/`, `backend/common/`, each service directory, `frontend/src/`, `frontend-app/src/` — advanced Python and JavaScript/React SAST patterns |
-| pip-audit | pip-audit 2.9.0 | Each service's `requirements.txt` (`scripts/audit-backend-services.sh`; the `buddy-common` line is left out) — dependency CVE scan (PyPA/OSV DB); PYSEC-2025-183 suppressed (disputed, no fix) |
+| pip-audit | pip-audit 2.10.1 | Each service's `requirements.txt` (`scripts/audit-backend-services.sh`; the `buddy-common` line is left out) — dependency CVE scan (PyPA/OSV DB); PYSEC-2025-183 suppressed (disputed, no fix) |
 | zizmor | zizmor 1.32.0 (`requirements-security.txt`) | `.github/` (the workflows and `dependabot.yml`), offline — script injection through `${{ }}`, broad token permissions, persisted checkout credentials, unpinned actions, Dependabot cooldown. Exceptions, each with its reason, are in `.github/zizmor.yml` |
-| Checkov | checkov 3.2.529 | Every Terraform root and module (`infra-live-*/terraform/`, `modules/`), in one scan from the repo root (given several `-d`, this version scans only the first) — Terraform IaC misconfigurations (open S3 buckets, missing encryption, overly permissive IAM). Also written as SARIF |
+| Checkov | checkov 3.4.6 | Every Terraform root and module (`infra-live-*/terraform/`, `modules/`), in one scan from the repo root (given several `-d`, this version scans only the first) — Terraform IaC misconfigurations (open S3 buckets, missing encryption, overly permissive IAM). Also written as SARIF |
 | npm audit / yarn audit | npm, yarn | `frontend/` and `frontend-app/` — dependency CVE scans (high/critical only, known no-fix dev-tooling advisories ignored) |
 | Retire.js | retire (devDependency) | `frontend/` and `frontend-app/` — browser library CVEs not always caught by npm audit |
 | Trivy (fs) | trivy-action 0.36.0 | `backend/`, `frontend/`, `frontend-app/` — HIGH/CRITICAL CVEs in Python and npm packages using the Trivy advisory DB (complements pip-audit / npm audit) |

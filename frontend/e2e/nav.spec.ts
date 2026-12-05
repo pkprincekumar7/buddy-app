@@ -64,6 +64,134 @@ test.describe('the journey', () => {
     });
   }
 
+  test("NAV-02 Grow's entry video plays the first time only; Back and in again, the page at once", async ({
+    page,
+  }) => {
+    const videos = await holdVideos(page);
+    // In through the orb, as a parent comes: the circles' entrance plays the first time.
+    await page.goto(`/PersonalityJourney/${CHILD_ID}`);
+    await page.getByRole('button', { name: 'Enter the circles' }).click();
+    await expect(page).toHaveURL(CIRCLES, { timeout: 10_000 });
+    await expect(page.locator('.journey-hub-in')).toHaveCount(1);
+    await circle(page, 'Grow').click();
+    await expect(page).toHaveURL(`/GrowthAreas/${CHILD_ID}`);
+    await expect.poll(() => videos.urls.filter((u) => u.includes('stage-07')).length).toBe(1);
+    await videos.release();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page).toHaveURL(CIRCLES);
+    // Back on the circles: no entrance this time.
+    await expect(circle(page, 'Grow')).toBeVisible();
+    await expect(page.locator('.journey-hub-in')).toHaveCount(0);
+    await circle(page, 'Grow').click();
+    await expect(page).toHaveURL(`/GrowthAreas/${CHILD_ID}`);
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+    await expect(page.locator('video')).toHaveCount(0);
+    expect(videos.urls.filter((u) => u.includes('stage-07'))).toHaveLength(1);
+  });
+
+  test('NAV-02 an entry video played to the end is saved for the child, on every device', async ({
+    api,
+    page,
+  }) => {
+    await holdVideos(page);
+    await page.goto(`/GrowthAreas/${CHILD_ID}`);
+    const video = page.locator('video');
+    await expect(video).toHaveCount(1);
+    expect(api.callsTo('POST /children/{id}/intros/{key}')).toHaveLength(0);
+    // It plays to its end.
+    await video.dispatchEvent('ended');
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+    await expect
+      .poll(() => api.callsTo('POST /children/{id}/intros/{key}').map((c) => c.path))
+      .toEqual([`/children/${CHILD_ID}/intros/grow`]);
+  });
+
+  test("NAV-02 an intro the child's parent saw on another device doesn't play here", async ({
+    api,
+    page,
+  }) => {
+    const videos = await holdVideos(page);
+    api.set('GET /children/{id}/intros', { body: { seen: ['circles', 'grow'] } });
+    await page.goto(`/GrowthAreas/${CHILD_ID}`);
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+    await expect(page.locator('video')).toHaveCount(0);
+    expect(videos.urls.filter((u) => u.includes('stage-07'))).toHaveLength(0);
+    // Nor the circles' entrance, in through the orb.
+    await page.goto(`/PersonalityJourney/${CHILD_ID}`);
+    await page.getByRole('button', { name: 'Enter the circles' }).click();
+    await expect(page).toHaveURL(CIRCLES, { timeout: 10_000 });
+    await expect(circle(page, 'Grow')).toBeVisible();
+    await expect(page.locator('.journey-hub-in')).toHaveCount(0);
+  });
+
+  test("NAV-02 Skip ends the video at once, and it's saved as done", async ({ api, page }) => {
+    await holdVideos(page);
+    await page.goto(`/GrowthAreas/${CHILD_ID}`);
+    const video = page.locator('video');
+    await expect(video).toHaveCount(1);
+    // Not straight away: a tap on the way in isn't a skip.
+    await video.dispatchEvent('canplay');
+    await expect(page.getByRole('button', { name: 'Skip' })).toBeVisible();
+    await page.getByRole('button', { name: 'Skip' }).click();
+    await expect(video).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+    await expect
+      .poll(() => api.callsTo('POST /children/{id}/intros/{key}').map((c) => c.path))
+      .toEqual([`/children/${CHILD_ID}/intros/grow`]);
+  });
+
+  test("NAV-02 a video that won't load isn't saved: it plays again on another device", async ({
+    api,
+    page,
+  }) => {
+    // The videos fail here (Api.install aborts them).
+    await page.goto(`/GrowthAreas/${CHILD_ID}`);
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+    await expect(page.locator('video')).toHaveCount(0);
+    expect(api.callsTo('POST /children/{id}/intros/{key}')).toHaveLength(0);
+  });
+
+  test('NAV-02 while the answer is coming, only the backdrop shows; then the video', async ({
+    api,
+    page,
+  }) => {
+    await holdVideos(page);
+    let answer: (() => void) | undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    api.set('GET /children/{id}/intros', async () => {
+      await answered;
+      return { body: { seen: [] } };
+    });
+    await page.goto(`/GrowthAreas/${CHILD_ID}`);
+    await expect.poll(() => api.callsTo('GET /children/{id}/intros').length).toBe(1);
+    // The page is still behind the splash's backdrop, with no video started.
+    await expect(page.locator('video')).toHaveCount(0);
+    await expect(page.locator('.fixed.inset-0.bg-background')).toBeVisible();
+    answer?.();
+    await expect(page.locator('video')).toHaveCount(1);
+  });
+
+  test("NAV-02 if the answer doesn't come, the video plays anyway", async ({ api, page }) => {
+    await holdVideos(page);
+    api.set('GET /children/{id}/intros', () => new Promise(() => {}));
+    await page.goto(`/GrowthAreas/${CHILD_ID}`);
+    await expect(page.locator('video')).toHaveCount(1, { timeout: 5_000 });
+  });
+
+  test('NAV-02 a video left before it ends plays again next time', async ({ page }) => {
+    const videos = await holdVideos(page);
+    await page.goto(CIRCLES);
+    await circle(page, 'Grow').click();
+    await expect.poll(() => videos.urls.filter((u) => u.includes('stage-07')).length).toBe(1);
+    await expect(page.locator('video')).toHaveCount(1);
+    // Still playing (held): leave before it ends.
+    await page.goBack();
+    await expect(page).toHaveURL(CIRCLES);
+    await circle(page, 'Grow').click();
+    await expect(page).toHaveURL(`/GrowthAreas/${CHILD_ID}`);
+    await expect(page.locator('video')).toHaveCount(1);
+  });
+
   test("NAV-02 a child's page names the child opposite Back; a page of no child doesn't", async ({
     page,
   }) => {
@@ -121,6 +249,57 @@ test.describe('the journey', () => {
     await circle(page, 'Discover').click();
     await expect(page).toHaveURL(`/PersonalityProfile/${CHILD_ID}`);
     expect(api.callsTo('POST /children/{id}/personality/viewed')).toHaveLength(1);
+  });
+
+  test('NAV-01 the circles open from the keyboard: Enter and Space', async ({ page }) => {
+    await page.goto(CIRCLES);
+    await circle(page, 'Grow').focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(`/GrowthAreas/${CHILD_ID}`);
+    await page.goto(CIRCLES);
+    await circle(page, 'Discover').focus();
+    await page.keyboard.press(' ');
+    await expect(page).toHaveURL(`/PersonalityProfile/${CHILD_ID}`);
+  });
+
+  test('NAV-01 with sound on: the orb speaks, and entering the circles whooshes', async ({
+    api,
+    page,
+  }) => {
+    api.set('GET /users/{user_id}/preferences', { body: { tts_enabled: true } });
+    // No speakers here: count what the page asks to play instead.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __played: string[]; __whooshes: number };
+      w.__played = [];
+      w.__whooshes = 0;
+      HTMLMediaElement.prototype.play = function play(this: HTMLMediaElement) {
+        w.__played.push(new URL(this.src, location.href).pathname);
+        return Promise.resolve();
+      };
+      const Real = window.AudioContext;
+      window.AudioContext = class extends Real {
+        override createBufferSource() {
+          w.__whooshes += 1;
+          return super.createBufferSource();
+        }
+      };
+    });
+    const heard = () =>
+      page.evaluate(() => {
+        const w = window as unknown as { __played: string[]; __whooshes: number };
+        return { __played: w.__played, __whooshes: w.__whooshes };
+      });
+    await page.goto(`/PersonalityJourney/${CHILD_ID}`);
+    await expect.poll(async () => (await heard()).__played).toContain('/orb-voice.mp3');
+    await page.getByRole('button', { name: 'Enter the circles' }).click();
+    await expect.poll(async () => (await heard()).__whooshes).toBeGreaterThan(0);
+    await expect(page).toHaveURL(CIRCLES, { timeout: 10_000 });
+  });
+
+  test('NAV-01 signed out, the journey sends you to sign in', async ({ api, page }) => {
+    api.use('signedOut');
+    await page.goto(`/PersonalityJourney/${CHILD_ID}`);
+    await expect(page).toHaveURL('/Login');
   });
 
   test('NAV-03 a circle not open yet is locked: no navigation', async ({ api, page }) => {
@@ -334,6 +513,17 @@ test.describe('child view', () => {
     await api.childView(page);
   });
 
+  test("NAV-07 a child whose chat isn't done: child view ends, and the parent's chat opens", async ({
+    api,
+    page,
+  }) => {
+    // Discover refuses the personality until the chat is done.
+    api.fail('GET /children/{id}/personality', 403, { code: 'circle_locked' });
+    await page.goto(CIRCLES);
+    await expect(page).toHaveURL(`/ConversationalOnboarding/${CHILD_ID}`);
+    await expect(page.getByRole('button', { name: 'Back to parent view' })).toHaveCount(0);
+  });
+
   for (const area of ['discover', 'grow', 'transform', 'release', 'connect'] as const) {
     const name = area[0]!.toUpperCase() + area.slice(1);
     test(`NAV-07 the ${name} circle opens its page; Home returns to the circles`, async ({
@@ -434,8 +624,7 @@ test.describe('child view', () => {
       .toEqual([{ tts_enabled: true }]);
   });
 
-  // The video plays on each entry from the circles. useStageSplash would skip it when a page
-  // is reached with `fromBack` state, but nothing sets that yet (see FLOWS.md, KID-10).
+  // The video plays the first time a circle opens in this tab (useStageSplash, once a session).
   test("KID-10 a circle's entry video plays once on entry, then the page shows", async ({
     page,
   }) => {
@@ -449,6 +638,35 @@ test.describe('child view', () => {
     await videos.release();
     await expect(page.locator('.kids-page')).toHaveCSS('opacity', '1');
     expect(videos.urls.filter((u) => u.includes('stage-07'))).toHaveLength(1);
+  });
+
+  test('KID-10 coming back to a circle: no video the second time', async ({ page }) => {
+    const videos = await holdVideos(page);
+    await page.goto(CIRCLES);
+    await circle(page, 'Grow').click();
+    await expect.poll(() => videos.urls.filter((u) => u.includes('stage-07')).length).toBe(1);
+    await videos.release();
+    await expect(page.locator('.kids-page')).toHaveCSS('opacity', '1');
+    await page.getByRole('button', { name: 'Back to home' }).click();
+    await expect(page).toHaveURL(CIRCLES);
+    await circle(page, 'Grow').click();
+    await expect(page.locator('.kids-page')).toHaveCSS('opacity', '1');
+    expect(videos.urls.filter((u) => u.includes('stage-07'))).toHaveLength(1);
+  });
+
+  test("KID-10 child view has its own intros: the parent's Grow doesn't skip the child's", async ({
+    api,
+    page,
+  }) => {
+    const videos = await holdVideos(page);
+    api.set('GET /children/{id}/intros', { body: { seen: ['grow'] } });
+    await page.goto(`/Kids/${CHILD_ID}/grow`);
+    await expect.poll(() => videos.urls.filter((u) => u.includes('stage-07')).length).toBe(1);
+    // Once the child has seen theirs (on any device), it doesn't play.
+    api.set('GET /children/{id}/intros', { body: { seen: ['grow', 'kids_grow'] } });
+    await page.reload();
+    await expect(page.locator('.kids-page')).toHaveCSS('opacity', '1');
+    await expect(page.locator('video')).toHaveCount(0);
   });
 
   test('KID-10 circles without an entry video open at once', async ({ page }) => {

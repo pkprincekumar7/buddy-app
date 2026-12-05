@@ -25,7 +25,9 @@ findings, do not fix anything unless the user explicitly asks afterward.
 
 The ambient rules in `backend/CLAUDE.md`, `frontend/CLAUDE.md` and `frontend-app/CLAUDE.md`
 already shape newly-generated code in this repo. This skill is for auditing *existing* code — including code written before
-those files existed, or code where the ambient rule alone didn't catch a real bug.
+those files existed, or code where the ambient rule alone didn't catch a real bug. What the
+tooling and CI already enforce (lint, types, tests, coverage) is recorded in
+`CODE_QUALITY_STANDARDS.md` at the repository root; this audit covers what they don't.
 
 ## Checklists
 
@@ -33,7 +35,7 @@ The full checklists live in separate reference files — load only the one(s) ma
 backend-only run doesn't pull frontend items (or vice versa) into context:
 
 - Backend (FastAPI / MongoDB / Redis), 16 items: `references/backend-checklist.md`
-- Frontend (React / TypeScript / Tailwind), 20 items: `references/frontend-checklist.md`
+- Frontend (React / TypeScript / Tailwind), 23 items: `references/frontend-checklist.md`
 - Frontend-app (React Native / NativeWind), 22 items: `references/frontend-app-checklist.md` —
   item 21 reuses specific items from `frontend-checklist.md`, so `frontend-app` scope loads both
 
@@ -74,6 +76,8 @@ backend-only run doesn't pull frontend items (or vice versa) into context:
 [Checklist items with no violations found]
 ```
 
-If the user then asks for fixes, apply them one at a time and re-verify (lint/typecheck/build,
-and a live browser check for anything visually observable; for frontend-app, `yarn lint`,
-`yarn typecheck`, `yarn test`, and a simulator check for anything visually observable) before moving to the next.
+If the user then asks for fixes, apply them one at a time and re-verify before moving to the
+next: for frontend, `npm run lint`, `npm run typecheck`, `npm test`, the affected Playwright
+specs (`SLOWMO=0 npm run test:e2e -- <spec>`), and a live browser check for anything visually
+observable; for frontend-app, `yarn lint`, `yarn typecheck`, `yarn test`, and a simulator check
+for anything visually observable. A fix to one front end is carried over to the other.

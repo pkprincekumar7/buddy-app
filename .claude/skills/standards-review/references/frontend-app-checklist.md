@@ -7,7 +7,7 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
 
 1. **Port parity** — a change to a web page/component/hook has its mobile counterpart updated
    (file map: web `pages/X.tsx` → `screens/X.tsx`; `components/**`, `hooks/**`, `lib/**`,
-   `types/**` same path). For a pending-changes review, flag any `frontend/src/**` change in
+   `api/**` same path). For a pending-changes review, flag any `frontend/src/**` change in
    `git diff` whose mobile counterpart is untouched, unless the change is web-only (a `sm:`/`md:`/
    `lg:` breakpoint, browser-only API).
 2. **`lib/` and `hooks/` stay verbatim copies** — they differ from the web only by minimal
@@ -19,7 +19,8 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
    drift) — it breaks re-copying future web changes with a diff. Pure data files with no platform
    imports (e.g. `startJourneyPlans.ts`) should come out identical. `diff -rq ../frontend/src/lib
    src/lib` lists the candidates; files present on only one side (web-only `NavigationTracker.tsx`,
-   app-only `classNames.ts`, `useVoiceRecognition.ts`…) are expected.
+   `seenThisSession.ts`; app-only `classNames.ts`, `router.tsx`, `toast.tsx`, `scrollLock.ts`…)
+   are expected.
 3. **Routes match web page names** — new screens are registered in `navigation/index.tsx` under
    the web route name, and code navigates through `@/lib/router` (`useNavigate`, `useParams`,
    `<Link to>`), not React Navigation's API directly.
@@ -58,7 +59,8 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
     outside `ui/dialog.tsx` / `ui/portal.tsx` must be justified (a Modal that stays mounted and is
     toggled only through `visible`).
 11. **Accessibility** — every `Pressable`/`Button` has `accessibilityRole="button"` and an
-    `accessibilityLabel` (icon-only buttons especially); headings are
+    `accessibilityLabel` (icon-only buttons especially; a selected option in a set sets
+    `accessibilityState={{ selected }}`, as the web sets `aria-pressed`); headings are
     `<Text accessibilityRole="header">`; `<Image>` has `accessibilityLabel`; every `TextInput` has
     `accessibilityLabel`; animations respect `useReducedMotion()` where the web honours
     `prefers-reduced-motion`; new color pairings meet WCAG AA contrast.
@@ -83,7 +85,7 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
     opaque (react-native-svg drops the alpha). `grep -rn "stopColor=" src` — an opaque
     `rgb('x')` with no alpha is fine.
 17. **Animation API** — framer-motion ports use Reanimated 4 and the `@/lib/animations` presets
-    (`FADE_IN`, `PAGE_SLIDE`, `MODAL_SCALE`, `slideUp(...)`…) via `entering`/`exiting`; CSS
+    (`MODAL_BACKDROP`, `MODAL_SCALE`, `SPINNER`) via `entering`/`exiting`; CSS
     keyframes become Reanimated CSS animations. Hoist `css('…')` gradient/shadow strings to
     module-level constants, not inline in render.
 
@@ -94,8 +96,8 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
     audio/TTS call and listener is cleaned up in an effect cleanup; anything that must survive a
     deep navigation lives in react-query, context or AsyncStorage, not component state.
 19. **Platform services** — toasts from `@/lib/toast`; TTS via `speakText`/`stopSpeech`, gated on
-    `useTts().ttsEnabled`; storage via AsyncStorage (`grep -rn "localStorage\|sessionStorage" src`
-    must be empty); `/app-assets/*` via `${env.CDN_BASE_URL}`; pickers via `expo-image-picker`;
+    `useTts().ttsEnabled`; storage via AsyncStorage, tokens via `expo-secure-store`
+    (`grep -rn "localStorage\|sessionStorage" src` should only hit comments); `/app-assets/*` via `${env.CDN_BASE_URL}`; pickers via `expo-image-picker`;
     clipboard/share/open-URL via `Share`/`Linking`. No web-only API (`window`, `document`,
     `onClick`) left over from a port:
     `grep -rnE "onClick=|\bdocument\.[a-zA-Z]|\bwindow\.[a-zA-Z]" src | grep -vE "^[^:]+:[0-9]+:\s*(//|\*|/\*)"`
@@ -107,9 +109,12 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
 21. **General rules from `references/frontend-checklist.md` that apply unchanged** — React Query
     over hand-rolled fetch state (8), no duplicated derived-state logic (9), single source of truth
     for shared state (10), context scope (11), logic extracted into hooks (12), no silently
-    swallowed errors (13), error-boundary awareness (18), and TypeScript strictness (19): no
-    `any`/`as any`/`@ts-ignore`/`@ts-expect-error`, no `!` to silence `noUncheckedIndexedAccess`.
+    swallowed errors (13), error-boundary awareness (18), TypeScript strictness (19): no
+    `any`/`as any`/`@ts-ignore`/`@ts-expect-error`, no `!` to silence `noUncheckedIndexedAccess`,
+    generated API clients untouched (21), stage splashes (22, the keyed content in
+    `screens/LifePathway.tsx`), and no dead code (23).
     Load that file and apply those items when the scope is `frontend-app`.
-22. **Test coverage** — Jest + React Native Testing Library exist (`yarn test`, run in CI), but
-    only a handful of tests (router, theme, portal, stack window…). Flag missing tests on new
-    critical-path code (auth, forms writing user data, routing/stack behaviour) as a real finding.
+22. **Test coverage** — Jest + React Native Testing Library (`yarn test`, run in CI), tests in
+    `src/__tests__/`. Flag missing tests on new critical-path code (auth, forms writing user data,
+    routing/stack behaviour, intros) as a real finding, and a web test whose mobile counterpart
+    wasn't ported. `jest.mock` factories refer only to outer variables prefixed `mock`.

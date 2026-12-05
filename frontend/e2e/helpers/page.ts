@@ -162,6 +162,47 @@ export async function stubMedia(
   }, mic);
 }
 
+/**
+ * The browser's own speech recognition (webkitSpeechRecognition), after `stubMedia` (which
+ * removes it): voice input then uses it instead of recording and uploading. `outcome` is
+ * what it does once started: hears `transcript`, fails with a SpeechRecognition error code
+ * (`not-allowed`, `network`, …), throws from start(), or keeps listening until stopped.
+ */
+export async function stubSpeechRecognition(
+  page: Page,
+  outcome: { transcript: string } | { error: string } | 'throws' | 'listening',
+): Promise<void> {
+  await page.addInitScript((how) => {
+    class FakeRecognition {
+      continuous = false;
+      interimResults = false;
+      lang = '';
+      onstart: (() => void) | null = null;
+      onresult: ((e: unknown) => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {
+        if (how === 'throws') throw new DOMException('Already started', 'InvalidStateError');
+        this.onstart?.();
+        if (how === 'listening') return;
+        setTimeout(() => {
+          if ('transcript' in how) this.onresult?.({ results: [[{ transcript: how.transcript }]] });
+          else this.onerror?.({ error: how.error });
+          this.onend?.();
+        }, 50);
+      }
+      stop() {
+        this.onend?.();
+      }
+      abort() {}
+    }
+    Object.defineProperty(window, 'webkitSpeechRecognition', {
+      value: FakeRecognition,
+      configurable: true,
+    });
+  }, outcome);
+}
+
 /** What the app asked speechSynthesis to say, in order (after `stubMedia`). */
 export async function spoken(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);

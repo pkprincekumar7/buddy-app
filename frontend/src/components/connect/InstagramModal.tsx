@@ -381,6 +381,9 @@ export default function InstagramModal({
                       key={swatch}
                       role="button"
                       tabIndex={0}
+                      // A colour swatch shows no text: named by its place in the row.
+                      aria-label={`Backdrop ${i + 1}`}
+                      aria-pressed={activeBg === i}
                       onClick={() => onPickBg(i)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') onPickBg(i);

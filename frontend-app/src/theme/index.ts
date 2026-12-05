@@ -322,12 +322,6 @@ export const recipe = {
     borderColor: edge(0.12),
     backgroundColor: 'transparent',
   } satisfies ViewStyle,
-  /** `.btn-start-over` → className `border border-warning-medium/30 bg-transparent`. */
-  btnStartOver: {
-    borderWidth: 1,
-    borderColor: hsl('warning-medium', 0.3),
-    backgroundColor: 'transparent',
-  } satisfies ViewStyle,
   /** `.chat-input-bar` — glass pill (no backdrop-filter on RN; tint is raised to compensate). */
   chatInputBar: {
     backgroundColor: edge(0.12),

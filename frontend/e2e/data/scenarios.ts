@@ -44,6 +44,27 @@ import {
 
 type Child = ReturnType<typeof aChild>;
 
+type IntroKey = 'circles' | 'grow' | 'transform' | 'kids_grow' | 'kids_transform';
+
+/** `GET /children/{id}/intros` and its POST, with a set of played intros per child. */
+function introStubs(): Stubs {
+  const played = new Map<string, Set<IntroKey>>();
+  const of = (id: string | undefined) => {
+    const key = id ?? '';
+    if (!played.has(key)) played.set(key, new Set());
+    return played.get(key)!;
+  };
+  const order: IntroKey[] = ['circles', 'grow', 'transform', 'kids_grow', 'kids_transform'];
+  const seen = (id: string | undefined) => order.filter((k) => of(id).has(k));
+  return {
+    'GET /children/{id}/intros': ({ params }) => ({ body: { seen: seen(params['id']) } }),
+    'POST /children/{id}/intros/{key}': ({ params }) => {
+      of(params['id']).add(params['key'] as IntroKey);
+      return { body: { seen: seen(params['id']) } };
+    },
+  };
+}
+
 /** A signed-in parent whose children are `children` (the first is the one under test). */
 function parent(children: Child[], kid = aKidActivity()): Stubs {
   const first = children[0];
@@ -89,6 +110,9 @@ function parent(children: Child[], kid = aKidActivity()): Stubs {
     'DELETE /children/{id}': { status: 204, body: null },
     'POST /children/{id}/avatar/presign': { body: aChildPresign() },
     'POST /children/{id}/connect/visit': { body: aProgressOut(first?.progress ?? progressAll) },
+    // Which intros have played, per child, kept as the children service does: read before
+    // an intro plays, and added to once it ends (lib/intros.ts).
+    ...introStubs(),
     // Child view's activity, changed by each event as the children service does.
     ...new KidServer(kid).stubs(),
     // onboarding

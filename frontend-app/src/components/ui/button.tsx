@@ -130,4 +130,4 @@ const Button = React.forwardRef<PressableInstance, ButtonProps>(
 );
 Button.displayName = 'Button';
 
-export { Button, buttonVariants, textVariants as buttonTextVariants };
+export { Button, buttonVariants };

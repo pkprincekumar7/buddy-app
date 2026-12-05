@@ -47,7 +47,9 @@ export const aTransformArea = (over: Partial<Area> = {}): Area => ({
   ...over,
 });
 
-const MERGED = [
+// The parent's map fields: a save replaces each one sent whole, as the service does
+// (PATCH: "each field sent replaces the stored one"), so a key the app took out is gone.
+const MAPS = [
   'applied',
   'act_inputs',
   'act_counts',
@@ -90,9 +92,9 @@ export class TransformServer {
 
   private patch(body: Record<string, unknown>): Doc {
     const d = this.doc;
-    for (const key of MERGED) {
+    for (const key of MAPS) {
       const part = body[key];
-      if (part && typeof part === 'object') Object.assign(d[key], part);
+      if (part && typeof part === 'object') d[key] = structuredClone(part) as never;
     }
     for (const key of ['ask', 'event_name', 'event_date', 'event_set'] as const) {
       if (body[key] !== undefined) (d as Record<string, unknown>)[key] = body[key];
@@ -141,9 +143,8 @@ export class TransformServer {
         const id = `job-${this.jobs.size + 1}`;
         this.jobs.set(id, { kind, polls: 0, attempt: this.startedOf(kind) + 1, area });
         this.doc.generating = [...new Set([...this.doc.generating, kind])];
-        // No plan yet (version 0): the job makes one at version 1, as the service's
-        // target_on_insert does, so a page still on version 0 is now old.
-        if (this.doc.version === 0) this.doc.version = 1;
+        // No plan yet (version 0): the job makes one at version 0, as the service's
+        // target_on_insert does, so a page that read 0 before it started still saves on 0.
         return { status: 202, body: { job_id: id, status: 'pending' } };
       },
       'GET /children/{id}/transform/generation/{job_id}': ({ params }: Call) => {

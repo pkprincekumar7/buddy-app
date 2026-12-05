@@ -31,6 +31,7 @@ import { css, recipe, rgb } from '@/theme';
 import { useViewMode } from '@/lib/ViewModeContext';
 import { useKidActivity } from '@/hooks/useKidActivity';
 import { kidsPath, type KidsArea } from '@/lib/childView';
+import { loadIntros } from '@/lib/intros';
 
 type Phase = 1 | 2;
 
@@ -56,6 +57,11 @@ function pausePlayer(p: VideoPlayer | null) {
 export default function PersonalityJourney() {
   const navigate = useNavigate();
   const { childId, sub } = useParams<{ childId?: string; sub?: string }>();
+  // Which of the child's intros are done, asked for as the journey opens, so a circle's
+  // screen doesn't wait for the answer before its entry video (lib/intros.ts).
+  useEffect(() => {
+    if (childId) void loadIntros(childId);
+  }, [childId]);
   const { isAuthenticated, isLoadingAuth } = useAuth();
   const viewport = useJourneyViewport();
   const reduceMotion = useReducedMotion();

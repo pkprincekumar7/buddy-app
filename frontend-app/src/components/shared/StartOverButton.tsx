@@ -1,10 +1,8 @@
-import React, { useCallback, useState } from 'react';
+import React from 'react';
 import { Text, View } from 'react-native';
-import { RotateCcw, TriangleAlert } from 'lucide-react-native';
+import { TriangleAlert } from 'lucide-react-native';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { useStartOver } from '@/hooks/useStartOver';
-import { cn } from '@/lib/utils';
 import { START_OVER_DESCRIPTION } from '@/lib/startOverCopy';
 import { color, recipe } from '@/theme';
 import Spinner from './Spinner';
@@ -88,47 +86,5 @@ export function ConfirmModal({
         </View>
       </DialogContent>
     </Dialog>
-  );
-}
-
-interface StartOverButtonProps {
-  childId?: string;
-  className?: string;
-}
-
-export default function StartOverButton({
-  childId,
-  className = '',
-}: StartOverButtonProps) {
-  const { doStartOver, isStartingOver } = useStartOver(childId);
-  const [confirming, setConfirming] = useState(false);
-
-  const handleConfirm = useCallback(() => {
-    setConfirming(false);
-    void doStartOver();
-  }, [doStartOver]);
-
-  return (
-    <>
-      <Button
-        size="xl"
-        variant="outline"
-        onPress={() => childId && setConfirming(true)}
-        disabled={isStartingOver || !childId}
-        className={cn('rounded-2xl text-warning', className)}
-        style={recipe.btnStartOver}
-      >
-        <RotateCcw size={16} color={color.warning} />
-        <Text className="text-sm font-medium text-warning">
-          {isStartingOver ? 'Resetting…' : 'Start Over'}
-        </Text>
-      </Button>
-      <ConfirmModal
-        open={confirming}
-        onCancel={() => setConfirming(false)}
-        onConfirm={handleConfirm}
-        isStartingOver={isStartingOver}
-      />
-    </>
   );
 }

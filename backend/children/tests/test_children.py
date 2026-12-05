@@ -75,6 +75,8 @@ def test_every_route_declares_a_policy_and_stays_on_its_app():
         f"{API}/{{id}}/connect/visit",
         f"{API}/{{id}}/kids",
         f"{API}/{{id}}/kids/events",
+        f"{API}/{{id}}/intros",
+        f"{API}/{{id}}/intros/{{key}}",
     }
     internal = {r.path for r in api_routes(main.internal_app)}
     assert internal == {"/internal/ping", "/internal/children/{id}"}

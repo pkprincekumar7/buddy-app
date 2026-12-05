@@ -108,7 +108,17 @@ export default function KidsMode() {
   // The circle's avatar video on entry (Grow, Transform), as its parent page plays it; not
   // when coming back. The ambient track and the read-aloud wait for it.
   const splashStage = area ? AREA_SPLASH[area] : undefined;
-  const [splashOn, startSplashTimer] = useStageSplash(0);
+  // Child view's own intro per circle: once per child, on any device (lib/intros.ts).
+  const splashIntro =
+    area === 'grow'
+      ? 'kids_grow'
+      : area === 'transform'
+      ? 'kids_transform'
+      : undefined;
+  const [splashOn, startSplashTimer, splashWaiting] = useStageSplash(
+    0,
+    splashIntro ? { childId, key: splashIntro } : undefined,
+  );
   const playSplash =
     splashStage !== undefined && splashOn && area !== null && open(area);
   // Hidden at once while the video plays, then faded in, as the parent pages do.
@@ -340,7 +350,11 @@ export default function KidsMode() {
         </PageScroll>
       </Animated.View>
       {playSplash ? (
-        <StageSplash stage={splashStage} onReady={startSplashTimer} />
+        <StageSplash
+          stage={splashStage}
+          waiting={splashWaiting}
+          onReady={startSplashTimer}
+        />
       ) : null}
     </View>
   );

@@ -61,6 +61,8 @@ def _job(http: httpx.Client, path: str, job_id: str) -> None:
     )
     if body["status"] != "completed":
         raise WalkFailed(f"job failed: {body}")
+    # Read once more through check: the polls above aren't logged, this one is.
+    check(http.get(f"{path}/{job_id}"), 200)
 
 
 def _claims(token: str) -> dict[str, Any]:
@@ -306,6 +308,13 @@ def child_view(j: Journey) -> None:
     seen = check(j.http.get(quests, params=at), 200)
     if seen["last_logged"] != {"space:0": today}:
         raise WalkFailed(f"the parent can't see when the quest was done: {seen}")
+
+    step("child view: an intro played, remembered for the child on every device")
+    # Child view's Grow video ended: kept by children (child_intros), so account deletion
+    # has it to remove too.
+    intros = check(j.http.post(f"{j.child}/intros/kids_grow"), 200)
+    if intros["seen"] != ["kids_grow"]:
+        raise WalkFailed(f"the intro wasn't kept: {intros}")
 
 
 def walk(email: str | None = None) -> Journey:

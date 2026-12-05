@@ -21,9 +21,14 @@ on-demand audit that checks a file against this same list. The design behind the
     subclass) and a `Runtime` dataclass holding its clients (Mongo, Valkey, AWS, the internal
     client, the authorizer, rate limits);
   - `app/store.py` — its collections: names, `$jsonSchema` validators, indexes, and the
-    `ensure_*` functions that create them;
+    `ensure_*` functions that create them. A collection that belongs to one part of a service
+    lives in that part's module instead (children's `kid_activity` in `kids.py` and
+    `child_intros` in `intros.py`, grow's `world_runs` in `worlds.py`, transform's
+    `kid_quests` in `quests.py`);
   - `worker.py` — `python -m <svc>.worker`: the outbox relay, the event consumer and any
-    periodic jobs (every service but `shared`);
+    periodic jobs (every service but `shared`), gathered with `common.heartbeat.heartbeat(stop)`.
+    A worker has no port, so the compose and ECS health checks read the heartbeat file
+    instead: a new worker loop runs alongside it, never in place of it;
   - `requirements.txt` — its own pins, with exactly one `buddy-common[extras]==X.Y.Z` line;
   - `tests/`.
 - `common/` is the shared package (`buddy-common`), installed into each image as a wheel built
@@ -35,9 +40,12 @@ on-demand audit that checks a file against this same list. The design behind the
   (`python tools/export-openapi.py --service <svc> > openapi/<svc>.json`); CI fails when it's
   stale, and the apps' TypeScript clients are generated from it
   (`node scripts/sync-api-clients.mjs`).
-- The dev venv (`requirements-dev.txt`, the union of every service's pins, plus
-  `requirements-test.txt`/`-lint.txt`/`-security.txt`) is for tests and tools; the services run
-  in Docker Compose locally (`docs/getting-started.md`).
+- The dev venv, `backend/.venv` (`requirements-dev.txt`, the union of every service's pins, plus
+  `requirements-test.txt` and `requirements-lint.txt`), is for tests and tools. The security
+  tools (`requirements-security.txt`: semgrep, bandit, pip-audit, checkov, zizmor) have a venv
+  of their own, `backend/.venv-security`, because they pin what the services can't share
+  (checkov pins an older boto3); never install them into `.venv`. The services run in Docker
+  Compose locally (`docs/getting-started.md`).
 
 ## Boundaries
 
@@ -104,6 +112,21 @@ on-demand audit that checks a file against this same list. The design behind the
   the list relies on** — a field missing from a projection fails with no error anywhere, just
   quietly blank data downstream.
 
+## Adding a public route
+
+A new public route is done only when all of these are:
+
+- the route inventory test in the service's tests lists its path (the set of
+  `api_routes(main.app)` paths, e.g. `test_every_route_declares_a_policy_and_stays_on_its_app`
+  in `children/tests/test_children.py`);
+- the spec is regenerated (`python tools/export-openapi.py --service <svc> > openapi/<svc>.json`)
+  and both apps' generated clients are synced (`node scripts/sync-api-clients.mjs`; `check.sh`
+  runs it with `--check`);
+- `docs/api.md` describes it, with its limit and its error codes;
+- `scripts/e2e/full-journey.py` calls it with `check(...)`, which logs the request; `poll(...)`
+  doesn't, so a route reached only through `poll` needs one `check` as well. The walk covers
+  every public route except Google sign-in.
+
 ## Events (section 7)
 
 - Every write another service copies publishes its event **in the same transaction**, through
@@ -115,6 +138,12 @@ on-demand audit that checks a file against this same list. The design behind the
 - Every handler must be safe to run twice and in any order (7.4): use the version-checked
   upsert or a one-way flag (`common/events/store.py`), or `dedupe=True` (the inbox) when it
   can't be. Check tombstones so a late event can't recreate a deleted child or user.
+- A tombstone check is `is_tombstoned` after `write_guards` on the same keys
+  (`tombstone_key("user", ...)`, `tombstone_key("child", ...)`), in the write's transaction.
+  MongoDB sees no conflict between reading an absent tombstone and a deletion writing it; the
+  guard document makes the two transactions conflict, so one runs again. `versioned_upsert`
+  and `start_job` already do this; a route that writes per-child data does it itself
+  (`mark_intro` in `children/app/main.py`).
 - A service that holds user data takes part in account deletion (`common/deletion.py`): it
   deletes on `user.deletion_requested`, writes a `user:` tombstone and confirms with
   `user.data_deleted`.
@@ -122,15 +151,28 @@ on-demand audit that checks a file against this same list. The design behind the
 ## MongoDB & indexes
 
 - Documents use plain string `_id`s from `str(uuid.uuid4())`. Never introduce an `ObjectId`.
-- Each collection is created by an `ensure_*` function in `app/store.py` (shared shapes in
-  `common/models.py` and `common/events/store.py`), called from `Runtime.prepare()` on startup:
-  its `$jsonSchema` validator (`ensure_validated_collection`) and all its indexes live there, not
-  ad hoc in a route. Comment *why* an index is shaped the way it is.
+- Each collection is created by an `ensure_*` function in `app/store.py` or the module that owns
+  it (shared shapes in `common/models.py` and `common/events/store.py`), called from
+  `Runtime.prepare()` on startup: its `$jsonSchema` validator (`ensure_validated_collection`)
+  and all its indexes live there, not ad hoc in a route. Comment *why* an index is shaped the
+  way it is.
 - `prepare()` passes those functions to `common.index_builds.prepare_database`. It creates the
   collections and validators at once, and builds the indexes in the background, once per release
   (`GIT_SHA`; DB-03). Locally and in tests there's no release, so they're built at once.
   Create indexes only with `create_index` on a collection the `ensure_*` function was given
   (that's what is recorded), never in a route or with `create_indexes` directly.
+- Per-child side data (which intros have played, what the child did in child view) goes in its
+  own collection keyed by the child's id, not on the child document: a write there doesn't bump
+  the child's `version` or publish `child.changed`. Such a collection has its own validator, is
+  created in `Runtime.prepare()` by its `ensure_*` function, refuses a write for a soft-deleted
+  or tombstoned child, and is deleted in both purge paths (the 30-day purge,
+  `lifecycle.purge_one`, and account deletion, `lifecycle.delete_user`), each with a test
+  (`child_intros`, `kid_activity`).
+- A document a client edits with a version check (transform's `409 plan_changed`) mustn't get a
+  version the client hasn't seen from a background job. A job that creates it starts it at
+  version 0 (`target_on_insert={"version": 0, ...}` in `transform/app/generation.py`, validator
+  `minimum: 0`), so the parent's first save, made on the 0 an earlier GET returned, still
+  applies.
 - Sharded collections carry `location` and lead their indexes with the zone-sharding key
   `{location: 1, _id: 1}`; `tools/atlas_zone_ranges.py` prints the zone commands per service
   database. Scoping fields (`user_id`, `location`) are set server-side, never taken from the
@@ -154,10 +196,16 @@ on-demand audit that checks a file against this same list. The design behind the
 
 ## Async correctness
 
-- Every blocking call inside `async def` is offloaded with `asyncio.to_thread(...)`: bcrypt
-  (`auth/app/tokens.py`), boto3 calls (`common/uploads.py`, `common/events/`,
-  `common/metrics.py`), the Gemini SDK (`common/generation/llm.py`). Keep that one idiom for any
-  new blocking SDK call.
+- Every blocking call inside `async def` is offloaded with `asyncio.to_thread(...)`: boto3
+  calls (`common/uploads.py`, `common/events/`, `common/metrics.py`,
+  `common/generation/switch.py`, `shared/app/main.py`). Keep that one idiom for any new
+  blocking SDK call.
+- The exception is CPU-heavy work that a burst would let fill the default pool: bcrypt
+  (`auth/app/tokens.py`) and Google's token check (`auth/app/google.py`) run on a small
+  `ThreadPoolExecutor` of their own through `run_in_executor`, so they can't hold up every
+  other `to_thread` call.
+- The LLM providers use their SDKs' async clients (`AsyncOpenAI`, `AsyncAnthropic`,
+  google-genai's `client.aio`, in `common/generation/llm.py`), so they need no offload.
 
 ## Logging & observability
 
@@ -176,14 +224,18 @@ on-demand audit that checks a file against this same list. The design behind the
 
 ## Tests
 
-- Each service's tests are in `<svc>/tests/` and run on their own:
+- Each service's tests are in `<svc>/tests/` and run on their own, from `backend/`:
   `pytest <svc>/tests --cov=<svc> --cov-branch --cov-fail-under=99`; `common` and `tools` run
-  together with a 99% gate on `common`. Keep coverage there, with assertions on behaviour
-  (stored documents, events in the outbox, responses, audit events), not just executed lines.
-  Flag missing coverage on critical paths (auth, limits, deletion, data integrity) as a finding.
+  together with a 99% gate on `common` (`pytest common/tests tools/tests --cov=common ...`).
+  Keep coverage there, with assertions on behaviour (stored documents, events in the outbox,
+  responses, audit events), not just executed lines. Flag missing coverage on critical paths
+  (auth, limits, deletion, data integrity) as a finding.
 - Test helpers live in `<svc>/tests/<svc>_testkit.py` (exposed by `conftest.py`) and test modules
   are named after the service or its parts, so modules from different services never clash in
-  one run.
+  one run. Harnesses more than one service's tests share are in `common/events/testing.py`
+  (`example_event`, `sns_envelope`, `assert_replay_safe`, `assert_consumer_contract`,
+  `seed_user_outbox`). Code nothing but a test uses belongs there or in a testkit, not in
+  `app/`.
 - Drive routes through `httpx.AsyncClient(transport=httpx.ASGITransport(app=...))` against
   `main.app` and `main.internal_app`, with a test `Runtime` attached by `main.configure(...)`,
   rather than calling route functions directly. Fake only at the external boundary: Moto's
@@ -191,7 +243,15 @@ on-demand audit that checks a file against this same list. The design behind the
   a fake LLM provider.
 - Tests needing real MongoDB/Valkey are marked `@pytest.mark.live_service` and run against
   `MONGODB_TEST_URI` (never `MONGODB_URI`) and `REDIS_URL`; they skip without them, and
-  `REQUIRE_LIVE_SERVICES=1` (CI) turns a skip into a failure. Never point `MONGODB_TEST_URI` at
-  a real cluster: tests create and drop throwaway databases.
+  `REQUIRE_LIVE_SERVICES=1` (CI) turns a skip into a failure. Without them the coverage gates
+  fail too, so run a service's tests against the compose mongo and valkey:
+  `MONGODB_TEST_URI="mongodb://localhost:27017/?directConnection=true" REDIS_URL=redis://localhost:6379`
+  (`check.sh` sets these from the compose ports). Never point `MONGODB_TEST_URI` at a real
+  cluster: tests create and drop throwaway databases.
+- The end-to-end walks (`scripts/e2e/full-journey.py`, `account-deletion.py`,
+  `convergence.py`) run with `backend/.venv/bin/python` against the compose stack in test mode
+  (`docker compose --env-file .env --env-file .env.test up -d`, local Mongo and Moto); they
+  refuse a stack on Atlas or a real bucket. `./check.sh e2e` runs them; they make real LLM
+  calls with the keys in `.env`.
 - Don't `importlib.reload` a module that defines an exception class other code catches: it mints
   a new class and breaks every `except` elsewhere.

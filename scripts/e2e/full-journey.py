@@ -9,15 +9,20 @@ journey.py walks one child from profile to Connect; this walks the rest on top o
 run touches every public route (except Google sign-in, which needs Google):
 
 - **Account (auth, users):** login, `me`, refresh (as the mobile app does, with the refresh
-  token), logout-all (the old tokens stop working), the profile and preferences.
-- **Children:** the list and a change to the child.
+  token), logout of one session (its refresh token stops working, the others don't),
+  logout-all (the old tokens stop working), the profile and preferences.
+- **Onboarding and Discover:** the answers read back; the personality's own job polled to
+  `completed`, and a second start refused (`409 already_generated`).
+- **Children:** the list, a change to the child, and its intros (each kept once, from any
+  device; an unknown one refused; the child itself unchanged).
 - **Child view:** every kids endpoint (journey.child_view), with no LLM call.
 - **Every kind of generation:** grow's questions, child rounds and recommendations (the area
   then completed with the child's picks); transform's plan, event tracker and Life Pathway;
   release's observations, regenerated after the first watch.
 - **Shared:** the build's health, speech-to-text (a one-second tone, a real transcription
   call) and the APK link (a test APK put in the local assets bucket, then removed).
-- **Admin:** a second account made admin (stack.local_admin) lists and finds accounts,
+- **Admin:** a second account made admin (stack.local_admin) lists and finds accounts and
+  their profile names, adds, finds, lists and removes a registration allow-list entry,
   reads the parent's children and a circle with the owner's `?location=`, locks and
   unlocks the parent, and promotes and demotes a third account. The admin is undone and
   both extra accounts deleted at the end.
@@ -80,6 +85,12 @@ def _signed_in(j: Journey) -> None:
 
 
 def account(j: Journey) -> None:
+    step("auth: one session's logout ends that session only")
+    other = _login(j.email, j.password)
+    check(httpx.post(f"{API}/auth/logout", headers=_bearer(other["refresh_token"])), 204)
+    check(httpx.post(f"{API}/auth/refresh", headers=_bearer(other["refresh_token"])), 401)
+    check(j.http.get(f"{API}/auth/me"), 200)  # the journey's own session goes on
+
     step("auth: login, me, refresh, logout-all")
     tokens = _login(j.email, j.password)
     me = check(httpx.get(f"{API}/auth/me", headers=_bearer(tokens["access_token"])), 200)
@@ -111,6 +122,39 @@ def account(j: Journey) -> None:
 
 
 # ── the circles, every kind of generation ──────────────────────────────────────
+
+
+def onboarding_and_discover(j: Journey) -> None:
+    """journey's onboarding and discover, plus the reads and the job they don't make."""
+    journey.onboarding(j)
+    step("onboarding: the answers read back")
+    read = check(j.http.get(f"{j.child}/onboarding"), 200)
+    if read.get("answers", {}).get("hobbies") != ["Lego", "Football"]:
+        raise WalkFailed(f"the answers read back aren't the saved ones: {read}")
+
+    step("discover: the personality's own job, then a second start refused")
+    seen: list[str] = []
+
+    def read_personality() -> dict[str, Any]:
+        body: dict[str, Any] = j.http.get(f"{j.child}/personality").json()
+        if body.get("job_id"):
+            seen.append(body["job_id"])
+        return body
+
+    personality = poll(
+        read_personality, lambda b: b.get("status") in ("ready", "failed"), "personality"
+    )
+    if personality["status"] != "ready":
+        raise WalkFailed(f"personality failed: {personality}")
+    if not seen:
+        raise WalkFailed("the personality's job was never shown while it generated")
+    job = check(j.http.get(f"{j.child}/personality/generation/{seen[-1]}"), 200)
+    if job.get("status") != "completed":
+        raise WalkFailed(f"the personality's job isn't completed: {job}")
+    again = check(j.http.post(f"{j.child}/personality/generation"), 409)
+    if again["detail"]["code"] != "already_generated":
+        raise WalkFailed(f"a second start: {again}")
+    check(j.http.post(f"{j.child}/personality/viewed"), 200)
 
 
 def _generate(j: Journey, path: str, body: dict[str, Any] | None = None) -> None:
@@ -190,6 +234,20 @@ def children(j: Journey) -> None:
     if changed["school"] != "Hillside Primary":
         raise WalkFailed(f"the change didn't stick: {changed}")
 
+    step("children: the intros, each once, the same from any device")
+    # Child view's Grow is already done (journey.child_view).
+    if check(j.http.get(f"{j.child}/intros"), 200)["seen"] != ["kids_grow"]:
+        raise WalkFailed("child view's intro isn't kept")
+    for key in ("grow", "grow", "circles"):  # the second grow: another device, no change
+        check(j.http.post(f"{j.child}/intros/{key}"), 200)
+    seen = check(j.http.get(f"{j.child}/intros"), 200)["seen"]
+    if seen != ["circles", "grow", "kids_grow"]:
+        raise WalkFailed(f"the intros aren't each kept once, in order: {seen}")
+    check(j.http.post(f"{j.child}/intros/connect"), 422)
+    child = check(j.http.get(j.child), 200)
+    if child["school"] != "Hillside Primary":
+        raise WalkFailed(f"marking an intro changed the child: {child}")
+
 
 # ── shared ─────────────────────────────────────────────────────────────────────
 
@@ -258,6 +316,26 @@ def admin(j: Journey) -> None:
         found = check(http.post(f"{API}/auth/accounts/search", json={"email": j.email}), 200)
         if j.user_id not in str(found):
             raise WalkFailed(f"the search didn't find the parent: {found}")
+        # The account list's names (users), for the parent and the other account.
+        names = check(
+            http.get(f"{API}/users/profiles", params={"ids": f"{j.user_id},{other_id}"}), 200
+        )
+        if j.user_id not in str(names):
+            raise WalkFailed(f"the profile names leave out the parent: {names}")
+
+        # The registration allow-list: an email added, found, listed, then removed.
+        allowed = f"{API}/auth/allowed-emails"
+        listed_email = f"e2e-allow-{uuid.uuid4().hex[:12]}@example.com"  # not on it yet
+        entry = check(http.post(allowed, json={"email": listed_email}), 201)
+        check(http.post(allowed, json={"email": listed_email}), 409)  # already_allowed
+        found_entry = check(http.post(f"{allowed}/search", json={"email": listed_email}), 200)
+        if found_entry["key"] != entry["key"] or listed_email in str(found_entry):
+            raise WalkFailed(f"the allow-list search: {found_entry}")  # hint only, never the email
+        page = check(http.get(allowed, params={"limit": 100}), 200)  # newest first
+        if entry["key"] not in [e["key"] for e in page["items"]]:
+            raise WalkFailed("the new allow-list entry isn't listed")
+        check(http.delete(f"{allowed}/{entry['key']}"), 204)
+        check(http.post(f"{allowed}/search", json={"email": listed_email}), 404)
         owner = {"location": j.location}
         listed = check(http.get(f"{API}/children", params={"user_id": j.user_id, **owner}), 200)
         if [c["id"] for c in listed] != [j.child_id]:
@@ -311,8 +389,7 @@ def admin(j: Journey) -> None:
 def walk_everything() -> Journey:
     j = journey.start()
     account(j)
-    journey.onboarding(j)
-    journey.discover(j)
+    onboarding_and_discover(j)
     for part in (grow_everything, transform_everything, release_everything):
         part(j)
     journey.connect(j)

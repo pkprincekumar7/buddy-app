@@ -16,7 +16,9 @@
    `tools/import_contracts.py`). A write another service copies publishes its event in the same
    transaction through the outbox (`common.events.add_to_outbox`), never straight to SNS from a
    route; new events start in `common/events/catalogue.json` with a schema in
-   `common/events/schemas/`, and handlers are safe to run twice and in any order.
+   `common/events/schemas/`, and handlers are safe to run twice and in any order. A write that
+   checks tombstones calls `write_guards` on the same keys before `is_tombstoned`, in the
+   write's transaction (`versioned_upsert` and `start_job` already do).
 4. **Settings parsed once** — the service's `ServiceSettings` subclass (`app/runtime.py`, based
    on `common/settings_base.py`) is read when the `Runtime` is built (`Runtime.from_env`), never
    per request.
@@ -46,8 +48,10 @@
     Each service's tests are in `<service>/tests/` with a 99% line + branch gate per service
     (`common` and `tools` run together, gated on `common`); assertions check behaviour (stored
     documents, outbox events, responses, audit events), not just executed lines. Helpers live in
-    `<service>/tests/<service>_testkit.py`. `live_service` tests (real Mongo/Valkey) are skipped
-    locally but must pass in CI. Tests drive routes via
+    `<service>/tests/<service>_testkit.py`, or `common/events/testing.py` when services share
+    them; code only a test uses isn't in `app/`. `live_service` tests (real Mongo/Valkey) skip
+    without `MONGODB_TEST_URI`/`REDIS_URL`, which then fails the coverage gate, and a skip fails
+    CI. Tests drive routes via
     `httpx.AsyncClient(transport=httpx.ASGITransport(app=...))` against `main.app` /
     `main.internal_app` with a test `Runtime` attached by `main.configure(...)`, and fake only at
     the external boundary (Moto `mock_aws`, other services' internal APIs, a fake LLM provider),
@@ -59,7 +63,8 @@
     plain exception class, converted to `HTTPException` only at the route boundary.
 12. **Mongo id/index/schema discipline** — no `ObjectId` introduced (string UUIDs only); each
     collection's `$jsonSchema` validator and indexes live in its `ensure_*` function in the
-    service's `app/store.py` (`ensure_validated_collection`), not ad hoc; sharded collections
+    service's `app/store.py` or the module that owns it (`ensure_validated_collection`), called
+    from `Runtime.prepare()`, not ad hoc; sharded collections
     lead their indexes with `{location: 1, _id: 1}`. A service never reads another service's
     database: it keeps its own event-fed copy or makes an internal call.
 13. **Rate-limit correctness** — per-route limits are `common.limiter.RateLimits` dependencies
@@ -69,8 +74,10 @@
     unreachable; flag it only if that fallback is removed. The hourly LLM limit is shared by
     every circle (`common/generation/llm_limit.py`). New Valkey keys follow the scoped,
     colon-separated, purpose-prefixed convention with an explicit TTL.
-14. **Blocking-call offload** — every blocking SDK/client call inside `async def` is offloaded via
-    `asyncio.to_thread` (bcrypt, boto3, the Gemini SDK), not a new `run_in_executor` variant.
+14. **Blocking-call offload** — every blocking SDK/client call inside `async def` (boto3) is
+    offloaded via `asyncio.to_thread`. Only CPU-heavy work a burst could pile up (bcrypt,
+    Google's token check in `auth/`) uses a small `ThreadPoolExecutor` of its own through
+    `run_in_executor`. The LLM providers use their SDKs' async clients, not a thread.
 15. **Logging correctness** — module logger (`logging.getLogger(__name__)`), never `print()`.
     `common.serve` and each worker call `common.telemetry.setup_observability`, which sets up JSON
     logs (`common/logging.py`) with `service`, `trace_id`/`span_id` and `request_id`; queryable
@@ -79,3 +86,21 @@
     Mongo filter or operator payload: `$set`/`$unset` payloads come only from a Pydantic model's
     declared fields (`model_dump(exclude_unset=True)`); scoping fields (`user_id`, `location`) are
     set server-side, never taken from the client, and don't change after create.
+17. **Per-child side data** — data kept per child that the child document doesn't need
+    (`child_intros`, `kid_activity`) is in its own collection keyed by the child's id, so a
+    write doesn't bump the child's `version` or publish `child.changed`. It has its own
+    validator and `ensure_*` called from `Runtime.prepare()`, refuses a soft-deleted or
+    tombstoned child, and is deleted in both purge paths (`lifecycle.purge_one` and
+    `lifecycle.delete_user`), each tested.
+18. **Versions a client sends back** — a document a client saves with a version check (e.g.
+    transform's `409 plan_changed`) isn't given a version by a background job the client
+    hasn't seen: a job that creates it starts it at version 0 (`target_on_insert`, validator
+    `minimum: 0`).
+19. **A new public route is complete** — its path is in the service's route inventory test
+    (the `api_routes(main.app)` set), `backend/openapi/<service>.json` is regenerated
+    (`tools/export-openapi.py`) and both apps' clients synced (`scripts/sync-api-clients.mjs`),
+    `docs/api.md` describes it, and `scripts/e2e/full-journey.py` calls it through `check(...)`
+    (`poll(...)` doesn't log the request).
+20. **Workers stay observable** — a worker's loops run alongside
+    `common.heartbeat.heartbeat(stop)`, which the compose and ECS health checks read; a new
+    loop doesn't replace it.

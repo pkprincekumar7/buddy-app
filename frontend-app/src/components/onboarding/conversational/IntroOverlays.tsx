@@ -1,18 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Text, View, useWindowDimensions } from 'react-native';
+import { Image, View, useWindowDimensions } from 'react-native';
 import { Portal } from '@/components/ui/portal';
 import Animated, {
   Easing,
   Keyframe,
-  cubicBezier,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { cn } from '@/lib/utils';
 import { env } from '@/lib/env';
 import { gradient, raw, recipe } from '@/theme';
-import type { PhaseSplash } from './flow';
 
 const easeOut = Easing.out(Easing.ease);
 
@@ -122,92 +119,6 @@ export function IvyIntroOverlay({ visible }: { visible: boolean }) {
   return (
     <FadeModal visible={visible} enterMs={0} exitMs={500}>
       <IvyIntroScreen />
-    </FadeModal>
-  );
-}
-
-// ── Phase splash full-screen interstitial ─────────────────────────────────────
-
-// web: spring (stiffness 70, damping 12) from scale .5 / opacity 0, delay .15.
-const ICON_ENTERING = new Keyframe({
-  0: { opacity: 0, transform: [{ scale: 0.5 }] },
-  100: { opacity: 1, transform: [{ scale: 1 }], easing: easeOut },
-})
-  .duration(700)
-  .delay(150);
-
-const TITLE_ENTERING = new Keyframe({
-  0: { opacity: 0, transform: [{ translateY: 14 }] },
-  100: { opacity: 1, transform: [{ translateY: 0 }], easing: easeOut },
-})
-  .duration(500)
-  .delay(300);
-
-const HINT_ENTERING = new Keyframe({ 0: { opacity: 0 }, 100: { opacity: 1 } })
-  .duration(300)
-  .delay(600);
-
-// Tailwind animate-pulse: opacity 1 → .5 → 1 over 2s, cubic-bezier(.4,0,.6,1).
-const PULSE = {
-  '0%': { opacity: 1 },
-  '50%': { opacity: 0.5 },
-  '100%': { opacity: 1 },
-};
-
-function PhaseSplashScreen({ splash }: { splash: PhaseSplash }) {
-  return (
-    <View className="flex-1 bg-background">
-      <View className="flex-1 items-center justify-center gap-8 px-8">
-        <Animated.View
-          entering={ICON_ENTERING}
-          className={cn(
-            'h-24 w-24 items-center justify-center rounded-full border-4',
-            splash.iconColor,
-          )}
-        >
-          <Text className="text-5xl">{splash.icon}</Text>
-        </Animated.View>
-
-        <Animated.View entering={TITLE_ENTERING} className="max-w-xs gap-3">
-          <Text
-            accessibilityRole="header"
-            className="text-center text-2xl font-bold text-foreground"
-          >
-            {splash.title}
-          </Text>
-          <Text className="text-center text-sm text-muted-foreground">
-            {splash.subtitle}
-          </Text>
-        </Animated.View>
-
-        <Animated.View entering={HINT_ENTERING}>
-          <Animated.Text
-            className="text-[11px] font-bold uppercase text-primary"
-            style={{
-              letterSpacing: 11 * 0.2,
-              animationName: PULSE,
-              animationDuration: '2s',
-              animationIterationCount: 'infinite',
-              animationTimingFunction: cubicBezier(0.4, 0, 0.6, 1),
-            }}
-          >
-            One moment…
-          </Animated.Text>
-        </Animated.View>
-      </View>
-    </View>
-  );
-}
-
-export function PhaseSplashOverlay({ splash }: { splash: PhaseSplash | null }) {
-  // Keep the last splash rendered while the overlay fades out.
-  const [shown, setShown] = useState<PhaseSplash | null>(splash);
-  useEffect(() => {
-    if (splash) setShown(splash);
-  }, [splash]);
-  return (
-    <FadeModal visible={!!splash} enterMs={300} exitMs={300}>
-      {shown ? <PhaseSplashScreen splash={shown} /> : null}
     </FadeModal>
   );
 }

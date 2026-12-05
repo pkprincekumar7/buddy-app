@@ -3,7 +3,6 @@
  * Framer Motion presets (frontend/src/lib/animations.ts), with the same
  * durations, offsets and easings. Spread onto an `Animated.View`:
  *
- *   <Animated.View {...slideUp(0.2)} />      // web: <motion.div {...slideUp(0.2)} />
  *   <Animated.View {...MODAL_SCALE} />        // entering + exiting
  *
  * Framer's `initial → animate` maps to Reanimated `entering`; `exit` maps to
@@ -54,15 +53,3 @@ export const MODAL_SCALE = {
     },
   }).duration(375),
 };
-
-/** Vertical slide-up entrance with an optional delay (seconds, like the web). */
-export function slideUp(delay = 0, duration = 1.0) {
-  return {
-    entering: new Keyframe({
-      0: { opacity: 0, transform: [{ translateY: 24 }] },
-      100: { opacity: 1, transform: [{ translateY: 0 }], easing: easeOut },
-    })
-      .duration(duration * 1000)
-      .delay(delay * 1000),
-  };
-}

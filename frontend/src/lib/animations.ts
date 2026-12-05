@@ -1,5 +1,5 @@
 // Shared Framer Motion animation presets — spread directly onto <motion.*> elements.
-// e.g. <motion.div {...slideUp(0.2)} /> or <motion.div {...SPINNER} />
+// e.g. <motion.div {...SPINNER} />
 
 export const SPINNER = {
   animate: { rotate: 360 },
@@ -19,12 +19,3 @@ export const MODAL_SCALE = {
   exit: { opacity: 0, scale: 0.95, y: 16 },
   transition: { duration: 0.375, ease: 'easeOut' },
 };
-
-// Returns vertical slide-up animation props with an optional delay.
-export function slideUp(delay = 0, duration = 1.0) {
-  return {
-    initial: { opacity: 0, y: 24 },
-    animate: { opacity: 1, y: 0 },
-    transition: { duration, delay, ease: 'easeOut' },
-  };
-}

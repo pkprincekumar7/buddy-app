@@ -1,8 +1,7 @@
-import { useState, useCallback } from 'react';
 import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog';
 
-import { RotateCcw, AlertTriangle } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { AlertTriangle } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -10,9 +9,7 @@ import {
   AlertDialogPortal,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { useStartOver } from '@/hooks/useStartOver';
 import { MODAL_BACKDROP, MODAL_SCALE } from '@/lib/animations';
-import { cn } from '@/lib/utils';
 import { START_OVER_DESCRIPTION } from '@/lib/startOverCopy';
 import ReturnFocus from '@/components/shared/ReturnFocus';
 
@@ -107,47 +104,5 @@ export function ConfirmModal({
         </AlertDialogPrimitive.Overlay>
       </AlertDialogPortal>
     </AlertDialog>
-  );
-}
-
-interface StartOverButtonProps {
-  childId?: string;
-  className?: string;
-}
-
-export default function StartOverButton({ childId, className = '' }: StartOverButtonProps) {
-  const { doStartOver, isStartingOver } = useStartOver(childId);
-  const [confirming, setConfirming] = useState(false);
-
-  const handleConfirm = useCallback(() => {
-    setConfirming(false);
-    void doStartOver();
-  }, [doStartOver]);
-
-  const handleCancel = useCallback(() => setConfirming(false), []);
-
-  return (
-    <>
-      <Button
-        size="xl"
-        variant="outline"
-        onClick={() => childId && setConfirming(true)}
-        disabled={isStartingOver || !childId}
-        className={cn('btn-start-over rounded-2xl', className)}
-      >
-        <RotateCcw className="mr-1 h-4 w-4" />
-        {isStartingOver ? 'Resetting…' : 'Start Over'}
-      </Button>
-
-      <AnimatePresence>
-        {confirming && (
-          <ConfirmModal
-            onCancel={handleCancel}
-            onConfirm={handleConfirm}
-            isStartingOver={isStartingOver}
-          />
-        )}
-      </AnimatePresence>
-    </>
   );
 }

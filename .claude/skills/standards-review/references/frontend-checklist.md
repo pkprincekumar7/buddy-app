@@ -42,18 +42,22 @@
     its plumbing can exist in code but must stay hidden from users: no visible toggle, no
     incomplete override block for values that don't exist yet.
 15. **Accessibility** — new custom interactive elements have `role="button"` + `tabIndex={0}` +
-    `onKeyDown`, or use `<button>`; new modals build on `ui/dialog.tsx` (Radix) rather than a
-    hand-rolled `role="dialog"` div with no focus trap/restore; images keep meaningful `alt`
-    text; every form input has a programmatically-associated label (`htmlFor`/`aria-label`/
+    `onKeyDown`, or use `<button>`; every icon-only control has an `aria-label`, and a selected
+    toggle in a set has `aria-pressed`; new modals build on `ui/dialog.tsx` or, for a
+    confirmation, `ui/alert-dialog.tsx` (Radix) rather than a hand-rolled `role="dialog"` div with
+    no focus trap/restore; images keep meaningful `alt` text; every form input has a programmatically-associated label (`htmlFor`/`aria-label`/
     `aria-labelledby`), not just a placeholder; new color pairings meet WCAG AA contrast; heading
     levels stay in document order rather than being picked for font size.
 16. **Test coverage** — flag missing tests on new critical-path code (auth, forms writing user
-    data) as a real finding, same as backend — this codebase currently has zero test
-    infrastructure.
-17. **Form validation consistency** — no new hand-rolled `useState`-per-field form added without
-    considering the existing (currently unused) `react-hook-form`/`zod`/`ui/form.tsx`
-    infrastructure (`grep -rln "ui/form" src` — currently zero hits); error display stays to the
-    two existing conventions (inline error string, or `sonner` toast) — no third pattern.
+    data) as a real finding, same as backend. Unit tests are Vitest (`src/**/*.test.{ts,tsx}`);
+    browser tests are Playwright in `e2e/`. A change to the browser tests updates `e2e/FLOWS.md`
+    in the same change; a new endpoint has a default stub in `e2e/data/scenarios.ts` (an
+    unstubbed request fails the test through `api.missing`); a mock behaves like its service; the
+    floor in `e2e/coverage-floor.mjs` is never lowered (`git diff e2e/coverage-floor.mjs`).
+17. **Form validation consistency** — forms are hand-rolled with per-field `useState` (there is
+    no `react-hook-form` or `ui/form.tsx`); a new form library is not added for one form. Error
+    display stays to the two existing conventions (inline error string, or `sonner` toast) — no
+    third pattern.
 18. **Error boundary awareness** — new top-level providers/setup code in `App.tsx` outside
     `<AppShell />` is flagged as unprotected by the top-level boundary; a component that shouldn't
     be able to crash the whole app gets its own small class-based scoped boundary (the only
@@ -72,3 +76,15 @@
     across 12 files repeated the raw string as an inline style instead of
     `className="font-orbitron"`/`"font-rajdhani"`. Check for a repeated non-color inline style
     value the same way item 2 checks for repeated raw colors: `grep -rn "fontFamily:" src`.
+21. **Generated API clients untouched** — `src/api/generated/*.ts` is never hand-edited, and
+    every service call goes through the typed clients (`src/api/services.ts`, the
+    `src/api/<area>.ts` wrappers). From the repository root,
+    `node scripts/sync-api-clients.mjs --check` must pass.
+22. **Stage splashes** — an entry video uses `useStageSplash(delay, { childId, key })` and passes
+    its `waiting` and `endSplash` to `<StageSplash waiting onReady>`, so it plays once per child
+    (`lib/intros.ts`). No component whose hooks do work on mount (a fetch, joining a generation)
+    sits inside content keyed on the splash (`key={showSplash ? 'splash' : 'content'}` in
+    `LifePathway.tsx`): that block remounts when the splash ends, and the work runs twice.
+23. **No dead code** — no unused component, export, type, branch or step, and no code path behind
+    an empty config table or a case that cannot happen (`noUnusedLocals` catches only locals;
+    grep for each new export's uses). Something removed here is removed in `frontend-app` too.

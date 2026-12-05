@@ -19,9 +19,9 @@ repos:
   # Backend — Python (ruff: lint + format, mypy: types)
   # --------------------------------------------------------------------------
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.11.2
+    rev: v0.17.6  # = backend/requirements-lint.txt's ruff, which CI runs
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: [--fix]
         files: ^backend/
       - id: ruff-format

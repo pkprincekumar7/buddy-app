@@ -1,29 +1,35 @@
 # frontend-app — Coding Standards (React Native)
 
-React Native 0.85 (new architecture) + NativeWind v4 + React Navigation 7 (stack) + Reanimated 4 +
-`@tanstack/react-query` + expo modules (video, font, speech-recognition, image-picker). This app is
-a **phone-width port of the web app in `../frontend`** — same pages, same flows, same copy, same
-colors. When a web page changes, port the change here; when in doubt about behaviour or styling,
-the web file is the spec (read it at its small-screen breakpoint: ignore `sm:`/`md:`/`lg:` classes).
+React Native 0.88 (new architecture) + Expo SDK 58 modules (`expo-video`, `expo-font`,
+`expo-speech-recognition`, `expo-image-picker`, `expo-secure-store`; `expo` and every `expo-*`
+package stay on 58.x together) + NativeWind v4 + React Navigation 7 (stack) + Reanimated 4 +
+`@tanstack/react-query`, on Node 22 (`engines`: `>= 22.13.0`). This app is a **phone-width port
+of the web app in `../frontend`** — same pages, same flows, same copy, same colors. When a web
+page changes, port the change here; when in doubt about behaviour or styling, the web file is
+the spec (read it at its small-screen breakpoint: ignore `sm:`/`md:`/`lg:` classes).
 
 The general rules in `../frontend/CLAUDE.md` (data & state, a11y, error handling, TypeScript
-strictness, no `any`/`!`/ts-ignore, toast on failed writes) apply here too. Below are the
-RN-specific conventions.
+strictness, no `any`/`!`/ts-ignore, toast on failed writes, API clients, dead code) apply here
+too. Below are the RN-specific conventions.
 
 ## File map (web → mobile)
 
 | web (`frontend/src`) | mobile (`frontend-app/src`) |
 | --- | --- |
 | `pages/X.tsx` | `screens/X.tsx` (default export, same name) |
-| `components/**`, `hooks/**`, `lib/**`, `types/**` | same path |
+| `components/**`, `hooks/**`, `lib/**`, `api/**` | same path |
+| `api/generated/*.ts` | same path, written by `node scripts/sync-api-clients.mjs` (repo root) |
 | `components/ui/button.tsx`, `input`, `textarea`, `label`, `dialog` | same path, RN implementations |
 | `Layout.tsx` | `components/layout/AppHeader.tsx` (stack header) + `PageBackRow` / `PageScroll` |
 | `App.tsx` routes | `navigation/index.tsx` |
+| `App.tsx`'s `ErrorBoundary` | `components/shared/ErrorBoundary.tsx` |
 | `index.css` tokens | `theme/tokens.generated.js` (generated) via `theme/index.ts` + `tailwind.config.js` |
 
 Data/prompt/hook files under `lib/` and `hooks/` are copied from the web **verbatim** — keep them
-identical apart from the minimal platform edits (imports, file uploads), so future web changes can
-be re-copied with a diff.
+identical apart from the minimal platform edits (imports, file uploads, storage), so future web
+changes can be re-copied with a diff. The generated API types in `src/api/generated` are never
+edited by hand: when a spec in `backend/openapi` changes, rerun `node scripts/sync-api-clients.mjs`
+from the repository root, which writes both apps (CI checks it with `--check`).
 
 ## Theme & colors — never hardcode
 
@@ -54,7 +60,7 @@ be re-copied with a diff.
     the subtle-foreground *text* color). `.bg-na-dim` → `bg-na-dim`. `.bg-overlay` → `bg-overlay`.
   - `.card-surface` → `rounded-2xl border border-edge bg-card p-6`.
   - `.form-input` → `w-full rounded-lg border border-edge-md bg-surface-input px-3 py-2 text-foreground`.
-  - `.btn-primary`, `.btn-secondary`, `.btn-start-over`, `.chat-input-bar`, `.onboarding-input-pill`,
+  - `.btn-primary`, `.btn-secondary`, `.chat-input-bar`, `.onboarding-input-pill`,
     `.orb-ring` → `style={recipe.x}` from `@/theme`. `.glow-*` → `style={{ boxShadow: glow.x }}`.
     `.orb-cyan-gradient`, `.bg-deep-navy-gradient`, `.bg-image-scrim`, `.chat-bar-panel`,
     `.onboarding-intro-veil`, `.onboarding-bg-glow`, `.orb-main`, `.orb-ambient` →
@@ -88,7 +94,10 @@ be re-copied with a diff.
   `hidden sm:block` → just don't render. `fixed inset-0` → `absolute inset-0` in the screen root
   (or a `Modal` for overlays above the header).
 - `onClick` → `onPress`; `<button>` → `Pressable` (or `Button`) with `accessibilityRole="button"`
-  and `accessibilityLabel`; `aria-*` → `accessibility*`; `<img alt>` → `<Image accessibilityLabel>`;
+  and `accessibilityLabel` — an icon-only control always needs the label, as on the web it needs
+  `aria-label` (the dashboard's minus button; the Instagram "Backdrop N" swatches, which also set
+  `accessibilityState={{ selected }}` where the web sets `aria-pressed`); `aria-*` →
+  `accessibility*`; `<img alt>` → `<Image accessibilityLabel>`;
   `<h1..h6>` → `<Text accessibilityRole="header">`; inputs get `accessibilityLabel`.
 - Icons: `lucide-react` → `lucide-react-native`, sized/colored by props
   (`<Mail size={16} color={color['muted-foreground']} />`), not className.
@@ -137,12 +146,24 @@ its stage splash is skipped. So a page must not rely on staying mounted while it
 Clean up every timer, player and listener on unmount, and keep anything that must survive a
 deep navigation in react-query, context or AsyncStorage, not in component state.
 
+## Stage splashes and intros
+
+Same behaviour as the web (`../frontend/CLAUDE.md`, "Stage splashes and intros"): an entry video
+plays once per child on any device, through `lib/intros.ts` and the children service. The app
+keeps its own copy in module memory for one run, where the web uses sessionStorage. Use
+`useStageSplash(delay, { childId, key })` → `[show, endSplash, waiting]` with
+`<StageSplash waiting={waiting} onReady={endSplash} …>`; `onReady` passes a `SplashEnd`
+(`ended`/`skipped` saved on the server, `failed` only here, `blocked` or a screen left part-way
+not at all). `LifePathway` keys its content on `showSplash`, so that block remounts when the
+splash ends: keep components whose hooks do work on mount (`StartJourneyModal`,
+`useNinetyDayPlan`) outside it, as the screen does now.
+
 ## Animation
 
-- framer-motion → Reanimated 4. Presets in `@/lib/animations` mirror the web's
-  (`FADE_IN`, `PAGE_SLIDE`, `MODAL_BACKDROP`, `MODAL_SCALE`, `slideUp(delay, duration)`, `SPINNER`)
-  and spread onto `Animated.View` (`entering`/`exiting`; no `AnimatePresence` needed — `exiting`
-  plays on unmount).
+- framer-motion → Reanimated 4. The presets in `@/lib/animations` mirror the web's
+  (`MODAL_BACKDROP`, `MODAL_SCALE`, `SPINNER`) and spread onto `Animated.View`
+  (`entering`/`exiting`; no `AnimatePresence` needed — `exiting` plays on unmount). Add a preset
+  only when both apps use it.
 - `animate={{...}}` driven by state → Reanimated CSS transitions on the style
   (`transitionProperty`, `transitionDuration`) or `useSharedValue` + `withTiming`.
 - CSS `@keyframes` / `animate-spin` / `animate-pulse` → Reanimated CSS animations
@@ -158,16 +179,39 @@ deep navigation in react-query, context or AsyncStorage, not in component state.
   `useVoiceRecognition()`. Ambient bed: `useAmbientAudio()`. Sounds/videos: `expo-video`.
 - Images/videos served from `/app-assets/*` on the web → `${env.CDN_BASE_URL}/app-assets/*`.
 - File/photo pickers (web `<input type="file">`) → `expo-image-picker`; uploads take a local URI
-  (`api.entities.Child.uploadAvatar(id, uri, mimeType)`, `useNinetyDayPlan().addPhotos(key, assets)`).
-- `localStorage`/`sessionStorage` → `@react-native-async-storage/async-storage`.
+  (`children.uploadAvatar(id, uri, mimeType)` from `@/api/children`,
+  `useNinetyDayPlan().addPhotos(key, assets)`).
+- `localStorage` → `@react-native-async-storage/async-storage`; auth tokens → `expo-secure-store`
+  (`api/client.ts`). Web `sessionStorage` (state for one tab) → module memory for one run of the
+  app, as `lib/intros.ts` does in place of the web's `lib/seenThisSession.ts`.
 - Clipboard / share / open URL → RN `Share` API and `Linking`.
+
+## Testing
+
+- Jest with `@react-native/jest-preset` and React Native Testing Library (`jest.config.js`,
+  `jest.setup.ts`); tests live in `src/__tests__/` (plus `__tests__/App.test.tsx`). CI runs
+  `yarn test --ci`. `docs/mobile-ui-test-plan.md` is the plan behind them.
+- A `jest.mock(...)` factory may only refer to outer variables whose names start with `mock`
+  (`let mockRouteState`); babel-jest hoists the call above the imports and rejects any other.
+- When a web change adds or changes a unit test, port the test with the code.
+
+## iOS builds
+
+- `ios/.xcode.env.local` (not versioned) sets `NODE_BINARY`; it must point at a working Node 22
+  (`/opt/homebrew/bin/node`). A stale path fails the Xcode script phases, not the JS build.
+- Run `pod install` (in `ios/`) with `LANG=en_US.UTF-8`, or CocoaPods fails on encoding.
+- A stale `ios/Pods` (a version mismatch under "Local Podspecs") is fixed by deleting `ios/Pods`
+  and `ios/build` and running `pod install` again, never by editing `Podfile.lock`.
+- Metro runs with `yarn start`; build with `yarn ios --simulator="<name>"` or `xcodebuild` on
+  `ios/Superpower.xcworkspace`.
 
 ## Commands
 
 ```
+yarn start         # metro
 yarn typecheck     # tsc --noEmit
 yarn lint          # eslint
 yarn test          # jest
 yarn theme:sync    # regenerate src/theme/tokens.generated.js from ../frontend/src/index.css
-yarn ios / yarn android
+yarn ios --simulator="<name>" / yarn android
 ```

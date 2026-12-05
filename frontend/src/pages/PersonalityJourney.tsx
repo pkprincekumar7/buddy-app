@@ -19,6 +19,7 @@ import { useViewMode } from '@/lib/ViewModeContext';
 import { useKidActivity } from '@/hooks/useKidActivity';
 import { kidsPath, type KidsArea } from '@/lib/childView';
 import { useAmbientAudio } from '@/lib/AmbientAudioContext';
+import { introState, loadIntros, markIntro } from '@/lib/intros';
 
 type Phase = 1 | 2;
 
@@ -1406,6 +1407,21 @@ export default function PersonalityJourney() {
   const location = useLocation();
   const { isAuthenticated, isLoadingAuth } = useAuth();
   const phase: Phase = location.pathname.endsWith('/DimensionCircles') ? 2 : 1;
+  // The circles' entrance plays once per child, on any device (lib/intros.ts): not on every
+  // return (Back from a circle's page, or Home and in again). Asked for as the journey opens,
+  // so the answer is in by the time the warp ends, and the circles' pages don't wait for
+  // theirs either. Decided when the circles first show; still unknown then, they show
+  // without it (and it stays unplayed).
+  useEffect(() => {
+    if (childId) void loadIntros(childId);
+  }, [childId]);
+  const [hubEntrance] = useState(() => new Map<string, boolean>());
+  if (phase === 2 && childId && !hubEntrance.has(childId))
+    hubEntrance.set(childId, introState(childId, 'circles') === false);
+  const playHubEntrance = (childId && hubEntrance.get(childId)) ?? false;
+  useEffect(() => {
+    if (playHubEntrance && childId) markIntro(childId, 'circles');
+  }, [playHubEntrance, childId]);
   const [showDiscoverSplash, setShowDiscoverSplash] = useState(false);
   const [discoverViewed, setDiscoverViewed] = useState(false);
   const [confirmingStartOver, setConfirmingStartOver] = useState(false);
@@ -1842,14 +1858,14 @@ export default function PersonalityJourney() {
           {phase === 2 && (
             <motion.div
               key="phase-2"
-              // The entrance is CSS (.journey-hub-in); framer only runs the exit.
+              // The entrance is CSS (.journey-hub-in, once a session); framer only runs the exit.
               initial={false}
               exit={{ opacity: 0, scale: 0.94 }}
               transition={{ duration: 0.5 }}
               // Scales about the hub's centre (the window's), not the page's.
               ref={phase2Ref}
               style={{ transformOrigin: `50% calc(50vh - ${phase2Top}px)` }}
-              className="journey-hub-in min-h-screen"
+              className={cn(playHubEntrance && 'journey-hub-in', 'min-h-screen')}
             >
               <DimensionCirclesScreen
                 childName={childName}

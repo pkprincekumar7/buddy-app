@@ -2320,11 +2320,6 @@
     @apply border-edge-strong bg-transparent text-muted-foreground hover:bg-subtle hover:text-foreground;
   }
 
-  /* Amber destructive-light button (Start Over, etc.) */
-  .btn-start-over {
-    @apply border border-warning-medium/30 bg-transparent text-warning hover:bg-warning-medium/10;
-  }
-
   /* Deep navy gradient — inner personality card background */
   .bg-deep-navy-gradient {
     background: linear-gradient(

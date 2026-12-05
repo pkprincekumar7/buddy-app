@@ -293,6 +293,128 @@ test.describe('the dashboard', () => {
     });
   });
 
+  test('TRN-04 the minus takes a logged day off, never below zero, and saves it', async ({
+    api,
+    page,
+  }) => {
+    const tf = api.transform({ ask: ASK, plan: planFor(ASK) as never });
+    await openPopup(page);
+    const d = dialog(page);
+    await d.getByRole('button', { name: /^Ten minutes, same sketchbook/ }).click();
+    await d.getByRole('button', { name: 'Log today' }).click();
+    await d.getByRole('button', { name: 'Log today' }).click();
+    await expect(d.getByText('2 / 20')).toBeVisible();
+    await d.getByRole('button', { name: 'Remove one from Pages logged' }).click();
+    await expect(d.getByText('1 / 20')).toBeVisible();
+    await d.getByRole('button', { name: 'Remove one from Pages logged' }).click();
+    await d.getByRole('button', { name: 'Remove one from Pages logged' }).click();
+    await expect(d.getByText('0 / 20')).toBeVisible();
+    await expect.poll(() => Object.values(tf.doc.act_counts)).toEqual([0]);
+  });
+
+  test("TRN-04 a parent's feedback: a tag changes the target, a note is saved, both shown", async ({
+    api,
+    page,
+  }) => {
+    const tf = api.transform({ ask: ASK, plan: planFor(ASK) as never });
+    await openPopup(page);
+    const d = dialog(page);
+    await d.getByRole('button', { name: /^Ten minutes, same sketchbook/ }).click();
+    await expect(d.getByText('0 / 20')).toBeVisible();
+    // Too hard: the target drops to 60%; Too easy raises it by half; tapped again, it's off.
+    await d.getByRole('button', { name: 'Too hard', exact: true }).click();
+    await expect(d.getByText('0 / 12')).toBeVisible();
+    await d.getByRole('button', { name: 'Too easy', exact: true }).click();
+    await expect(d.getByText('0 / 30')).toBeVisible();
+    await d.getByRole('button', { name: 'No time this week', exact: true }).click();
+    await expect(d.getByText('0 / 1')).toBeVisible();
+    await d.getByRole('button', { name: 'No time this week', exact: true }).click();
+    await expect(d.getByText('0 / 20')).toBeVisible();
+    await d.getByRole('button', { name: 'Loved it', exact: true }).click();
+    // A note: a blank one isn't sent; a real one is saved and shown back.
+    const note = d.getByPlaceholder('Anything else we should know');
+    await note.fill('   ');
+    await d.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(d.getByText(/^You wrote:/)).toHaveCount(0);
+    await note.fill('She does it after school');
+    await d.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(d.getByText('You wrote: She does it after school')).toBeVisible();
+    await expect(note).toHaveValue('');
+    await expect
+      .poll(() => Object.values(tf.doc.feedback))
+      .toEqual([{ tag: 'Loved it', note: 'She does it after school' }]);
+  });
+
+  test("TRN-04 the saved feedback shows again on reopening; one that isn't feedback is skipped", async ({
+    api,
+    page,
+  }) => {
+    api.transform({
+      ask: ASK,
+      plan: planFor(ASK) as never,
+      // m101: month 1's first activity. The second entry isn't feedback at all.
+      feedback: { m101: { tag: 'Too hard', note: 'After school only' }, m102: 'junk' } as never,
+    });
+    await openPopup(page);
+    const d = dialog(page);
+    await d.getByRole('button', { name: /^Ten minutes, same sketchbook/ }).click();
+    await expect(d.getByText('0 / 12')).toBeVisible();
+    await expect(d.getByText('You wrote: After school only')).toBeVisible();
+  });
+
+  test("TRN-04 an activity's number field is saved as it's typed", async ({ api, page }) => {
+    const tf = api.transform({ ask: ASK, plan: planFor(ASK) as never });
+    await openPopup(page);
+    const d = dialog(page);
+    await d.getByRole('button', { name: /^Ten minutes, same sketchbook/ }).click();
+    await d.getByLabel('Minutes for one finished sketch today').fill('25');
+    await expect.poll(() => Object.values(tf.doc.act_inputs)).toEqual(['25']);
+  });
+
+  test('TRN-04 Mark as earned, and tapped again, takes it back', async ({ api, page }) => {
+    const tf = api.transform({ ask: ASK, plan: planFor(ASK) as never });
+    await openPopup(page);
+    const d = dialog(page);
+    await d.getByRole('button', { name: /^Ten minutes, same sketchbook/ }).click();
+    await d.getByRole('button', { name: 'Mark as earned' }).click();
+    await expect(d.getByRole('button', { name: 'Earned', exact: true })).toBeVisible();
+    await expect.poll(() => Object.values(tf.doc.applied)).toEqual([true]);
+    await d.getByRole('button', { name: 'Earned', exact: true }).click();
+    await expect(d.getByRole('button', { name: 'Mark as earned' })).toBeVisible();
+    await expect.poll(() => Object.values(tf.doc.applied)).toEqual([false]);
+  });
+
+  test('TRN-04 Change target opens the target again; a new one clears the old tracker', async ({
+    api,
+    page,
+  }) => {
+    const tf = api.transform({
+      ask: ASK,
+      plan: planFor(ASK) as never,
+      event_name: 'School art exhibition',
+      event_date: '2027-02-14',
+      event_set: true,
+      track_steps: { steps: [{ title: 'Find the exhibition entry form', short: 'Form' }] },
+    });
+    await openPopup(page);
+    const d = dialog(page);
+    await d.getByRole('button', { name: 'Change target' }).click();
+    await expect.poll(() => tf.doc.event_set).toBe(false);
+    await d.getByRole('textbox', { name: 'Event date' }).fill('2027-03-01');
+    await d.getByRole('button', { name: 'Set target' }).click();
+    await expect(d).toContainText('Monday, 1 March 2027');
+    // The old steps were for the old date: the save drops them.
+    await expect
+      .poll(() => api.sent('PATCH /children/{id}/transform'))
+      .toContainEqual(
+        expect.objectContaining({
+          event_date: '2027-03-01',
+          event_set: true,
+          clear_track_steps: true,
+        }),
+      );
+  });
+
   test('TRN-04 the Day 90 target: a chip and a date, saved together', async ({ api, page }) => {
     await openPopup(page);
     const d = dialog(page);
@@ -386,6 +508,23 @@ test.describe('the step-by-step tracker', () => {
     await d.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(d).toContainText('Find the exhibition entry form');
     await expect(d.getByRole('button', { name: 'Back', exact: true })).toBeDisabled();
+  });
+
+  test("TRN-04 the final piece's sittings: each week ticked and saved, tapped again, off", async ({
+    api,
+    page,
+  }) => {
+    const tf = api.transform(EVENT);
+    await openTracker(page);
+    const d = dialog(page);
+    for (let i = 0; i < 4; i += 1)
+      await d.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(d).toContainText('One sitting a week. Photograph each one.');
+    await d.getByRole('button', { name: 'Week 1', exact: true }).click();
+    await d.getByRole('button', { name: 'Week 3', exact: true }).click();
+    await expect.poll(() => tf.doc.track_sittings).toEqual({ '1': true, '3': true });
+    await d.getByRole('button', { name: 'Week 1', exact: true }).click();
+    await expect.poll(() => tf.doc.track_sittings).toEqual({ '3': true });
   });
 
   test('TRN-04 a photo: presigned, uploaded, saved by its key; Remove takes it off', async ({
@@ -495,20 +634,21 @@ test.describe('two devices', () => {
     page,
   }) => {
     // No plan when the page opens (version 0). The area's milestones generation makes one,
-    // at version 1, so the page's first save is on an old version: 409, then saved again.
-    // The order is the page's own: the popup's plan is read on mount, and the milestones
-    // wait for the splash (LifePathway's `enabled`).
+    // still at version 0 (the parent hasn't saved), so the page's first save, on the 0 it
+    // read, is taken at once: no 409 and no second save. The order is the page's own: the
+    // popup's plan is read on mount, and the milestones wait for the splash
+    // (LifePathway's `enabled`).
     const tf = api.transform({ version: 0, areas: [AMBITION] }, { outcome: () => 'processing' });
     await page.goto(`/LifePathway/${C}`);
     await expect.poll(() => tf.startedOf('life_pathway')).toBe(1);
+    expect(tf.doc.version).toBe(0);
     await page.getByRole('button', { name: /Asha's 90 days/ }).click();
     await dialog(page)
       .getByRole('textbox', { name: /interested in/ })
       .fill('Building things');
-    await expect.poll(() => tf.patches.length).toBe(2);
-    expect(tf.patches.map((p) => p['version'])).toEqual([0, 1]);
-    expect(tf.doc.ask).toBe('Building things');
-    expect(tf.doc.version).toBe(2);
+    await expect.poll(() => tf.doc.ask).toBe('Building things');
+    expect(tf.patches.map((p) => p['version'])).toEqual([0]);
+    expect(tf.doc.version).toBe(1);
     // Nothing of the parent's changed meanwhile, so there's nothing to say.
     await expect(page.getByText('Updated on another device')).toHaveCount(0);
   });
