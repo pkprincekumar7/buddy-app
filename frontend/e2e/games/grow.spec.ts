@@ -71,6 +71,9 @@ test.describe('the worlds', () => {
     api,
     page,
   }) => {
+    // A whole world is three games played to their end: ~25-33 s with coverage on a busy
+    // runner, past the 30 s default. slow() gives it 90 s.
+    test.slow();
     const [first, second, third] = worldGames('Planet Pattern').map((g) => g.title);
     await openGame(page, 'Planet Pattern');
     await expect(page.getByRole('img', { name: 'Game 1 of 3' })).toBeVisible();
@@ -121,6 +124,7 @@ test.describe('the worlds', () => {
     api,
     page,
   }) => {
+    test.slow(); // a whole world, as above
     api.failOnce('POST /children/{id}/growth-areas/worlds/{world}/runs');
     const games = worldGames('Light Painting').map((g) => g.title);
     await openGame(page, 'Light Painting');
