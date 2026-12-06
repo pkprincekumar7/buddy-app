@@ -210,8 +210,15 @@ run "routes_from_the_shared_route_list" {
   }
 
   assert {
-    condition     = length(aws_lb_listener_rule.from_cloudfront) == 10 && length(aws_lb_target_group.service) == 9 && length(aws_lb_listener_rule.not_found) == 1
-    error_message = "10 rules (13.1, connect not built) to 9 target groups, plus the fixed 404."
+    condition     = length(aws_lb_listener_rule.from_cloudfront) == 11 && length(aws_lb_target_group.service) == 9 && length(aws_lb_listener_rule.not_found) == 1
+    error_message = "11 rules (13.1, connect not built) to 9 target groups, plus the fixed 404."
+  }
+  assert {
+    condition = (
+      aws_lb_listener_rule.from_cloudfront["route-5"].priority < aws_lb_listener_rule.from_cloudfront["route-40"].priority
+      && one(aws_lb_listener_rule.from_cloudfront["route-5"].action).target_group_arn == aws_lb_target_group.service["children"].arn
+    )
+    error_message = "Children's intros come before transform's */transform*, which would also match …/intros/transform."
   }
   assert {
     condition = toset(flatten([

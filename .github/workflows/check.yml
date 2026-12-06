@@ -76,9 +76,15 @@ jobs:
         run: python tools/import_contracts.py
 
       # The shared package must install on its own and with each extra, the way every
-      # service image installs it (build plan 0.1).
+      # service image installs it (build plan 0.1). Into a throwaway venv, as an image does
+      # and as check.sh's "common installs" does, so pip check sees only common's own
+      # dependencies, not this job's lint tools; it runs after each install.
       - name: Install common (core and extras)
-        run: pip install ./common './common[generation,uploads]'
+        run: |
+          python -m venv "$RUNNER_TEMP/common-venv"
+          pip() { "$RUNNER_TEMP/common-venv/bin/pip" --disable-pip-version-check "$@"; }
+          pip install -q ./common && pip check
+          pip install -q './common[generation,uploads]' && pip check
 
   backend-test:
     name: Backend Tests
