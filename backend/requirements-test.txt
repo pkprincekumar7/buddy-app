@@ -17,6 +17,6 @@ opentelemetry-instrumentation-redis==0.66b2
 import-linter==2.17
 # Local SNS, SQS and S3 (build plan 0.3): in-process in tests (mock_aws), and the compose
 # `moto` service, which installs this same pin (local/moto/Dockerfile reads this line).
-moto[server,sns,sqs,s3]==5.2.5
+moto[server,sns,sqs,s3]==5.2.6
 pytest-cov==7.1.0
-httpx==0.28.1
+httpx==0.29.0
