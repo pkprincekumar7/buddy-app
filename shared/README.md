@@ -89,7 +89,8 @@ Patterns use the ALB's syntax (`*` matches any characters, including `/`); a rul
 
 ```bash
 node scripts/sync-gateway.mjs          # regenerate the local gateway config after editing
-node scripts/sync-gateway.mjs --check  # what CI runs — fails if it's stale
+node scripts/sync-gateway.mjs --check  # what CI runs — fails if it's stale, or if a path in
+                                       # backend/openapi/*.json reaches the wrong service
 ```
 
 | Consumer | How | Uses |

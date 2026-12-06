@@ -8,6 +8,9 @@
 // Paths no service claims get the ALB's fixed 404, as in AWS, so a client calling an unrouted
 // path fails locally too.
 //
+// Both modes also check the rules against backend/openapi/*.json: every public path of every
+// service must reach that service, or the script fails without writing anything.
+//
 // No dependencies: plain Node 18+.
 
 import fs from 'node:fs';
@@ -147,9 +150,77 @@ function syncFile(file, content) {
   }
 }
 
+// Every public path in each service's committed spec (backend/openapi/<service>.json) must
+// reach that service under these rules, tried in priority order as the ALB does. ALB
+// wildcards cross "/", so a broad pattern can claim another service's path: a path
+// parameter with an enum is tried with every value (an intro key named after a circle,
+// POST /api/v1/children/{id}/intros/transform, once matched transform's */transform*).
+// Other parameters get a placeholder. Paths outside /api/ are on the services' own ports.
+const SPECS = 'backend/openapi';
+const matchers = rules
+  .filter(({ built = true }) => built)
+  .map(({ service, paths }) => ({ service, res: paths.map((p) => new RegExp(toRegex(p))) }));
+const routeOf = (url) => matchers.find(({ res }) => res.some((re) => re.test(url)))?.service;
+
+function resolve(spec, schema) {
+  const ref = schema?.$ref;
+  if (!ref?.startsWith('#/')) return schema ?? {};
+  return ref.slice(2).split('/').reduce((node, key) => node?.[key], spec) ?? {};
+}
+
+/** Each concrete URL for an OpenAPI path: enum parameters expanded, the rest a placeholder. */
+function urlsFor(spec, template, item) {
+  const values = new Map();
+  const operations = Object.values(item).filter((op) => Array.isArray(op?.parameters));
+  for (const raw of [...(item.parameters ?? []), ...operations.flatMap((op) => op.parameters)]) {
+    const p = resolve(spec, raw);
+    if (p.in !== 'path') continue;
+    const options = resolve(spec, p.schema).enum;
+    const known = values.get(p.name) ?? new Set();
+    for (const v of Array.isArray(options) ? options : ['0']) known.add(String(v));
+    values.set(p.name, known);
+  }
+  let urls = [template];
+  for (const name of template.match(/\{[^}]+\}/g) ?? []) {
+    const options = [...(values.get(name.slice(1, -1)) ?? ['0'])];
+    urls = urls.flatMap((u) => options.map((v) => u.replace(name, v)));
+  }
+  return urls;
+}
+
+const misrouted = [];
+let checked = 0;
+for (const file of fs
+  .readdirSync(path.join(ROOT, SPECS))
+  .filter((f) => f.endsWith('.json'))
+  .sort()) {
+  const service = file.slice(0, -'.json'.length);
+  let spec;
+  try {
+    spec = JSON.parse(fs.readFileSync(path.join(ROOT, SPECS, file), 'utf8'));
+  } catch (err) {
+    fail(`cannot read/parse ${SPECS}/${file}: ${err.message}`);
+  }
+  for (const [template, item] of Object.entries(spec.paths ?? {})) {
+    if (!template.startsWith('/api/')) continue;
+    for (const url of urlsFor(spec, template, item)) {
+      checked += 1;
+      const got = routeOf(url);
+      if (got !== service) misrouted.push(`  ${url} (${service}) goes to ${got ?? 'the fixed 404'}`);
+    }
+  }
+}
+if (misrouted.length > 0) {
+  fail(
+    "these paths don't reach their own service; add a narrower rule ahead of the one that " +
+      `takes them:\n${misrouted.join('\n')}`,
+  );
+}
+
 const stale = syncFile(path.join(ROOT, OUTPUT), render());
 if (CHECK && stale) {
   console.error(`Stale generated file (run \`node scripts/sync-gateway.mjs\`):\n  ${OUTPUT}`);
   process.exit(1);
 }
+console.log(`Every public path in ${SPECS} reaches its own service (${checked} checked).`);
 console.log(stale ? `Updated: ${OUTPUT}` : `${OUTPUT} is up to date (${rules.length} rules).`);

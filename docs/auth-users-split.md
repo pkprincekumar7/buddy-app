@@ -1233,6 +1233,7 @@ Circle endpoints sit under `/api/v1/children/{id}/…`, and ALB path patterns ac
 
 | Priority | Service | Path patterns |
 |---|---|---|
+| 5 | children | `/api/v1/children/*/intros*` (intro keys can be a circle's name, such as `…/intros/transform`) |
 | 10 | onboarding | `/api/v1/children/*/onboarding*` |
 | 20 | discover | `/api/v1/children/*/personality*` |
 | 30 | grow | `/api/v1/children/*/growth-areas*` |
