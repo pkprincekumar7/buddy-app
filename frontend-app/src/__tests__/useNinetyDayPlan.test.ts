@@ -69,7 +69,22 @@ async function settle(ms = 1000) {
   });
 }
 
+const SAVE_FAILED = '[useNinetyDayPlan] Failed to save progress:';
+
 describe('useNinetyDayPlan', () => {
+  // A test that fails a save on purpose mutes that one console.error, for itself only:
+  // any other error, in it or elsewhere, still shows.
+  let mutedErrors: jest.SpyInstance | undefined;
+  const muteErrors = () => {
+    const realError = console.error.bind(console);
+    mutedErrors = jest
+      .spyOn(console, 'error')
+      .mockImplementation((msg: unknown, ...rest: unknown[]) => {
+        if (msg !== SAVE_FAILED) realError(msg, ...rest);
+      });
+    return mutedErrors;
+  };
+
   beforeEach(() => {
     jest.useFakeTimers();
     mockGet.mockReset();
@@ -78,12 +93,24 @@ describe('useNinetyDayPlan', () => {
     mockToast.error.mockClear();
     (runTransformGeneration as jest.Mock).mockClear();
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    mutedErrors?.mockRestore();
+    mutedErrors = undefined;
+  });
 
   it('refuses patches and generation after a failed load, until reload succeeds', async () => {
+    // The failed load is logged; keep it out of the test output.
+    // console.warn is jest.setup.ts's spy, shared by the file: clear its earlier calls.
+    const warn = jest.spyOn(console, 'warn');
+    warn.mockClear().mockImplementationOnce(() => {});
     mockGet.mockRejectedValueOnce(new Error('offline'));
     const { result } = renderHook(() => useNinetyDayPlan({ childId: 'c1' }));
     await waitFor(() => expect(result.current.loadFailed).toBe(true));
+    expect(warn).toHaveBeenCalledWith(
+      '[useNinetyDayPlan] Could not load the saved plan:',
+      expect.any(Error),
+    );
     expect(result.current.loadError).toBeInstanceOf(Error);
 
     act(() => {
@@ -150,6 +177,7 @@ describe('useNinetyDayPlan', () => {
   });
 
   it('keeps a failed save and sends it again, with newer edits winning', async () => {
+    const error = muteErrors();
     mockGet.mockResolvedValueOnce(savedDoc);
     const { result } = await loaded();
     mockPatch
@@ -159,6 +187,7 @@ describe('useNinetyDayPlan', () => {
     await settle();
     expect(mockPatch).toHaveBeenCalledTimes(1);
     expect(mockToast.error).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(SAVE_FAILED, expect.any(TypeError));
     act(() => result.current.setAsk('newer'));
     await settle(); // the next save carries both
     expect(mockPatch).toHaveBeenLastCalledWith('c1', 3, {
@@ -168,6 +197,7 @@ describe('useNinetyDayPlan', () => {
   });
 
   it('retries a failed save after a pause on its own', async () => {
+    const error = muteErrors();
     mockGet.mockResolvedValueOnce(savedDoc);
     const { result } = await loaded();
     mockPatch
@@ -176,6 +206,7 @@ describe('useNinetyDayPlan', () => {
     act(() => result.current.toggleApplied('a1'));
     await settle();
     expect(mockPatch).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(SAVE_FAILED, expect.any(ApiError));
     await settle(2500);
     expect(mockPatch).toHaveBeenCalledTimes(2);
     expect(mockPatch).toHaveBeenLastCalledWith('c1', 3, {
@@ -184,6 +215,7 @@ describe('useNinetyDayPlan', () => {
   });
 
   it('never saves one child’s failed save onto the next child’s plan', async () => {
+    const error = muteErrors();
     mockGet.mockResolvedValueOnce(savedDoc);
     const { result, rerender } = renderHook(
       ({ childId }: { childId: string }) => useNinetyDayPlan({ childId }),
@@ -207,6 +239,7 @@ describe('useNinetyDayPlan', () => {
     await act(async () => fail(new ApiError(503, 'down')));
     await settle(60_000); // past every retry
     expect(mockPatch).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(SAVE_FAILED, expect.any(ApiError));
 
     // c2's own edit goes on c2's version, without c1's.
     mockPatch.mockResolvedValueOnce(doc({ version: 8 }));

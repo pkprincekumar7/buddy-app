@@ -77,8 +77,16 @@ describe('useJourney', () => {
     const { result } = renderHook(() => useJourney('a', true));
     await waitFor(() => expect(result.current.journey.status).toBe('ready'));
 
+    // The failed refresh is logged; keep it out of the test output.
+    // console.warn is jest.setup.ts's spy, shared by the file: clear its earlier calls.
+    const warn = jest.spyOn(console, 'warn');
+    warn.mockClear().mockImplementationOnce(() => {});
     mockChildGet.mockRejectedValue(new Error('offline'));
     await act(() => result.current.refreshChild());
+    expect(warn).toHaveBeenCalledWith(
+      '[useJourney] Refresh failed:',
+      expect.any(Error),
+    );
     const journey = result.current.journey;
     expect('child' in journey && journey.child?.progress).toEqual({
       grow: true,
