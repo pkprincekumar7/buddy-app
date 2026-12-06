@@ -460,6 +460,7 @@ fi
 run "routing data in sync (shared/routing.json)" \
     node "$ROOT/scripts/sync-routing.mjs" --check
 
+# It also fails if a public path in backend/openapi/*.json doesn't reach its own service.
 run "gateway config in sync (shared/service-routes.json)" \
     node "$ROOT/scripts/sync-gateway.mjs" --check
 }

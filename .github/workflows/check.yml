@@ -589,7 +589,8 @@ jobs:
         run: node scripts/sync-routing.mjs --check
 
       # shared/service-routes.json drives both the ALB rules and the local gateway's
-      # nginx config (docs/auth-users-split.md, 13.1; build plan 0.3).
+      # nginx config (docs/auth-users-split.md, 13.1; build plan 0.3). It also fails if a
+      # public path in backend/openapi/*.json doesn't reach its own service under those rules.
       - name: Gateway config in sync with shared/service-routes.json
         run: node scripts/sync-gateway.mjs --check
 

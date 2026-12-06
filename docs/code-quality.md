@@ -172,7 +172,7 @@ brew install actionlint
 | shellcheck (optional) | shellcheck | Every tracked shell script (`git ls-files '*.sh'`), `check.sh` included |
 | actionlint | actionlint | Every workflow under `.github/workflows/`, each `run:` script through shellcheck |
 | routing data in sync | `scripts/sync-routing.mjs --check` | The generated copies of `shared/routing.json` (`backend/common/regions_data.py`, `backend/auth/countries_data.py`, the frontends' `countries.ts` / `locationHint.ts`) |
-| gateway config in sync | `scripts/sync-gateway.mjs --check` | `local/gateway/nginx.conf` matches `shared/service-routes.json` |
+| gateway config in sync | `scripts/sync-gateway.mjs --check` | `local/gateway/nginx.conf` matches `shared/service-routes.json`, and every public path in `backend/openapi/*.json` reaches its own service under those rules |
 | `bandit` | bandit 1.9.4 | `backend/tools/`, `backend/common/` and each service — Python SAST: hard-coded secrets, injection, insecure calls (medium+ severity) |
 | `pip-audit (services)` | pip-audit 2.10.1 | Each service's `requirements.txt` (`scripts/audit-backend-services.sh`, the `buddy-common` line left out) — dependency CVE scan; PYSEC-2025-183 suppressed (disputed, no fix) |
 | `npm audit` | npm | `frontend/` — npm dependency CVE scan (high/critical only) |
