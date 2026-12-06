@@ -213,7 +213,9 @@ def test_no_code_sets_an_authz_field_without_authz_change():
 @pytest.mark.live_service
 def test_with_valkey_down_answers_are_held_30_seconds(mongo_uri):
     async def run() -> None:
-        dead = aioredis.Redis.from_url(
+        # Any, as Runtime.cache is: from redis-py 8, get() is typed as returning the value
+        # or an awaitable of it, which mypy doesn't accept for AuthzCache's async get().
+        dead: Any = aioredis.Redis.from_url(
             "redis://localhost:6390", socket_connect_timeout=0.2, socket_timeout=0.2
         )
         async with running(mongo_uri, cache=dead) as r:

@@ -18,7 +18,8 @@ KEY = "k" * 64
 
 def test_a_long_password_hashed_before_still_matches():
     # What bcrypt 4.x stored for it so far: the whole password, silently cut at 72 bytes.
-    stored = bcrypt.hashpw(LONG.encode(), bcrypt.gensalt(rounds=4)).decode()
+    # Made here from those 72 bytes, the same hash, as bcrypt 5.x refuses more.
+    stored = bcrypt.hashpw(LONG.encode()[:72], bcrypt.gensalt(rounds=4)).decode()
     assert tokens.check_password(LONG, stored)
     assert tokens.check_password(LONG[:72], stored)  # the same 72 bytes
     assert not tokens.check_password(LONG[:71], stored)
