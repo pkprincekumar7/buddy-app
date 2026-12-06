@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, type Ref } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -37,7 +37,7 @@ interface VoiceInputProps {
   /** When provided, fully replaces the default button className (background, size, etc.) */
   buttonClassName?: string;
   /** Forward a ref to the underlying <button> for programmatic triggering */
-  buttonRef?: React.Ref<HTMLButtonElement>;
+  buttonRef?: Ref<HTMLButtonElement>;
 }
 
 export default function VoiceInput({

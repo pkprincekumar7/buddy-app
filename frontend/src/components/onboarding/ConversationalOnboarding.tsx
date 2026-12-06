@@ -919,7 +919,7 @@ export default function ConversationalOnboarding({
                       currentStepData?.type === 'multi_text') && (
                       <>
                         {currentStepData.hint && (
-                          <p className="mb-1 flex items-center gap-1.5 px-5 text-xs text-white/40">
+                          <p className="mb-1 flex items-center gap-1.5 px-5 text-xs text-white/60">
                             <Sparkles className="h-3 w-3 text-info/60" />
                             {currentStepData.hint}
                           </p>

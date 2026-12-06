@@ -207,7 +207,9 @@ def test_the_versioned_write_never_goes_backwards(redis_url):
                 cache, user, AuthzEntry(ver=3, role="admin", locked=True, deleting=False)
             )
             assert await write_entry(cache, user, locked)  # identical: accepted (TTL refresh)
-            assert json.loads(await cache.get(key))["locked"] is True
+            raw = await cache.get(key)
+            assert raw is not None
+            assert json.loads(raw)["locked"] is True
             assert 3500 < await cache.ttl(key) <= 3600
             # Something unreadable in the key is replaced.
             await cache.set(key, "garbage")
