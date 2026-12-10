@@ -8561,10 +8561,10 @@ vary@~1.1.2:
   resolved "https://registry.npmjs.org/vary/-/vary-1.1.2.tgz"
   integrity sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==
 
-victory-native@^41.20.3:
-  version "41.20.3"
-  resolved "https://registry.npmjs.org/victory-native/-/victory-native-41.20.3.tgz"
-  integrity sha512-cpl5HGcuTbBqc60pxJIxQr6fjJWuKEfxAVgs1TkRXkpVnb480Ty3nYQdAoaqENbkH2FlXibUFI2G7XeNGEOX7Q==
+victory-native@^42.0.1:
+  version "42.0.1"
+  resolved "https://registry.yarnpkg.com/victory-native/-/victory-native-42.0.1.tgz#f77afd6400a5c8fd720df11b05bc23a7ee00b212"
+  integrity sha512-W3dNBMeRtZ8AQGBkV1PrYYKLFSstTy6uulmlJJFch4hvPX/R1xH1VJXzZopK6GGbcq/ejcr8WwntWwhqTo0lzA==
   dependencies:
     d3-scale "^4.0.2"
     d3-shape "^3.2.0"
