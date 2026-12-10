@@ -89,7 +89,7 @@ services:
   # The member is registered as localhost:27017, so every client connects with
   # directConnection=true, from the host and from other containers alike.
   mongo:
-    image: mongo:8.0.38@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01
+    image: mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4
     command: ["--replSet", "rs0", "--bind_ip_all"]
     # MongoDB 8 refuses to start on Linux kernels 6.19 to 7.0.13 (SERVER-121912: tcmalloc's
     # per-CPU caches and the kernel's rseq), which GitHub's runners now have; 8.0.30+ starts
