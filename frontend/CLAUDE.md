@@ -77,7 +77,8 @@ this same list.
   which intros are done through the children service (`GET/POST /api/v1/children/{id}/intros`),
   keeps a copy for this tab in sessionStorage (`lib/seenThisSession.ts`), and sends a failed
   save again the next time that child's intros are read. The keys are `circles`, `grow`,
-  `transform`, `kids_grow` and `kids_transform` (`IntroKey` in `api/children.ts`).
+  `transform`, `kids_grow`, `kids_transform`, `discover` and `kids_discover` (`IntroKey` in
+  `api/children.ts`).
 - Use `useStageSplash(delay, { childId, key })`, which returns `[show, endSplash, waiting]`, with
   `<StageSplash waiting={waiting} onReady={endSplash} …>`. `onReady` says how the splash ended
   (`SplashEnd`): `ended` or `skipped` is saved on the server, `failed` (the video wouldn't load)

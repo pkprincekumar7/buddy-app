@@ -25,8 +25,12 @@ CHILD_INTROS = "child_intros"
 SCHEMA_VERSION = 1
 
 # Every intro the apps play: the parent's Grow and Transform videos, child view's Grow and
-# Transform videos, and the circles' entrance (shared by both views: one circles page).
-IntroKey = Literal["circles", "grow", "transform", "kids_grow", "kids_transform"]
+# Transform videos, the circles' entrance (shared by both views: one circles page), and the
+# Discover portal the circles play on the way into Discover (the parent's, and child view's).
+# New keys go at the end: `seen` lists them in this order.
+IntroKey = Literal[
+    "circles", "grow", "transform", "kids_grow", "kids_transform", "discover", "kids_discover"
+]
 INTRO_KEYS: Final = cast(tuple[IntroKey, ...], get_args(IntroKey))
 
 CHILD_INTROS_VALIDATOR: dict[str, Any] = {
