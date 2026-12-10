@@ -251,6 +251,51 @@ test.describe('the journey', () => {
     expect(api.callsTo('POST /children/{id}/personality/viewed')).toHaveLength(1);
   });
 
+  test('NAV-02 the Discover portal plays the first time only, and is saved for the child', async ({
+    api,
+    page,
+  }) => {
+    const videos = await holdVideos(page);
+    const portals = () => videos.urls.filter((u) => u.includes('stage-02'));
+    await page.goto(CIRCLES);
+    await circle(page, 'Discover').click();
+    const video = page.locator('video');
+    await expect(video).toHaveCount(1);
+    await expect.poll(() => portals().length).toBe(1);
+    // It plays to its end, then the profile opens.
+    await video.dispatchEvent('ended');
+    await expect(page).toHaveURL(`/PersonalityProfile/${CHILD_ID}`);
+    await expect
+      .poll(() => api.callsTo('POST /children/{id}/intros/{key}').map((c) => c.path))
+      .toContain(`/children/${CHILD_ID}/intros/discover`);
+    // Back on the circles: Discover opens the profile at once.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page).toHaveURL(CIRCLES);
+    await circle(page, 'Discover').click();
+    await expect(page).toHaveURL(`/PersonalityProfile/${CHILD_ID}`);
+    expect(portals()).toHaveLength(1);
+  });
+
+  test("NAV-02 a Discover portal seen on another device doesn't play; the first reveal still counts", async ({
+    api,
+    page,
+  }) => {
+    const videos = await holdVideos(page);
+    api.use('childDiscovered');
+    const child = { ...(await import('./data/builders')).aChild() };
+    api.set('GET /children/{id}', {
+      body: { ...child, progress: { ...child.progress, discover: false, grow: false } },
+    });
+    api.set('GET /children/{id}/intros', { body: { seen: ['circles', 'discover'] } });
+    await page.goto(CIRCLES);
+    await expect.poll(() => api.callsTo('GET /children/{id}/intros').length).toBeGreaterThan(0);
+    await circle(page, 'Discover').click();
+    await expect(page).toHaveURL(`/PersonalityProfile/${CHILD_ID}`);
+    expect(videos.urls.filter((u) => u.includes('stage-02'))).toHaveLength(0);
+    // Without the portal, Discover is still recorded as viewed (it unlocks Grow).
+    expect(api.callsTo('POST /children/{id}/personality/viewed')).toHaveLength(1);
+  });
+
   test('NAV-01 the circles open from the keyboard: Enter and Space', async ({ page }) => {
     await page.goto(CIRCLES);
     await circle(page, 'Grow').focus();
@@ -667,6 +712,33 @@ test.describe('child view', () => {
     await page.reload();
     await expect(page.locator('.kids-page')).toHaveCSS('opacity', '1');
     await expect(page.locator('video')).toHaveCount(0);
+  });
+
+  test("KID-10 child view's Discover portal is the child's own, and plays once", async ({
+    api,
+    page,
+  }) => {
+    const videos = await holdVideos(page);
+    const portals = () => videos.urls.filter((u) => u.includes('stage-02'));
+    // The parent has seen theirs: the child's still plays.
+    api.set('GET /children/{id}/intros', { body: { seen: ['circles', 'discover'] } });
+    await page.goto(CIRCLES);
+    await expect.poll(() => api.callsTo('GET /children/{id}/intros').length).toBeGreaterThan(0);
+    await circle(page, 'Discover').click();
+    const video = page.locator('video');
+    await expect(video).toHaveCount(1);
+    await expect.poll(() => portals().length).toBe(1);
+    await video.dispatchEvent('ended');
+    await expect(page).toHaveURL(`/Kids/${CHILD_ID}/discover`);
+    await expect
+      .poll(() => api.callsTo('POST /children/{id}/intros/{key}').map((c) => c.path))
+      .toContain(`/children/${CHILD_ID}/intros/kids_discover`);
+    // Home and Discover again: straight in.
+    await page.getByRole('button', { name: 'Back to home' }).click();
+    await expect(page).toHaveURL(CIRCLES);
+    await circle(page, 'Discover').click();
+    await expect(page).toHaveURL(`/Kids/${CHILD_ID}/discover`);
+    expect(portals()).toHaveLength(1);
   });
 
   test('KID-10 circles without an entry video open at once', async ({ page }) => {

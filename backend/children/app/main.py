@@ -938,7 +938,8 @@ class Intros(BaseModel):
         description="The child's intros that are done (played to the end, or skipped), on any "
         "device: "
         "`circles` (the circles' entrance), `grow` and `transform` (parent view's entry "
-        "videos), `kids_grow` and `kids_transform` (child view's)."
+        "videos), `kids_grow` and `kids_transform` (child view's), `discover` and "
+        "`kids_discover` (the Discover portal, parent view's and child view's)."
     )
 
 

@@ -27,6 +27,8 @@ const INTRO_KEYS: readonly IntroKey[] = [
   'transform',
   'kids_grow',
   'kids_transform',
+  'discover',
+  'kids_discover',
 ];
 const idOf = (childId: string, key: IntroKey) => `${childId}:${key}`;
 

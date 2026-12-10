@@ -94,6 +94,8 @@ const INTRO_KEYS: readonly IntroKey[] = [
   'transform',
   'kids_grow',
   'kids_transform',
+  'discover',
+  'kids_discover',
 ];
 
 /** For the tests: forget what the server said, as a new page load would. */

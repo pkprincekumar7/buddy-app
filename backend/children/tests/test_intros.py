@@ -64,7 +64,15 @@ def test_seen_is_in_the_keys_order_and_empty_before_the_first():
         "grow",
         "kids_grow",
     ]
-    assert intros.INTRO_KEYS == ("circles", "grow", "transform", "kids_grow", "kids_transform")
+    assert intros.INTRO_KEYS == (
+        "circles",
+        "grow",
+        "transform",
+        "kids_grow",
+        "kids_transform",
+        "discover",
+        "kids_discover",
+    )
 
 
 # ── the endpoints ──────────────────────────────────────────────────────────────

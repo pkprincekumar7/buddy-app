@@ -300,9 +300,9 @@ export interface components {
         Intros: {
             /**
              * Seen
-             * @description The child's intros that are done (played to the end, or skipped), on any device: `circles` (the circles' entrance), `grow` and `transform` (parent view's entry videos), `kids_grow` and `kids_transform` (child view's).
+             * @description The child's intros that are done (played to the end, or skipped), on any device: `circles` (the circles' entrance), `grow` and `transform` (parent view's entry videos), `kids_grow` and `kids_transform` (child view's), `discover` and `kids_discover` (the Discover portal, parent view's and child view's).
              */
-            seen: ("circles" | "grow" | "transform" | "kids_grow" | "kids_transform")[];
+            seen: ("circles" | "grow" | "transform" | "kids_grow" | "kids_transform" | "discover" | "kids_discover")[];
         };
         /** KidActivity */
         KidActivity: {
@@ -851,7 +851,7 @@ export interface operations {
                 /** @description The child's id */
                 id: string;
                 /** @description The intro that is done */
-                key: "circles" | "grow" | "transform" | "kids_grow" | "kids_transform";
+                key: "circles" | "grow" | "transform" | "kids_grow" | "kids_transform" | "discover" | "kids_discover";
             };
             cookie?: never;
         };

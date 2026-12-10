@@ -31,7 +31,9 @@ import { css, recipe, rgb } from '@/theme';
 import { useViewMode } from '@/lib/ViewModeContext';
 import { useKidActivity } from '@/hooks/useKidActivity';
 import { kidsPath, type KidsArea } from '@/lib/childView';
-import { loadIntros } from '@/lib/intros';
+import { introState, loadIntros, markIntro, markIntroHere } from '@/lib/intros';
+import type { IntroKey } from '@/api/children';
+import type { SplashEnd } from '@/hooks/useStageSplash';
 
 type Phase = 1 | 2;
 
@@ -145,31 +147,53 @@ export default function PersonalityJourney() {
     Boolean(child?.progress.connect),
   );
 
+  // The Discover portal plays once per child in each view, like Grow's and Transform's entry
+  // videos (lib/intros.ts): `discover` for the parent's, `kids_discover` for child view's.
+  const discoverIntro: IntroKey = childView ? 'kids_discover' : 'discover';
+
   // The splash stays up (on its last frame) until the profile opens: hiding it first would
   // show the hub's circles while `viewed` is recorded. That's awaited before navigating, so
   // the profile's Grow button finds Discover done. Once only, however often onReady fires.
   // The splash comes down when this screen loses focus to the profile (above).
-  const handleDiscoverSplashReady = useCallback(() => {
-    if (leavingForProfileRef.current) return;
-    leavingForProfileRef.current = true;
-    void (async () => {
-      if (childView) {
-        // The child's Discover: no `viewed`, so the parent still sees the reveal first.
-        if (childId) void navigate(kidsPath(childId, 'discover'));
-        return;
-      }
-      if (childId && !discoverCompleted) {
-        setDiscoverViewed(true);
-        // Passing the reveal makes Discover done; children then unlocks Grow.
-        await discover
-          .viewed(childId)
-          .catch((err: unknown) =>
-            console.warn('[PersonalityJourney] viewed failed:', err),
-          );
-      }
-      void navigate(`/PersonalityProfile/${childId ?? ''}`);
-    })();
-  }, [navigate, childId, discoverCompleted, childView]);
+  // Called with how the portal ended, or with nothing when it was skipped as already played.
+  const handleDiscoverSplashReady = useCallback(
+    (how?: SplashEnd) => {
+      if (leavingForProfileRef.current) return;
+      leavingForProfileRef.current = true;
+      // Done when it played to the end or was skipped; one that wouldn't load is done on
+      // this device only; a blocked autoplay isn't done (useStageSplash's rules).
+      if (childId && (how === 'ended' || how === 'skipped'))
+        markIntro(childId, discoverIntro);
+      else if (childId && how === 'failed')
+        markIntroHere(childId, discoverIntro);
+      void (async () => {
+        if (childView) {
+          // The child's Discover: no `viewed`, so the parent still sees the reveal first.
+          if (childId) void navigate(kidsPath(childId, 'discover'));
+          return;
+        }
+        if (childId && !discoverCompleted) {
+          setDiscoverViewed(true);
+          // Passing the reveal makes Discover done; children then unlocks Grow.
+          await discover
+            .viewed(childId)
+            .catch((err: unknown) =>
+              console.warn('[PersonalityJourney] viewed failed:', err),
+            );
+        }
+        void navigate(`/PersonalityProfile/${childId ?? ''}`);
+      })();
+    },
+    [navigate, childId, discoverCompleted, childView, discoverIntro],
+  );
+
+  // Discover on the circles: the portal the first time, then straight on. Still unknown
+  // (the server hasn't answered), it plays, as useStageSplash does when the answer is slow.
+  const openDiscover = () => {
+    if (childId && introState(childId, discoverIntro) === true)
+      handleDiscoverSplashReady();
+    else setShowDiscoverSplash(true);
+  };
 
   // A circle's page: the parent's, or in child view the kids page at that circle.
   const circlePath = (area: KidsArea, parentPath: string) =>
@@ -415,7 +439,7 @@ export default function PersonalityJourney() {
                     circlePath('connect', `/Connect/${childId ?? ''}`),
                   )
                 }
-                onDiscover={() => setShowDiscoverSplash(true)}
+                onDiscover={openDiscover}
                 onGoHome={() =>
                   void navigate(`/PersonalityJourney/${childId ?? ''}`)
                 }

@@ -44,7 +44,8 @@ import {
 
 type Child = ReturnType<typeof aChild>;
 
-type IntroKey = 'circles' | 'grow' | 'transform' | 'kids_grow' | 'kids_transform';
+type IntroKey =
+  'circles' | 'grow' | 'transform' | 'kids_grow' | 'kids_transform' | 'discover' | 'kids_discover';
 
 /** `GET /children/{id}/intros` and its POST, with a set of played intros per child. */
 function introStubs(): Stubs {
@@ -54,7 +55,15 @@ function introStubs(): Stubs {
     if (!played.has(key)) played.set(key, new Set());
     return played.get(key)!;
   };
-  const order: IntroKey[] = ['circles', 'grow', 'transform', 'kids_grow', 'kids_transform'];
+  const order: IntroKey[] = [
+    'circles',
+    'grow',
+    'transform',
+    'kids_grow',
+    'kids_transform',
+    'discover',
+    'kids_discover',
+  ];
   const seen = (id: string | undefined) => order.filter((k) => of(id).has(k));
   return {
     'GET /children/{id}/intros': ({ params }) => ({ body: { seen: seen(params['id']) } }),
