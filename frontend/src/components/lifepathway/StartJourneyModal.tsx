@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { fillTemplate } from '@/lib/growthAreaData';
 import {
   readInterest,
+  askHasChip,
+  toggleAskChip,
   getPlan,
   buildPlanMonths,
   mergeTrackSteps,
@@ -218,19 +220,7 @@ export default function StartJourneyModal({
     [progress.doc?.track_steps],
   );
 
-  const toggleInterestChip = (label: string) => {
-    const prev = progress.ask;
-    const next = prev.includes(label)
-      ? prev
-          .split(label)
-          .join('')
-          .replace(/,\s*,/g, ', ')
-          .replace(/^[,\s]+|[,\s]+$/g, '')
-      : prev.trim()
-        ? `${prev.replace(/[,\s]+$/, '')}, ${label}`
-        : label;
-    progress.setAsk(next);
-  };
+  const toggleInterestChip = (label: string) => progress.setAsk(toggleAskChip(progress.ask, label));
 
   const askEcho = progress.ask.trim();
   const askOk = askEcho.length > 0;
@@ -393,11 +383,12 @@ export default function StartJourneyModal({
 
                 <div className="mt-6 flex flex-wrap gap-2">
                   {INTEREST_CHIPS.map((label) => {
-                    const on = progress.ask.includes(label);
+                    const on = askHasChip(progress.ask, label);
                     return (
                       <button
                         key={label}
                         type="button"
+                        aria-pressed={on}
                         onClick={() => toggleInterestChip(label)}
                         style={{
                           cursor: 'pointer',

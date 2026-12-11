@@ -8,6 +8,7 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
+    "test:coverage": "jest --coverage",
     "postinstall": "node scripts/postinstall.js",
     "theme:sync": "node scripts/sync-theme-tokens.js",
     "typecheck": "tsc --noEmit"

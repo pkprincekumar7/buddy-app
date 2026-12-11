@@ -27,7 +27,7 @@ FRONTEND="$ROOT/frontend"
 FRONTEND_APP="$ROOT/frontend-app"
 
 # ── colour helpers ────────────────────────────────────────────────────────────
-RED='\033[0;31m'; GREEN='\033[0;32m'; CYAN='\033[0;36m'; BOLD='\033[1m'; RESET='\033[0m'
+RED='\033[0;31m'; YELLOW='\033[0;33m'; GREEN='\033[0;32m'; CYAN='\033[0;36m'; BOLD='\033[1m'; RESET='\033[0m'
 
 PASSED=(); FAILED=()
 
@@ -66,7 +66,7 @@ group_info() {
   case "$1" in
     backend-lint) echo "ruff, mypy (tools, common, each service), service tree, import-linter, common installs" ;;
     frontend)     echo "API clients in sync, eslint, prettier, typecheck, build, bundle size, vitest" ;;
-    app)          echo "frontend-app: eslint, prettier, typecheck, jest" ;;
+    app)          echo "frontend-app: eslint, prettier, typecheck, jest and its coverage floor" ;;
     backend-test) echo "pytest + coverage for common, tools and each service (compose mongo and valkey)" ;;
     playwright)   echo "the web app's browser tests and their coverage floor" ;;
     scripts)      echo "edge functions, deploy/drift/smoke script tests, scheduler, shellcheck, actionlint, sync checks" ;;
@@ -328,8 +328,8 @@ run "typecheck (frontend-app)" \
 # ── frontend-app tests ────────────────────────────────────────────────────────
 echo -e "\n${BOLD}════ FRONTEND-APP TESTS ════${RESET}"
 
-run "jest (frontend-app)" \
-    bash -c "cd '$FRONTEND_APP' && CI=true yarn test --ci"
+run "jest (frontend-app) + coverage floor" \
+    bash -c "cd '$FRONTEND_APP' && CI=true yarn test:coverage --ci"
 }
 
 group_backend_test() {
@@ -376,14 +376,75 @@ done
 
 group_playwright() {
 echo -e "\n${BOLD}════ PLAYWRIGHT ════${RESET}"
-# Playwright's own Chromium when installed (cd frontend && npx playwright install chromium),
-# else the installed Google Chrome (playwright.config.ts); skipped with neither.
+# Playwright's own Chromium, as CI uses: installed here first, by the project's own Playwright
+# (node_modules/.bin, so the build always matches its version). A no-op when it's already
+# there; a download (~290 MB) only the first time and after a Playwright upgrade. If that
+# fails (offline), an installed Google Chrome stands in, with a warning; with neither, the
+# check fails: a run without a browser never counts as passed.
+# On Linux, Chromium also needs system libraries (CI's --with-deps). Playwright installs them
+# only with apt (Ubuntu, Debian): there, when one is missing, as root or with passwordless sudo,
+# never a password prompt; otherwise (no sudo, or another distro such as Amazon Linux) it says
+# what to do. Checked again afterwards: Playwright's installer can exit 0 having installed
+# nothing. Fails (return 1) while any is still missing.
+# chromium_missing_libs → how many shared libraries Playwright's Chromium can't find (0 if it
+# isn't installed); `chromium_missing_libs list` names them.
+chromium_missing_libs() {
+  local bin
+  bin=$(cd "$FRONTEND" && node -e "process.stdout.write(require('@playwright/test').chromium.executablePath())")
+  if [ "${1:-}" = list ]; then
+    ldd "$bin" 2>/dev/null | awk '/not found/ {print "  " $1}'
+    return
+  fi
+  [ -x "$bin" ] || { echo 0; return; }
+  ldd "$bin" 2>/dev/null | grep -c 'not found' || true
+}
+linux_browser_deps() {
+  [ "$(uname -s)" = Linux ] || return 0
+  local pw="$FRONTEND/node_modules/.bin/playwright" missing
+  if ! command -v ldd >/dev/null 2>&1; then
+    echo -e "${YELLOW}No ldd: can't check Chromium's system libraries; if the browser fails to start, run 'cd frontend && sudo npx playwright install-deps chromium'.${RESET}"
+    return 0
+  fi
+  missing=$(chromium_missing_libs)
+  [ "$missing" -gt 0 ] || return 0
+  echo "Chromium is missing $missing system libraries."
+  if ! command -v apt-get >/dev/null 2>&1; then
+    echo -e "${RED}No apt-get: Playwright installs Chromium's libraries only on Ubuntu or Debian. Install these with this distro's package manager (or run check.sh on Ubuntu):${RESET}"
+    chromium_missing_libs list
+    return 1
+  fi
+  if [ "$(id -u)" = 0 ]; then
+    echo "Installing them (apt)..."
+    "$pw" install-deps chromium
+  elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    echo "Installing them (apt, passwordless sudo)..."
+    # PATH kept, so sudo finds the same node.
+    sudo -n env "PATH=$PATH" "$pw" install-deps chromium
+  else
+    echo -e "${RED}No passwordless sudo: install them once with 'cd frontend && sudo npx playwright install-deps chromium'.${RESET}"
+    return 1
+  fi
+  missing=$(chromium_missing_libs)
+  if [ "$missing" -gt 0 ]; then
+    echo -e "${RED}Chromium is still missing $missing system libraries after the install.${RESET}"
+    return 1
+  fi
+}
+
 browser_tests() {
   local bundled
+  if ! (cd "$FRONTEND" && node_modules/.bin/playwright install chromium); then
+    echo -e "${YELLOW}Could not install Playwright's Chromium (offline?).${RESET}"
+  fi
+  # Without its libraries every test would fail to launch it: stop here, the cause in one line.
+  linux_browser_deps || return 1
   bundled=$(cd "$FRONTEND" && node -e "const fs=require('fs');const {chromium}=require('@playwright/test');process.stdout.write(fs.existsSync(chromium.executablePath())?'1':'')")
-  if [ -z "$bundled" ] && [ ! -d "/Applications/Google Chrome.app" ] && ! command -v google-chrome >/dev/null 2>&1; then
-    echo "Skipped: no browser. Install one with 'cd frontend && npx playwright install chromium'."
-    return 0
+  if [ -z "$bundled" ]; then
+    if [ ! -d "/Applications/Google Chrome.app" ] && ! command -v google-chrome >/dev/null 2>&1; then
+      echo -e "${RED}No browser: Playwright's Chromium didn't install and Google Chrome isn't installed.${RESET}"
+      return 1
+    fi
+    echo -e "${YELLOW}Using the installed Google Chrome instead.${RESET}"
   fi
   (cd "$FRONTEND" && npm run test:e2e:ci)
 }

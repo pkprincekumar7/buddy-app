@@ -303,15 +303,41 @@ platform, more in CI on a 4-core runner.
 Maestro gives no coverage number. The number for the mobile app is **Jest's**, and it counts
 for both platforms, since they run the same code:
 
-- **Today** (measured 2026-11-17, `src/`, generated clients and tests left out): **45.14% of
-  lines** (3,136 / 6,947), 29.78% of branches, from 278 tests.
-- **Lowest areas**: `components/onboarding` 13%, `components/lifepathway` 16%,
-  `screens/GrowthAreas` 9%, `screens/Connect` 4%, `screens/Admin` 1%,
-  `screens/PersonalityJourney` 3%, `screens/Observations` 2%.
-- **To do, alongside this plan**: `collectCoverageFrom` in `jest.config.js`, a
-  `test:coverage` script, and a floor that only goes up (as `frontend/e2e/coverage-floor.mjs`
-  does), starting at 45%, run by `check.yml` and `check.sh`. Raising it means Testing Library
-  tests for the screens above; 80% or more is reasonable.
+- **Two measures, split by what each tool can see** (decided 2026-12-10):
+  - **Jest: a line number, without `screens/`.** A screen is navigation and wiring between
+    parts, which unit tests check badly and the device flows check well. Every other file in
+    `src/` counts, loaded by a test or not; the tests and the generated clients are left out.
+  - **Maestro: flows, not lines.** Each journey in `frontend-app/.maestro/FLOWS.md` is marked
+    done once a flow checks it, as `frontend/e2e/FLOWS.md` is for the web. Maestro can't see
+    which lines ran; a line number for it (an Istanbul-instrumented test build, its coverage
+    sent out of the app and merged with Jest's) is possible later, if one combined number is
+    wanted.
+- **The floor** (done 2026-12-10): `collectCoverageFrom` and `coverageThreshold` in
+  `jest.config.js`, run by `yarn test:coverage` in `check.yml` (Frontend App Tests) and
+  `check.sh` (`app`). It's a ratchet: raise a threshold when coverage rises, never lower one
+  to make a change pass. Started at what it measured then, rounded down: lines 56% (56.3%),
+  statements 55%, functions 48%, branches 38%. Raised 2026-12-11, after tests for
+  `AuthContext`, `useGrowthAreaQuestions`, `useLifePathwayArea`, `useNinetyDayPlan`, the
+  onboarding steps (`ConversationalOnboarding`, `ChildProfileStep`) and the life-pathway
+  flow (`StartJourneyModal`, `DashboardStep`, `TrackStep`), to lines 76% (76.9%),
+  statements 75%, functions 67%, branches 61%. Raised again the same day, after tests for
+  `AppHeader`, `lib/router`, `observationsData`, `jobProgress`, `recommendations`, the
+  account calls, `TtsContext`, `AmbientAudioContext`, `useKidWorlds`, `useVoiceRecognition`,
+  the connect modals (`connect/shared`, `InstagramModal`), the life-pathway fields and
+  `NinetyDaySection`, `RecentMoods`, `ProfileSections` and `StageSplash`, to lines 87%
+  (87.1%), statements 85% (86.0%), functions 79% (79.7%), branches 72% (72.8%).
+- **By folder** (2026-12-11, lines): `hooks/` 96%, `api/` 95%, `lib/` 94%, `theme/` 86%,
+  `navigation/` 83%, `components/` 82%. `screens/`, outside the number, is at 7.6% in Jest
+  (measured on its own the same day: `--collectCoverageFrom='src/screens/**/*.{ts,tsx}'`
+  `--coverageThreshold='{}'`).
+- **The floor holds for the full run only.** Every counted file is in the number, so
+  `yarn test:coverage` on one test file fails the threshold. To measure one file, run
+  `npx jest <test> --coverage --collectCoverageFrom=<source file>`.
+- **Where to raise it**: little is left that's worth a Jest test. Most of what's left is in
+  the animation-only components (`WarpStreaks`, `Spokes`, `TraitDiagram`, about 155 lines
+  between them). Tests of them would only check the mocks; the device flows see them better.
+  The rest is a few lines each, spread across files; pick them up when those files change
+  rather than as a batch of their own.
 
 The native code (`MainActivity.kt`, `MainApplication.kt`, `AppDelegate.swift`) is the
 template's start-up code. Native coverage (JaCoCo, Xcode) only becomes worth it if the app adds

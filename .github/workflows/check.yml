@@ -558,8 +558,9 @@ jobs:
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
-      - name: Jest (unit tests)
-        run: yarn test --ci
+      # With the coverage ratchet: jest.config.js's coverageThreshold fails the step below it.
+      - name: Jest (unit tests, coverage floor)
+        run: yarn test:coverage --ci
 
   lambda-edge-test:
     name: Lambda@Edge Unit Tests
