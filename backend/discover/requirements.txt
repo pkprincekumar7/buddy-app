@@ -5,7 +5,7 @@ fastapi==0.165.0
 uvicorn[standard]==0.55.0
 # buddy-common's authorization layer, pinned to the same versions in every service.
 PyJWT==2.15.1
-cryptography==50.0.2
+cryptography==51.0.0
 redis==8.2.0
 pymongo==4.20.2
 jsonschema==4.26.0
