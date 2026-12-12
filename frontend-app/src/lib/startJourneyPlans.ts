@@ -218,6 +218,33 @@ export const FALLBACK: Interest = {
   won: 'Two finished pieces made alone, both shown in public',
 } as Interest;
 
+/** Whether one comma-separated entry of the Ask step's answer is this chip (any case). */
+function isChip(entry: string, label: string): boolean {
+  return entry.trim().toLowerCase() === label.toLowerCase();
+}
+
+/** Whether an interest chip is in the Ask step's answer: a whole entry, not part of a word. */
+export function askHasChip(ask: string, label: string): boolean {
+  return ask.split(',').some(entry => isChip(entry, label));
+}
+
+/**
+ * The Ask step's answer with an interest chip added or taken out. Only a whole entry is the
+ * chip, in any case ("music" is the Music chip; "Spaceships" isn't Space). Taken out, its comma
+ * goes with it ("Drawing, Music, Space" without Music is "Drawing, Space"); the rest stays as
+ * typed, spacing and line breaks included.
+ */
+export function toggleAskChip(ask: string, label: string): string {
+  if (askHasChip(ask, label)) {
+    return ask
+      .split(',')
+      .filter(entry => !isChip(entry, label))
+      .join(',')
+      .replace(/^[,\s]+|[,\s]+$/g, '');
+  }
+  return ask.trim() ? `${ask.replace(/[,\s]+$/, '')}, ${label}` : label;
+}
+
 /** Keyword-matches the Ask step's free-text answer against INTERESTS, falling back to FALLBACK. */
 export function readInterest(ask: string): Interest {
   const t = (ask || '').toLowerCase();

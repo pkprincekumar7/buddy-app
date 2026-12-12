@@ -290,11 +290,11 @@ platform, and each is run, fixed and run again). By hand, budget about 3–4 wor
 | 3. Writes | ONB, GRW, TRN, REL, CON, ACC, each checked against what was sent | ~18 | 1.5–2 h |
 | 4. States | ALL, failures and Try again, offline | ~4 | 30 min |
 | 5. Auth and admin | AUTH, ADM | ~7 | 30 min |
-| 6. CI | Section 12 | — | ~30 min, plus one CI run |
+| 6. CI | Section 12: the `maestro-android` and `maestro-ios` groups and flags in `check.sh`, the `maestro-android` job (on) and the `maestro-ios` job (off, behind `MAESTRO_IOS`) in `check.yml` | — | ~30 min, plus one CI run |
 | **Total** | | **~45–50** (the smoke set's flows overlap the later phases') | **~5–8 h** (smoke set alone: ~2 h with phase 0) |
 
 Run time, estimated: the smoke set ~3–5 min per platform; the full suite ~10–20 min per
-platform, more in CI on a 4-core runner.
+platform, more in CI on a 4-core runner. The commands for each case are in section 12.2.
 
 ---
 
@@ -303,15 +303,41 @@ platform, more in CI on a 4-core runner.
 Maestro gives no coverage number. The number for the mobile app is **Jest's**, and it counts
 for both platforms, since they run the same code:
 
-- **Today** (measured 2026-11-17, `src/`, generated clients and tests left out): **45.14% of
-  lines** (3,136 / 6,947), 29.78% of branches, from 278 tests.
-- **Lowest areas**: `components/onboarding` 13%, `components/lifepathway` 16%,
-  `screens/GrowthAreas` 9%, `screens/Connect` 4%, `screens/Admin` 1%,
-  `screens/PersonalityJourney` 3%, `screens/Observations` 2%.
-- **To do, alongside this plan**: `collectCoverageFrom` in `jest.config.js`, a
-  `test:coverage` script, and a floor that only goes up (as `frontend/e2e/coverage-floor.mjs`
-  does), starting at 45%, run by `check.yml` and `check.sh`. Raising it means Testing Library
-  tests for the screens above; 80% or more is reasonable.
+- **Two measures, split by what each tool can see** (decided 2026-12-10):
+  - **Jest: a line number, without `screens/`.** A screen is navigation and wiring between
+    parts, which unit tests check badly and the device flows check well. Every other file in
+    `src/` counts, loaded by a test or not; the tests and the generated clients are left out.
+  - **Maestro: flows, not lines.** Each journey in `frontend-app/.maestro/FLOWS.md` is marked
+    done once a flow checks it, as `frontend/e2e/FLOWS.md` is for the web. Maestro can't see
+    which lines ran; a line number for it (an Istanbul-instrumented test build, its coverage
+    sent out of the app and merged with Jest's) is possible later, if one combined number is
+    wanted.
+- **The floor** (done 2026-12-10): `collectCoverageFrom` and `coverageThreshold` in
+  `jest.config.js`, run by `yarn test:coverage` in `check.yml` (Frontend App Tests) and
+  `check.sh` (`app`). It's a ratchet: raise a threshold when coverage rises, never lower one
+  to make a change pass. Started at what it measured then, rounded down: lines 56% (56.3%),
+  statements 55%, functions 48%, branches 38%. Raised 2026-12-11, after tests for
+  `AuthContext`, `useGrowthAreaQuestions`, `useLifePathwayArea`, `useNinetyDayPlan`, the
+  onboarding steps (`ConversationalOnboarding`, `ChildProfileStep`) and the life-pathway
+  flow (`StartJourneyModal`, `DashboardStep`, `TrackStep`), to lines 76% (76.9%),
+  statements 75%, functions 67%, branches 61%. Raised again the same day, after tests for
+  `AppHeader`, `lib/router`, `observationsData`, `jobProgress`, `recommendations`, the
+  account calls, `TtsContext`, `AmbientAudioContext`, `useKidWorlds`, `useVoiceRecognition`,
+  the connect modals (`connect/shared`, `InstagramModal`), the life-pathway fields and
+  `NinetyDaySection`, `RecentMoods`, `ProfileSections` and `StageSplash`, to lines 87%
+  (87.1%), statements 85% (86.0%), functions 79% (79.7%), branches 72% (72.8%).
+- **By folder** (2026-12-11, lines): `hooks/` 96%, `api/` 95%, `lib/` 94%, `theme/` 86%,
+  `navigation/` 83%, `components/` 82%. `screens/`, outside the number, is at 7.6% in Jest
+  (measured on its own the same day: `--collectCoverageFrom='src/screens/**/*.{ts,tsx}'`
+  `--coverageThreshold='{}'`).
+- **The floor holds for the full run only.** Every counted file is in the number, so
+  `yarn test:coverage` on one test file fails the threshold. To measure one file, run
+  `npx jest <test> --coverage --collectCoverageFrom=<source file>`.
+- **Where to raise it**: little is left that's worth a Jest test. Most of what's left is in
+  the animation-only components (`WarpStreaks`, `Spokes`, `TraitDiagram`, about 155 lines
+  between them). Tests of them would only check the mocks; the device flows see them better.
+  The rest is a few lines each, spread across files; pick them up when those files change
+  rather than as a batch of their own.
 
 The native code (`MainActivity.kt`, `MainApplication.kt`, `AppDelegate.swift`) is the
 template's start-up code. Native coverage (JaCoCo, Xcode) only becomes worth it if the app adds
@@ -341,12 +367,96 @@ None found yet; these are the known ones for this setup. Move each to "found" wi
 
 ## 12. CI and `check.sh`
 
-| Where | What runs | Note |
+**Decision (2026-12-12).** Flows are written for, and pass on, **both** platforms. In CI the
+Android job is on and the iOS job is written but off, so nothing is paid for now and iOS can be
+switched on later with no code change. Each platform has its own switch in `check.sh` and in CI.
+
+### 12.1 Two choices: which tests, which device
+
+| Choice | Options |
+|---|---|
+| Which tests | The **smoke set** (default): ~5–8 flows, the main journeys (sign in, add a child, the chat, one circle, the child view), ~3–5 min per platform. The **full suite** (`MAESTRO_SUITE=full`): every flow, ~45–50, ~10–20 min per platform |
+| Which device | Android (`maestro-android`) and iOS (`maestro-ios`), each on its own; both, Android first |
+
+`MAESTRO_SUITE=full` only picks the tests; on its own it runs nothing.
+
+### 12.2 `check.sh`
+
+The Maestro groups are off by default, like `e2e`, and are not in a plain `./check.sh` run. They
+run in two ways:
+
+- **Named**, on their own: `./check.sh maestro-android`, `./check.sh maestro-ios`, or both.
+- **Added to a complete run** with `RUN_MAESTRO_ANDROID=1` and `RUN_MAESTRO_IOS=1`.
+
+| # | Runs | Command |
 |---|---|---|
-| `check.yml`, Android | The full suite on an Android emulator on a Linux runner (hardware acceleration on), with the Release test build | ~20–30 min with the build; a separate job, so the web and backend jobs don't wait |
-| `check.yml`, iOS | Needs a macOS runner, about 10 times the cost per minute | To decide: the smoke set on every push, or the full suite nightly, or local only |
-| `check.sh` | Off by default, like the `scripts/e2e` runs: `RUN_MAESTRO=1 ./check.sh` runs the smoke set on one booted device | Needs a simulator or emulator running |
-| Results | `maestro test --format junit --output …`, screenshots of failures kept as artifacts | |
+| 1 | Android smoke set only | `./check.sh maestro-android` |
+| 2 | Android full suite only | `MAESTRO_SUITE=full ./check.sh maestro-android` |
+| 3 | iOS smoke set only | `./check.sh maestro-ios` |
+| 4 | iOS full suite only | `MAESTRO_SUITE=full ./check.sh maestro-ios` |
+| 5 | Both smoke sets | `./check.sh maestro-android maestro-ios` |
+| 6 | Both full suites | `MAESTRO_SUITE=full ./check.sh maestro-android maestro-ios` |
+| 7 | Complete `check.sh` and the Android full suite | `RUN_MAESTRO_ANDROID=1 MAESTRO_SUITE=full ./check.sh` |
+| 8 | Complete `check.sh` and the iOS full suite | `RUN_MAESTRO_IOS=1 MAESTRO_SUITE=full ./check.sh` |
+| 9 | Complete `check.sh` and both full suites | `RUN_MAESTRO_ANDROID=1 RUN_MAESTRO_IOS=1 MAESTRO_SUITE=full ./check.sh` |
+
+Drop `MAESTRO_SUITE=full` from 7–9 for the smoke set instead. A complete run still skips `e2e`
+unless `RUN_E2E=1` is set too.
+
+How the groups behave:
+
+- **A device must be booted first.** `maestro-android` checks `adb devices` and
+  `maestro-ios` checks `xcrun simctl list devices booted`. A group that is asked for and finds no
+  device **fails** with the command to start one; it doesn't skip and count as passed.
+- **iOS needs macOS.** On Linux, `maestro-ios` fails with that message. Android runs on both.
+- **One platform at a time.** Both platforms share the stand-in server (section 5), so Android
+  runs first, then iOS, even with `--parallel`.
+- **The summary names both flags** when the groups were skipped, as it does for `e2e`.
+- Each group runs `scripts/maestro.sh` (section 4): start the stand-in, build the test app if
+  needed, run the flows.
+
+### 12.3 CI (`check.yml`)
+
+| Job | State | What runs | Note |
+|---|---|---|---|
+| `maestro-android` | **On** | The full suite on an Android emulator on `ubuntu-latest` (hardware acceleration on), with the Release test build | ~20–30 min with the build; its own job, so the web and backend jobs don't wait |
+| `maestro-ios` | **Off** | The full suite on an iOS simulator on a macOS runner | Runs only when the repository variable `MAESTRO_IOS` is `true` (`if: vars.MAESTRO_IOS == 'true'`). To switch it on: repository Settings → Secrets and variables → Actions → Variables → `MAESTRO_IOS` = `true`. To switch it off again, delete the variable or set it to anything else |
+
+Results: `maestro test --format junit --output …`, with screenshots of failures kept as
+artifacts, in both jobs.
+
+**An iOS job that is off can break unnoticed.** Run `./check.sh maestro-ios` on a Mac now and then
+(before a release at the latest), so it still passes when CI switches it on.
+
+### 12.4 Cost: public and private repositories
+
+GitHub's billing rules as of 2026-12; check
+[GitHub Actions billing](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions)
+before changing anything, since plans and allowances change.
+
+| | Public repository (buddy-app today) | Private repository |
+|---|---|---|
+| Standard GitHub-hosted runners (`ubuntu-latest`, `macos-*`) | **Free**, with no minute limit | A free monthly allowance of minutes, by plan (GitHub Free: 2,000 a month; Pro: 3,000). After that, billed per minute |
+| macOS minutes | Free, like Linux | Count against the allowance at about **10 times** the Linux rate: 2,000 free minutes are about 200 macOS minutes, or about 6–10 full iOS runs a month |
+| Larger runners (more cores) | **Always billed**, even in a public repository | Always billed, and not covered by the allowance |
+| When the allowance runs out | — | With the spending limit at $0 (the default on personal accounts), jobs stop running instead of being billed; raise the limit to keep them running |
+| Running locally (`check.sh`) | Free | Free |
+
+What this means for each job:
+
+| Job | Public repository | Private repository |
+|---|---|---|
+| `maestro-android` (on) | Free | ~20–30 min a push from the allowance, about 70–100 pushes a month on GitHub Free with nothing else running. The other `check.yml` jobs share the same allowance, so watch it |
+| `maestro-ios` (off) | Free if switched on, but slow (macOS runners queue) and more often flaky than Android | Switched on, it uses the allowance about 10 times as fast. Run it nightly or before a release, not on every push, or keep it local |
+
+Rules for both:
+
+- Use standard runners only (`ubuntu-latest`, `macos-15`), never a larger runner label, so the
+  Maestro jobs are free in a public repository.
+- iOS CI stays off until it's decided to switch it on. In a private repository, decide when it
+  runs (nightly, or before a release) at the same time.
+- If the repository becomes private, check the monthly minutes used (Settings → Billing and
+  plans) after the first week, and set the spending limit on purpose.
 
 ---
 

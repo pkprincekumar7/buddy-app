@@ -189,8 +189,13 @@ splash ends: keep components whose hooks do work on mount (`StartJourneyModal`,
 ## Testing
 
 - Jest with `@react-native/jest-preset` and React Native Testing Library (`jest.config.js`,
-  `jest.setup.ts`); tests live in `src/__tests__/` (plus `__tests__/App.test.tsx`). CI runs
-  `yarn test --ci`. `docs/mobile-ui-test-plan.md` is the plan behind them.
+  `jest.setup.ts`); tests live in `src/__tests__/` (plus `__tests__/App.test.tsx`). CI and
+  `check.sh` run `yarn test:coverage --ci`, which fails below the coverage floor
+  (`coverageThreshold` in `jest.config.js`; `screens/` is left out, for the device flows to
+  check). The floor only goes up: when a change raises coverage, raise it; never lower it to
+  make a change pass. The floor holds for the full run only: `yarn test:coverage <one test>`
+  fails it; measure one file with `npx jest <test> --coverage --collectCoverageFrom=<file>`.
+  `docs/mobile-ui-test-plan.md` (section 10) is the plan behind them.
 - A `jest.mock(...)` factory may only refer to outer variables whose names start with `mock`
   (`let mockRouteState`); babel-jest hoists the call above the imports and rejects any other.
 - When a web change adds or changes a unit test, port the test with the code.
@@ -212,6 +217,7 @@ yarn start         # metro
 yarn typecheck     # tsc --noEmit
 yarn lint          # eslint
 yarn test          # jest
+yarn test:coverage # jest + the coverage floor (coverage/index.html)
 yarn theme:sync    # regenerate src/theme/tokens.generated.js from ../frontend/src/index.css
 yarn ios --simulator="<name>" / yarn android
 ```

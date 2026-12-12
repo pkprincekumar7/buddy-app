@@ -216,4 +216,44 @@ describe('StageSplash', () => {
     act(() => listeners.get('statusChange')?.({ status: 'error' }));
     expect(failed).toHaveBeenCalledWith('failed');
   });
+
+  it('sets the player to play once, unmuted', () => {
+    const p = { loop: true, muted: true, play: jest.fn() };
+    (useVideoPlayer as jest.Mock).mockImplementation(
+      (_uri: string, setup: (p: unknown) => void) => {
+        setup(p);
+        return player;
+      },
+    );
+    render(<StageSplash stage={1} />);
+    expect(p).toMatchObject({ loop: false, muted: false });
+    expect(p.play).toHaveBeenCalled();
+  });
+
+  it('the portal moves on 3 s after it shows, once', () => {
+    jest.useFakeTimers();
+    const onReady = jest.fn();
+    render(<StageSplash stage={2} portal onReady={onReady} />);
+    act(() => listeners.get('playingChange')?.({ isPlaying: false }));
+    act(() => jest.advanceTimersByTime(3000));
+    expect(onReady).not.toHaveBeenCalled();
+    act(() => listeners.get('playingChange')?.({ isPlaying: true }));
+    act(() => jest.advanceTimersByTime(3000));
+    act(() => listeners.get('playToEnd')?.({}));
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(onReady).toHaveBeenCalledWith('ended');
+  });
+
+  it('an image stage is ready once it loads, or fails to', () => {
+    const onReady = jest.fn();
+    const screen = render(<StageSplash stage={3} onReady={onReady} />);
+    const image = screen.getByLabelText('Stage 3');
+    expect(image.props.source.uri).toBe(
+      'https://cdn.test/app-assets/avatars/stage-03-dark.png',
+    );
+    fireEvent(image, 'load');
+    fireEvent(image, 'error');
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(onReady).toHaveBeenCalledWith('ended');
+  });
 });
