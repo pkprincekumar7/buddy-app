@@ -47,7 +47,9 @@ permissions:
 
 jobs:
   android:
-    name: Mobile App on Android (Maestro, ${{ inputs.suite || 'full' }})
+    # A fixed name: GitHub doesn't evaluate a skipped job's name, and each check.yml call
+    # skips the other platform's job, so an expression here shows up unexpanded.
+    name: Mobile App on Android (Maestro)
     if: inputs.platform == 'android' || inputs.platform == 'both' || (!inputs.platform && vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 300 || 120 }}
@@ -134,7 +136,9 @@ jobs:
   # The same flows on an iOS simulator. macOS runners are slower to get, and in a private
   # repository cost about 10 times the Linux minutes (docs/mobile-ui-test-plan.md, 12.4).
   ios:
-    name: Mobile App on iOS (Maestro, ${{ inputs.suite || 'full' }})
+    # A fixed name: GitHub doesn't evaluate a skipped job's name, and each check.yml call
+    # skips the other platform's job, so an expression here shows up unexpanded.
+    name: Mobile App on iOS (Maestro)
     if: inputs.platform == 'ios' || inputs.platform == 'both' || (!inputs.platform && vars.MAESTRO_IOS_FULL_WEEKLY == 'true')
     # Xcode 26.3, as locally: expo-modules-jsi is a Swift 6.2 package (swift-tools-version 6.2),
     # which Xcode 16 can't build ("Could not resolve package dependencies"). Pinned rather than
