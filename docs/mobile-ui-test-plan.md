@@ -361,7 +361,7 @@ platform, and each is run, fixed and run again). By hand, budget about 3–4 wor
 | 3. Writes | ONB, GRW, TRN, REL, CON, ACC, each checked against what was sent | ~18 | 1.5–2 h |
 | 4. States | ALL, failures and Try again, offline | ~4 | 30 min |
 | 5. Auth and admin | AUTH, ADM | ~7 | 30 min |
-| 6. CI | Section 12: the `maestro-android` and `maestro-ios` groups and flags in `check.sh`, `maestro.yml` and the two `check.yml` jobs that call it, each behind a repository variable | — | ~30 min, plus one CI run |
+| 6. CI | Section 12: the `maestro-android` and `maestro-ios` groups and flags in `check.sh`, `maestro.yml` and the `check.yml` job that calls it, each platform behind a repository variable | — | ~30 min, plus one CI run |
 | **Total** | | **~45–50** (the smoke set's flows overlap the later phases') | **~5–8 h** (smoke set alone: ~2 h with phase 0) |
 
 Measured in phase 0 (5 smoke flows, debug builds, build skipped): iOS ~2 min, Android ~1.5 min.
@@ -567,9 +567,11 @@ ones; unset, or anything but `true`, is off. No secrets.
 
 How it's wired, and why:
 
-- **The steps once.** `check.yml`'s `maestro-android` / `maestro-ios` jobs are `uses:
-  ./.github/workflows/maestro.yml` with `platform` and `suite: smoke`, so the smoke and full
-  runs can't drift apart.
+- **The steps once.** `check.yml`'s `maestro` job is `uses: ./.github/workflows/maestro.yml`
+  with `suite: smoke`, so the smoke and full runs can't drift apart. One call, with `platform`
+  `both` or the one platform whose variable is on: GitHub lists a called workflow's skipped jobs
+  too, so a call per platform showed four jobs, two of them skipped. The jobs' names are fixed
+  (`Mobile App on Android (Maestro)`), since GitHub doesn't evaluate a skipped job's name.
 - **Its own schedule told apart by the inputs.** In a called workflow `github.event_name` is the
   caller's, so `check.yml`'s Monday run would look like `maestro.yml`'s own. The jobs run when a
   `platform` was given (a manual run or `check.yml`); with none (`maestro.yml`'s own schedule)

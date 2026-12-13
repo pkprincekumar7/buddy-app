@@ -4,8 +4,8 @@ name: Maestro
 # emulator and an iOS simulator. Three ways in:
 #   - by hand (Actions → Maestro → Run workflow): pick the platform (both by default) and the
 #     suite (every flow by default);
-#   - from check.yml, the smoke set on one platform, when MAESTRO_ANDROID_SMOKE /
-#     MAESTRO_IOS_SMOKE is `true`;
+#   - from check.yml, the smoke set, once, on each platform whose MAESTRO_ANDROID_SMOKE /
+#     MAESTRO_IOS_SMOKE is `true` (`platform: both` when both are);
 #   - Mondays at 04:00 UTC, every flow on each platform whose MAESTRO_ANDROID_FULL_WEEKLY /
 #     MAESTRO_IOS_FULL_WEEKLY is `true`.
 # The variables are repository variables (Settings → Secrets and variables → Actions →

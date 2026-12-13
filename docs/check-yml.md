@@ -41,8 +41,7 @@ detail, is in [ci-cd.md](ci-cd.md).
 | Frontend Browser Tests (Playwright, the shards' summary) | the four shards | `ubuntu-latest` | 10 | unless cancelled |
 | Frontend App Lint | — | `ubuntu-latest` | 20 | always |
 | Frontend App Tests (Jest) | Frontend App Lint | `ubuntu-latest` | 15 | always |
-| **Maestro Android** (calls `maestro.yml`, smoke) | Frontend App Lint | `ubuntu-latest` | 75 | `MAESTRO_ANDROID_SMOKE` is `true`; on the Monday run, only if `MAESTRO_ANDROID_FULL_WEEKLY` isn't |
-| **Maestro iOS** (calls `maestro.yml`, smoke) | Frontend App Lint | `macos-26` | 75 | `MAESTRO_IOS_SMOKE` is `true`; on the Monday run, only if `MAESTRO_IOS_FULL_WEEKLY` isn't |
+| **Maestro** (calls `maestro.yml` once, smoke; its `android` job on `ubuntu-latest`, its `ios` job on `macos-26`) | Frontend App Lint | as called | 120 each | a platform is on when its `MAESTRO_*_SMOKE` is `true` (on the Monday run, only if its `MAESTRO_*_FULL_WEEKLY` isn't); the call passes `both`, or the one platform that's on, and is skipped when neither is |
 | Lambda@Edge Unit Tests | — | `ubuntu-latest` | 10 | always |
 | Terraform Lint | — | `ubuntu-latest` | 15 | always |
 | Terraform Test | — | `ubuntu-latest` | 15 | always |
@@ -69,8 +68,8 @@ START ─┬─ Backend Lint ─────────┬─ Backend Tests
        ├─ Browser Tests, shards 1-4 (parallel) ─ Frontend Browser Tests (Playwright)
        │
        ├─ Frontend App Lint ──┬─ Frontend App Tests (Jest)
-       │                      ├─ Maestro Android ─ maestro.yml: android (smoke)   if MAESTRO_ANDROID_SMOKE
-       │                      └─ Maestro iOS ───── maestro.yml: ios (smoke)       if MAESTRO_IOS_SMOKE
+       │                      └─ Maestro ─┬─ maestro.yml: android (smoke)   if MAESTRO_ANDROID_SMOKE
+       │                                  └─ maestro.yml: ios (smoke)       if MAESTRO_IOS_SMOKE
        │
        │   once Backend, Frontend and Frontend App Lint have all passed:
        │                      ├─ Security Scan ─ Upload Code Scanning Results × 3
@@ -88,7 +87,9 @@ START ─┬─ Backend Lint ─────────┬─ Backend Tests
   jobs, Backend Service List, the four shards, Lambda@Edge, both Terraform jobs, End-to-End
   Journeys and Dependency Review.
 - **Then** each test job after its lint, the service matrix, Image Scan, and the Maestro jobs
-  beside Jest.
+  beside Jest. In the run they show as `Maestro / Mobile App on Android (Maestro)` and
+  `Maestro / Mobile App on iOS (Maestro)`; with one platform off, its job is listed as skipped
+  (GitHub lists a called workflow's skipped jobs too).
 - **Limits.** A free plan runs 20 jobs at once, at most 5 of them on macOS; beyond that, jobs
   queue.
 
