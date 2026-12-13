@@ -18,9 +18,10 @@
 #   MAESTRO_DEVICE=<id>    the simulator UDID or emulator serial (default: the booted one)
 #   MAESTRO_FLOWS=<paths>  only these flows, space-separated, relative to frontend-app/.maestro
 #                          (for example flows/auth); MAESTRO_SUITE is then ignored
-#   MAESTRO_SHARD=<i>/<n>  the full suite only: run shard i of n (1-based). The flow files,
-#                          sorted by path, are dealt out in turn, so each area's flows spread
-#                          across the shards (CI runs the full suite as 3 shards in parallel)
+#   MAESTRO_SHARD=<i>/<n>  run shard i of n (1-based) of the suite: its flow files (every one,
+#                          or the smoke set's), sorted by path, are dealt out in turn, so each
+#                          area's flows spread across the shards (CI's shards: Android 5 for
+#                          every flow and 3 for the smoke set, iOS 3 for every flow)
 #   IOS_SIMULATOR=<name>   with no booted simulator, say which to boot (default: iPhone 17)
 #
 # Debug builds use Metro for the JavaScript: a Metro already on port 8081 is used, or one is
@@ -55,7 +56,6 @@ if [ -n "$SHARD" ]; then
   [[ "$SHARD" =~ ^([0-9]+)/([0-9]+)$ ]] || fail "MAESTRO_SHARD must be <i>/<n>, such as 2/3, not '$SHARD'"
   SHARD_I=$((10#${BASH_REMATCH[1]})) SHARD_N=$((10#${BASH_REMATCH[2]}))
   ((SHARD_I >= 1 && SHARD_I <= SHARD_N)) || fail "MAESTRO_SHARD: shard $SHARD_I doesn't exist in $SHARD_N"
-  [ "$SUITE" = full ] || fail "MAESTRO_SHARD splits the full suite: set MAESTRO_SUITE=full"
   [ -z "${MAESTRO_FLOWS:-}" ] || fail "MAESTRO_SHARD and MAESTRO_FLOWS can't be used together"
 fi
 [ "$PORT" = 5299 ] || fail "the test build's API_URL (frontend-app/.env.e2e) is port 5299; STAND_IN_PORT can't differ"
@@ -193,10 +193,16 @@ if [ -n "${MAESTRO_FLOWS:-}" ]; then
   read -r -a flows <<<"$MAESTRO_FLOWS"
   maestro "${args[@]}" "${flows[@]}"
 elif [ -n "$SHARD" ]; then
-  # Every flow config.yaml runs (flows/**), sorted the same way on every machine.
+  # Every flow config.yaml runs (flows/**), or the smoke set's (tag `smoke` in the header,
+  # before `---`), sorted the same way on every machine. Maestro still applies the tag too.
+  [ "$SUITE" = smoke ] && args+=(--include-tags smoke)
   flows=()
   i=0
   while IFS= read -r flow; do
+    if [ "$SUITE" = smoke ] &&
+      ! awk '/^---/ { exit } /^[[:space:]]*-[[:space:]]*smoke[[:space:]]*$/ { found = 1; exit } END { exit !found }' "$flow"; then
+      continue
+    fi
     if ((i % SHARD_N == SHARD_I - 1)); then flows+=("$flow"); fi
     i=$((i + 1))
   done < <(find flows -name '*.yaml' | LC_ALL=C sort)

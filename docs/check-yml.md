@@ -127,11 +127,11 @@ needed: the app talks only to the stand-in API on the runner.
 
 | Setting | Value |
 |---|---|
-| Shards | every flow runs as 3 jobs per platform (matrix `shard: [1, 2, 3]`, `MAESTRO_SHARD=<i>/3`, `fail-fast: false`), each building the app and running every third flow file by path; the smoke set is one job (`shard: all`). GitHub should append the shard to the job's name: `… (Maestro) (2)`, `… (Maestro) (all)` (expected; not yet seen on a run) |
-| Timeout | the smoke set: 120 min on Android, 150 on iOS (it took 97½); 240 for each shard of every flow |
+| Shards | side by side, `fail-fast: false`, each job building the app and running every n-th flow file by path (`MAESTRO_SHARD=<i>/<n>`, n the matrix's length): Android 5 for every flow and 3 for the smoke set; iOS 3 for every flow and 1 job for the smoke set (`shard: all`: its ~50-min build is most of the job, and macOS runners are 5 at a time). GitHub should append the shard to the job's name: `… (Maestro) (2)`, `… (Maestro) (all)` (expected; not yet seen on a run) |
+| Timeout | Android: 90 min a smoke shard, 180 a shard of every flow. iOS: 150 for the smoke set (it took 97½), 240 a shard of every flow |
 | Concurrency | per job: `maestro-<platform>-<suite>-<shard>-<ref>`. A newer smoke run cancels an older one; a second full run waits. The platforms never cancel each other, so a manual `both` run has them side by side. (No workflow-level group: in a called workflow `github.workflow` is the caller's, and a group built from it would clash with `check.yml`'s.) |
 | Permissions | `contents: read` only |
-| Artifacts | `maestro-android` / `maestro-ios` (smoke set), `maestro-<platform>-1` to `-3` (every flow, one a shard), kept 7 days: the JUnit report, the stand-in's and the build's logs, and screenshots of failed flows |
+| Artifacts | one a job, kept 7 days: `maestro-android-1` to `-3` (smoke set) or `-5` (every flow), `maestro-ios` (smoke set), `maestro-ios-1` to `-3` (every flow): the JUnit report, the stand-in's and the build's logs, and screenshots of failed flows |
 | Xcode | 26.3, as locally: `expo-modules-jsi` is a Swift 6.2 package, which `macos-15`'s default Xcode 16.4 can't build. When GitHub drops 26.3 from the image, raise it here and in `build-ios-ipa.yml` together |
 
 ## How long a run takes
@@ -144,9 +144,9 @@ smoke sets are measured; every flow hasn't run on a runner yet, so those times a
 | Run | Time |
 |---|---|
 | `check.yml` without Maestro | about 15–25 min |
-| Android smoke set | about 50 min (setup 1, build 12–18, emulator 1, flows ~33) |
+| Android smoke set | measured on one job: about 50 min (setup 1, build 12–18, emulator 1, flows ~33). Now 3 shards: about 25–30 min, *estimate* |
 | iOS smoke set | about 95–100 min (setup 6, build 43–50, flows 34, saving caches 4–5): under its 150-min timeout |
-| Android, every flow | about 1¾ h, *estimate*: 3 shards side by side (build ~12 min, then 24–25 flows each) |
+| Android, every flow | about 70 min, *estimate*: 5 shards side by side (build ~12–18 min, then 14–15 flows each) |
 | iOS, every flow | about 2¼ h, *estimate*: 3 shards side by side (build ~50 min, then 24–25 flows each) |
 
 With a smoke set on, it's the slowest job, so it decides when a pull request's checks finish.
@@ -160,8 +160,8 @@ With a smoke set on, it's the slowest job, so it decides when a pull request's c
 | A run started while public | free | — (making it private later doesn't charge earlier runs; wait for runs to finish first) |
 
 If the repository goes private: turn off `MAESTRO_IOS_SMOKE` and `MAESTRO_IOS_FULL_WEEKLY` (an
-iOS smoke run counts about 850 minutes), decide on `MAESTRO_ANDROID_FULL_WEEKLY` (about 720 a
-month), and keep the rest of the Monday run: its security scans are cheap. Details:
+iOS smoke run counts about 850 minutes), decide on `MAESTRO_ANDROID_FULL_WEEKLY` (about 1,400 a
+month: 5 shards of about 70 min), and keep the rest of the Monday run: its security scans are cheap. Details:
 [mobile-ui-test-plan.md](mobile-ui-test-plan.md), section 12.4.
 
 ## When a job fails
@@ -169,7 +169,7 @@ month), and keep the rest of the Monday run: its security scans are cheap. Detai
 | Job | Where to look |
 |---|---|
 | Any | the job's log in the run (Actions → the run → the job) |
-| Maestro | the `maestro-android` / `maestro-ios` artifact: `build.log` for a build failure, `report.xml` and the screenshots for a failed flow, `stand-in.log` for what the app asked the stand-in |
+| Maestro | the job's artifact (`maestro-android-<shard>`, `maestro-ios` for the iOS smoke set, `maestro-ios-<shard>`): `build.log` for a build failure, `report.xml` and the screenshots for a failed flow, `stand-in.log` for what the app asked the stand-in |
 | Playwright | `playwright-results-<shard>` (traces, screenshots), `playwright-coverage` |
 | Security | `sarif-reports`, and the repository's Security → Code scanning tab |
 

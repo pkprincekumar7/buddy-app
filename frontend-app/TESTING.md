@@ -81,5 +81,5 @@ The test build shares the app's bundle ID, so it replaces your own build on that
 `MAESTRO_IOS_SMOKE` is `true`, it runs every flow on Mondays when `MAESTRO_ANDROID_FULL_WEEKLY` /
 `MAESTRO_IOS_FULL_WEEKLY` is `true`, and Actions → Maestro → Run workflow runs it by hand
 (both platforms and every flow by default). Each job's report, logs and screenshots are its
-`maestro-android` / `maestro-ios` artifact. See [docs/check-yml.md](../docs/check-yml.md), [docs/check-sh.md](../docs/check-sh.md) and
+artifact: `maestro-android-<shard>`, `maestro-ios` (the iOS smoke set) or `maestro-ios-<shard>`. See [docs/check-yml.md](../docs/check-yml.md), [docs/check-sh.md](../docs/check-sh.md) and
 [the plan, section 12.3](../docs/mobile-ui-test-plan.md).

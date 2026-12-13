@@ -61,6 +61,13 @@ import { planFor, TransformServer } from '../../frontend/e2e/data/transform';
 
 const PORT = Number(process.env['STAND_IN_PORT'] ?? 5299);
 const HOST = '127.0.0.1'; // the Android emulator's 10.0.2.2 is the host's loopback
+/** The longest a route can be held (POST /__e2e/slow): flows use a few seconds. */
+const MAX_SLOW_MS = 60_000;
+
+/** A request's path or query as one log line: a newline in it can't start a fake entry. */
+function oneLine(text: string): string {
+  return text.replace(/\n|\r/g, '');
+}
 const DEFAULT_SCENARIO: ScenarioName = 'everythingDone';
 
 // The mobile app keeps its session as a token pair from the response bodies (src/api/client.ts),
@@ -572,7 +579,10 @@ async function control(
           body['once'] === true ? 1 : Number(body['times'] ?? 0),
         );
       } else {
-        standIn.slow(key, Number(body['ms'] ?? 2000));
+        const ms = Number(body['ms'] ?? 2000);
+        if (!(ms >= 0 && ms <= MAX_SLOW_MS))
+          return [400, { detail: `ms must be 0 to ${MAX_SLOW_MS}` }];
+        standIn.slow(key, ms);
       }
       return [200, { route: key }];
     }
@@ -605,7 +615,7 @@ const server = createServer((req, res) => {
     if (url.pathname.startsWith('/__e2e/')) {
       [status, body] = await control(req, url, raw);
     } else if (offline && url.pathname.startsWith('/api/v1/')) {
-      console.log(`dropped (offline) ${req.method} ${url.pathname}`);
+      console.log(`dropped (offline) ${req.method} ${oneLine(url.pathname)}`);
       req.socket.destroy();
       return;
     } else if (url.pathname.startsWith('/api/v1/')) {
@@ -615,7 +625,11 @@ const server = createServer((req, res) => {
       [status, body] = [404, { detail: 'not found' }];
     }
     if (process.env['STAND_IN_QUIET'] !== '1') {
-      console.log(`${status} ${req.method} ${url.pathname}${url.search}`);
+      console.log(
+        `${status} ${req.method} ${oneLine(url.pathname)}${oneLine(
+          url.search,
+        )}`,
+      );
     }
     send(res, status, body);
   })().catch((err: unknown) => {

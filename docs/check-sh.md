@@ -87,7 +87,7 @@ work the same with `./check.sh maestro-*` and with `scripts/maestro.sh android|i
 | `MAESTRO_ABI=x86_64` / `arm64-v8a` | the APK's ABI for `MAESTRO_BUILD_ONLY` (default: this machine's) |
 | `MAESTRO_DEVICE=<id>` | the simulator UDID or emulator serial (default: the booted one) |
 | `MAESTRO_FLOWS="<paths>"` | only these flows, space-separated, relative to `frontend-app/.maestro` (for example `flows/release flows/auth`); `MAESTRO_SUITE` is then ignored |
-| `MAESTRO_SHARD=<i>/<n>` | with `MAESTRO_SUITE=full`: only shard i of n, every n-th flow file by path (how CI splits every flow into 3); not with `MAESTRO_FLOWS` |
+| `MAESTRO_SHARD=<i>/<n>` | only shard i of n of the suite (every flow, or the smoke set's files): every n-th flow file by path, as CI splits them (Android 5 for every flow and 3 for the smoke set, iOS 3 for every flow); not with `MAESTRO_FLOWS` |
 | `IOS_SIMULATOR=<name>` | the simulator named in the "boot one first" message when none is booted (default `iPhone 17`); the script doesn't boot it itself |
 
 A Maestro group **fails**, rather than skipping, when no emulator or simulator is booted; the

@@ -8,10 +8,11 @@ name: Maestro
 #     MAESTRO_IOS_SMOKE is `true` (`platform: both` when both are);
 #   - Mondays at 04:00 UTC, every flow on each platform whose MAESTRO_ANDROID_FULL_WEEKLY /
 #     MAESTRO_IOS_FULL_WEEKLY is `true`.
-# The full suite runs as 3 shards per platform, in parallel (scripts/maestro.sh, MAESTRO_SHARD):
-# each shard builds the app and runs about a third of the flows, so a run takes about 2 hours
-# instead of 5. GitHub should append the shard to each job's name ("… (Maestro) (2)", the
-# smoke set's "(all)"): not yet seen on a run. The shard count is the length of the matrix list.
+# Shards run side by side (scripts/maestro.sh, MAESTRO_SHARD), each building the app and running
+# its share of the flows: Android 5 for every flow and 3 for the smoke set, iOS 3 for every flow
+# and 1 for the smoke set (its 50-min build is most of that job, and macOS runners are 5 at a
+# time). A shard count is the length of its matrix list. GitHub should append the shard to each
+# job's name ("… (Maestro) (2)", the iOS smoke set's "(all)"): not yet seen on a run.
 # The variables are repository variables (Settings → Secrets and variables → Actions →
 # Variables); unset means off. No secrets: the app talks only to the stand-in API on the runner.
 #
@@ -56,13 +57,13 @@ jobs:
     name: Mobile App on Android (Maestro)
     if: inputs.platform == 'android' || inputs.platform == 'both' || (!inputs.platform && vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true')
     runs-on: ubuntu-latest
-    # A full-suite shard: about 1¾ h on Android, 2¼ h on iOS (the build, then a third of the flows).
-    timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 240 || 120 }}
+    # A shard: about 70 min for every flow (a fifth of them), about 30 min for the smoke set (a third).
+    timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 180 || 90 }}
     strategy:
       # One failing shard doesn't stop the others: each reports its own flows.
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON((inputs.suite || 'full') == 'full' && '[1, 2, 3]' || '["all"]') }}
+        shard: ${{ fromJSON((inputs.suite || 'full') == 'full' && '[1, 2, 3, 4, 5]' || '[1, 2, 3]') }}
     # A newer smoke run makes an older one pointless; a full run takes hours, so a second one
     # waits for it instead of stopping it.
     concurrency:
@@ -70,8 +71,7 @@ jobs:
       cancel-in-progress: ${{ (inputs.suite || 'full') == 'smoke' }}
     env:
       MAESTRO_SUITE: ${{ inputs.suite || 'full' }}
-      # Empty for the smoke set: scripts/maestro.sh then runs every flow it picks.
-      MAESTRO_SHARD: ${{ matrix.shard != 'all' && format('{0}/{1}', matrix.shard, strategy.job-total) || '' }}
+      MAESTRO_SHARD: ${{ format('{0}/{1}', matrix.shard, strategy.job-total) }}
       MAESTRO_CLI_NO_ANALYTICS: "1"
       MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
 
@@ -118,7 +118,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       # The runner's script runs each line on its own, so the flows are one line.
-      - name: Maestro flows (${{ env.MAESTRO_SUITE }}${{ matrix.shard != 'all' && format(', shard {0}', env.MAESTRO_SHARD) || '' }})
+      - name: Maestro flows (${{ env.MAESTRO_SUITE }}, shard ${{ env.MAESTRO_SHARD }})
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -138,8 +138,8 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          # One artifact a shard: maestro-android-1 … -3; the smoke set's is maestro-android.
-          name: maestro-android${{ matrix.shard != 'all' && format('-{0}', matrix.shard) || '' }}
+          # One artifact a shard: maestro-android-1, -2 …
+          name: maestro-android-${{ matrix.shard }}
           # A re-run of this job replaces the artifact an earlier attempt uploaded.
           overwrite: true
           path: frontend-app/build/maestro/android/
