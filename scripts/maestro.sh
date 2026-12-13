@@ -18,6 +18,9 @@
 #   MAESTRO_DEVICE=<id>    the simulator UDID or emulator serial (default: the booted one)
 #   MAESTRO_FLOWS=<paths>  only these flows, space-separated, relative to frontend-app/.maestro
 #                          (for example flows/auth); MAESTRO_SUITE is then ignored
+#   MAESTRO_SHARD=<i>/<n>  the full suite only: run shard i of n (1-based). The flow files,
+#                          sorted by path, are dealt out in turn, so each area's flows spread
+#                          across the shards (CI runs the full suite as 3 shards in parallel)
 #   IOS_SIMULATOR=<name>   with no booted simulator, say which to boot (default: iPhone 17)
 #
 # Debug builds use Metro for the JavaScript: a Metro already on port 8081 is used, or one is
@@ -47,6 +50,14 @@ case "$BUILD" in
   debug | release) ;;
   *) fail "MAESTRO_BUILD must be debug or release, not '$BUILD'" ;;
 esac
+SHARD="${MAESTRO_SHARD:-}"
+if [ -n "$SHARD" ]; then
+  [[ "$SHARD" =~ ^([0-9]+)/([0-9]+)$ ]] || fail "MAESTRO_SHARD must be <i>/<n>, such as 2/3, not '$SHARD'"
+  SHARD_I=$((10#${BASH_REMATCH[1]})) SHARD_N=$((10#${BASH_REMATCH[2]}))
+  ((SHARD_I >= 1 && SHARD_I <= SHARD_N)) || fail "MAESTRO_SHARD: shard $SHARD_I doesn't exist in $SHARD_N"
+  [ "$SUITE" = full ] || fail "MAESTRO_SHARD splits the full suite: set MAESTRO_SUITE=full"
+  [ -z "${MAESTRO_FLOWS:-}" ] || fail "MAESTRO_SHARD and MAESTRO_FLOWS can't be used together"
+fi
 [ "$PORT" = 5299 ] || fail "the test build's API_URL (frontend-app/.env.e2e) is port 5299; STAND_IN_PORT can't differ"
 
 # ── tools ─────────────────────────────────────────────────────────────────────
@@ -98,7 +109,7 @@ else
   [ -n "$DEVICE" ] || fail "no Android emulator running. Start one first:
   emulator -avd <name> &   (emulator -list-avds lists them)"
 fi
-echo "Maestro: $SUITE on $PLATFORM ($DEVICE), $BUILD build"
+echo "Maestro: $SUITE${SHARD:+ (shard $SHARD)} on $PLATFORM ($DEVICE), $BUILD build"
 
 # ── the stand-in API ──────────────────────────────────────────────────────────
 pids=()
@@ -180,6 +191,17 @@ args=(--device "$DEVICE" test --format junit --output "$OUT/report.xml" --test-o
 cd "$APP/.maestro"
 if [ -n "${MAESTRO_FLOWS:-}" ]; then
   read -r -a flows <<<"$MAESTRO_FLOWS"
+  maestro "${args[@]}" "${flows[@]}"
+elif [ -n "$SHARD" ]; then
+  # Every flow config.yaml runs (flows/**), sorted the same way on every machine.
+  flows=()
+  i=0
+  while IFS= read -r flow; do
+    if ((i % SHARD_N == SHARD_I - 1)); then flows+=("$flow"); fi
+    i=$((i + 1))
+  done < <(find flows -name '*.yaml' | LC_ALL=C sort)
+  ((${#flows[@]})) || fail "shard $SHARD has no flows"
+  echo "Shard $SHARD: ${#flows[@]} flows"
   maestro "${args[@]}" "${flows[@]}"
 else
   [ "$SUITE" = smoke ] && args+=(--include-tags smoke)

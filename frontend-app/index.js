@@ -12,6 +12,11 @@ import { AppRegistry, LogBox } from 'react-native';
 import Config from 'react-native-config';
 import App from './App';
 import { name as appName } from './app.json';
+import { installIosGradientFix } from './src/theme/iosGradientFix';
+
+// iOS blends see-through gradient stops differently from the web and Android (gold-to-navy
+// cards came out brown): add premultiplied stops before anything renders.
+installIosGradientFix();
 
 // The Maestro test build (.env.e2e): the debug build's warning banners can cover a button a
 // flow taps, and the stand-in's answers make some on purpose (a 401 before signing in).

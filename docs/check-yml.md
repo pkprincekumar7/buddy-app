@@ -127,25 +127,27 @@ needed: the app talks only to the stand-in API on the runner.
 
 | Setting | Value |
 |---|---|
-| Timeout | 120 min for the smoke set, 300 for every flow |
-| Concurrency | per job: `maestro-<platform>-<suite>-<ref>`. A newer smoke run cancels an older one; a second full run waits. The platforms never cancel each other, so a manual `both` run has them side by side. (No workflow-level group: in a called workflow `github.workflow` is the caller's, and a group built from it would clash with `check.yml`'s.) |
+| Shards | every flow runs as 3 jobs per platform (matrix `shard: [1, 2, 3]`, `MAESTRO_SHARD=<i>/3`, `fail-fast: false`), each building the app and running every third flow file by path; the smoke set is one job (`shard: all`). GitHub should append the shard to the job's name: `… (Maestro) (2)`, `… (Maestro) (all)` (expected; not yet seen on a run) |
+| Timeout | the smoke set: 120 min on Android, 150 on iOS (it took 97½); 240 for each shard of every flow |
+| Concurrency | per job: `maestro-<platform>-<suite>-<shard>-<ref>`. A newer smoke run cancels an older one; a second full run waits. The platforms never cancel each other, so a manual `both` run has them side by side. (No workflow-level group: in a called workflow `github.workflow` is the caller's, and a group built from it would clash with `check.yml`'s.) |
 | Permissions | `contents: read` only |
-| Artifacts | `maestro-android` / `maestro-ios`, kept 7 days: the JUnit report, the stand-in's and the build's logs, and screenshots of failed flows |
+| Artifacts | `maestro-android` / `maestro-ios` (smoke set), `maestro-<platform>-1` to `-3` (every flow, one a shard), kept 7 days: the JUnit report, the stand-in's and the build's logs, and screenshots of failed flows |
 | Xcode | 26.3, as locally: `expo-modules-jsi` is a Swift 6.2 package, which `macos-15`'s default Xcode 16.4 can't build. When GitHub drops 26.3 from the image, raise it here and in `build-ios-ipa.yml` together |
 
 ## How long a run takes
 
-On GitHub's runners, from pull request run 49083339778 (13 December 2026): Android's smoke set
-ran to the end; iOS's was cancelled after 12 flows, so its total is an estimate, as are the
-every-flow times. Local times are in [check-sh.md](check-sh.md).
+On GitHub's runners, from pull request runs 49083339778 and 49114092137 (13 December 2026). The
+smoke sets are measured; every flow hasn't run on a runner yet, so those times are estimates
+(the local times, about 3 times slower, plus the build). Local times are in
+[check-sh.md](check-sh.md).
 
 | Run | Time |
 |---|---|
 | `check.yml` without Maestro | about 15–25 min |
-| Android smoke set | about 50 min (setup 1, build 18, emulator 1, flows ~30) |
-| iOS smoke set | about 85 min, *estimate* (setup 7, build 45, flows ~30: 12 flows took 23 min) |
-| Android, every flow | about 2.5–3.5 h |
-| iOS, every flow | about 3–3.5 h |
+| Android smoke set | about 50 min (setup 1, build 12–18, emulator 1, flows ~33) |
+| iOS smoke set | about 95–100 min (setup 6, build 43–50, flows 34, saving caches 4–5): under its 150-min timeout |
+| Android, every flow | about 1¾ h, *estimate*: 3 shards side by side (build ~12 min, then 24–25 flows each) |
+| iOS, every flow | about 2¼ h, *estimate*: 3 shards side by side (build ~50 min, then 24–25 flows each) |
 
 With a smoke set on, it's the slowest job, so it decides when a pull request's checks finish.
 

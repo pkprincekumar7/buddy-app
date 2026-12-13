@@ -216,7 +216,9 @@ the smoke set), `MAESTRO_BUILD=release` (the Release test build, no Metro), `MAE
 (Android: build the Release APK and stop, no device needed), `MAESTRO_APP=<.apk or .app>`
 (install that Release test build instead of building), `MAESTRO_SKIP_BUILD=1` (use the test build already installed, for JS-only
 changes, which Metro reloads), `MAESTRO_DEVICE=<id>`, and `MAESTRO_FLOWS="flows/auth …"` (only
-these flows, relative to `frontend-app/.maestro`, to rerun one while fixing it). Reports and
+these flows, relative to `frontend-app/.maestro`, to rerun one while fixing it), and
+`MAESTRO_SHARD=<i>/<n>` with `MAESTRO_SUITE=full` (shard i of n: the flow files sorted by path
+and dealt out in turn, as CI splits every flow into 3 shards). Reports and
 logs go to `frontend-app/build/maestro/<platform>/`.
 
 ---
@@ -365,11 +367,11 @@ platform, and each is run, fixed and run again). By hand, budget about 3–4 wor
 | **Total** | | **~45–50** (the smoke set's flows overlap the later phases') | **~5–8 h** (smoke set alone: ~2 h with phase 0) |
 
 Measured in phase 0 (5 smoke flows, debug builds, build skipped): iOS ~2 min, Android ~1.5 min.
-Phase 1 (the 15-flow smoke set): iOS ~12 min, Android ~13 min. Phase 2 (13 flows): iOS ~20 min, Android ~32 min (KID-03 and NAV-07 take ~6 min each there). Phase 3 (16 flows): iOS ~19 min, Android ~30 min (GRW-02 ~4 min on iOS, ~10 min on Android: each Next tap waits for the screen to settle). Phase 4 (7 flows): iOS ~6 min, Android ~9 min. Phase 5 (11 flows): iOS ~10 min, Android ~12 min. Phase 6, the Release test build and the smoke set: Android 18 min (build 6m40s, flows 11m34s), iOS 14 min (flows 11m24s). The 11 flows added after the review: iOS ~11 min, Android ~19 min. The full suite, all phases: iOS ~75 min, Android ~110 min.
+Phase 1 (the 15-flow smoke set): iOS ~12 min, Android ~13 min. Phase 2 (13 flows): iOS ~20 min, Android ~32 min (KID-03 and NAV-07 take ~6 min each there). Phase 3 (16 flows): iOS ~19 min, Android ~30 min (GRW-02 ~4 min on iOS, ~10 min on Android: each Next tap waits for the screen to settle). Phase 4 (7 flows): iOS ~6 min, Android ~9 min. Phase 5 (11 flows): iOS ~10 min, Android ~12 min. Phase 6, the Release test build and the smoke set: Android 18 min (build 6m40s, flows 11m34s), iOS 14 min (flows 11m24s). The 11 flows added after the review: iOS ~11 min, Android ~19 min. The full suite, all phases: iOS ~75 min, Android ~110 min (~87 on 2026-12-13).
 First builds: iOS ~4 min after `pod install`, Android ~15 min (the native C++ libraries); later
 builds ~1–2 min. Run time, measured (the first estimate was 3–5 min for the smoke set and 10–20
 for the full suite, too low): the smoke set ~11–14 min per platform, the full suite ~75 min on
-iOS and ~110 on Android; more in CI on a 4-core runner (docs/check-yml.md). The commands for
+iOS and ~85–110 on Android; more in CI on a 4-core runner (docs/check-yml.md). The commands for
 each case are in section 12.2.
 
 ---
@@ -462,8 +464,8 @@ native modules of its own.
 | DIS-02: "See Asha's results" never shows | A personality viewed before opens on the results, not the reveal; and `childDiscovered` has Discover done, so no `viewed` is sent | The flow starts on the results and reaches the reveal with Replay; `discoverFirstVisit` has Discover not done until `viewed` |
 | The emulator runs an old debug build ("Unable to load script") | Started with `-no-snapshot-save`, it boots the saved snapshot: an app installed since is gone | `MAESTRO_APP=<apk>` installs the Release test build again (or build again) |
 | In CI, pages are blank below the header and the Back row (the chat, the child profile step, the 6 pillars, the profile results), so 4–5 of the 15 Android smoke flows failed, a different set each run | `android-emulator-runner` turns the emulator's animations off (`disable-animations: true`), which Reanimated treats as reduced motion. Under it, Reanimated left `entering` animations at their first frame, opacity 0. **A real app bug** for anyone with Android's "Remove animations" on. Locally, with animations on, every flow passed | Reanimated 4.7.2, a patch release with upstream Android `entering` fixes (#10811 and others), fixed the animations that start after a screen is open, but not those that start as it opens (the chat's page fade, the profile cards). So every `entering` goes through `useEntering()` (`src/lib/animations.ts`), which drops it under reduced motion: the view just appears; `useEntering.test.ts` fails on an `entering` without it. CI keeps animations off, so it covers reduced motion; local runs cover animations on. To run locally with animations off: `adb shell settings put global window_animation_scale 0` (and `transition_animation_scale`, `animator_duration_scale`), then set all three back to 1 |
-| In CI, "Start Asha's 90 days" isn't found on Transform (childMidway, both platforms) | The button ends a long page, and a CI device scrolls slowly: 30 s wasn't enough scrolls | `timeout: 120000` on that scroll in childMidway, TRN-02 and TRN-05. Maestro stops as soon as it finds the button, so it costs nothing on a fast device |
-| In CI, the iOS smoke job was cancelled after 12 flows | The timeout was 75 min; the run needs about 85 (setup 7, the Release build 45, the flows about 30) | The smoke set's timeout is 120 min (`maestro.yml`) |
+| In CI, "Start Asha's 90 days" isn't found on Transform (childMidway, both platforms) | The button ends a long page (about 7 swipes), and a CI device scrolls slowly: 30 s wasn't enough scrolls, and later 120 s wasn't either (30-40 s per swipe on the Android emulator, 4 swipes) | `timeout: 360000` on that scroll in childMidway, TRN-02, TRN-04 and TRN-05. Maestro stops as soon as it finds the button, so it costs nothing on a fast device |
+| In CI, the iOS smoke job was cancelled after 12 flows | The timeout was 75 min; the run needs about 95–100 (measured 97½: setup 6, the Release build 50, the flows 34, saving caches 4½) | The smoke set's timeout is 120 min on Android and 150 on iOS (`maestro.yml`) |
 | TRN-04 on iOS: `PATCH /children/{id}/transform was sent body []` | The count ("1 / 20") shows at once; the save goes out 600 ms later (`PATCH_DEBOUNCE_MS` in `useNinetyDayPlan.ts`, so quick taps make one save). A fast device checked before it went | `ACTION: sent` takes `WAIT_MS` and keeps asking until the bodies match; TRN-04 waits up to 5 s |
 | The iOS debug build fails to link: "Undefined symbols … facebook::react::Sealable", from Expo, SVG, gesture handler and Reanimated | React Native's core comes prebuilt (`Pods/React-Core-prebuilt`), and a build swaps in the Debug or Release flavour, noting it in `.last_build_configuration`. After a Release test build, the note was gone after `pod install` (here for Reanimated 4.7.2; most likely it cleared it), and with no note the script takes the flavour on disk for Debug, so a debug build linked the Release core. Local only: CI starts clean and builds Release | Hermes has the same swap (`Pods/hermes-engine`); with only the core fixed, the app built but stopped at launch ("Symbol not found: …CDPDebugAPI…" in `hermesvm`). Mark both as Release, then build again, and the build swaps the Debug ones in: `printf Release > frontend-app/ios/Pods/React-Core-prebuilt/.last_build_configuration` and `printf Release > frontend-app/ios/Pods/hermes-engine/.last_build_configuration` |
 
@@ -498,7 +500,7 @@ per platform (12.3). All of them are off until set, so CI runs on a device only 
 
 | Choice | Options |
 |---|---|
-| Which tests | The **smoke set** (default, tag `smoke`): 15 flows, one per scenario plus the main journeys (sign in, add a child, the chat, a circle, the child view), ~11–14 min per platform locally. The **full suite** (`MAESTRO_SUITE=full`): all 73 flows, ~75 min on iOS and ~110 min on Android locally |
+| Which tests | The **smoke set** (default, tag `smoke`): 15 flows, one per scenario plus the main journeys (sign in, add a child, the chat, a circle, the child view), ~11–14 min per platform locally. The **full suite** (`MAESTRO_SUITE=full`): all 73 flows, ~75 min on iOS and ~85–110 min on Android locally |
 | Which device | Android (`maestro-android`) and iOS (`maestro-ios`), each on its own; both, Android first |
 
 `MAESTRO_SUITE=full` only picks the tests; on its own it runs nothing.
@@ -579,7 +581,7 @@ How it's wired, and why:
 - **Concurrency per job**, `maestro-<platform>-<suite>-<ref>`, with no workflow-level group:
   `github.workflow` in a called workflow is the caller's, and a group built from it would clash
   with `check.yml`'s. A newer smoke run cancels an older one; a second full run waits.
-- **Timeout** 120 min for the smoke set, 300 for every flow.
+- **Timeout** for the smoke set 120 min on Android and 150 on iOS (it took 97½ min), and 240 for each of every flow's 3 shards.
 - **The default branch decides.** GitHub offers Run workflow, and runs a schedule, only for
   workflows in the default branch (`main`), and a scheduled run uses `main`'s code. Until
   `maestro.yml` is merged to `main`, only the smoke sets run (from `check.yml`, on pull requests,
@@ -588,12 +590,16 @@ How it's wired, and why:
 
 Results: `maestro test --format junit --output …`; the report, the stand-in's and the build's
 logs and the screenshots of failed flows are the job's artifact (`maestro-android` /
-`maestro-ios`, kept 7 days). Maestro is the pinned release checked against its SHA-256
+`maestro-ios` for the smoke set, `maestro-<platform>-1` to `-3` for every flow's shards, kept
+7 days). Maestro is the pinned release checked against its SHA-256
 (`scripts/ci-install-maestro.sh`). Neither check is required yet: add the Android one to the
 branch rules once it has passed reliably for a while.
 
-The smoke set rather than every flow on each change: every flow takes ~110 min on Android
-locally (~75 on iOS), and about 2.5–3.5 h on a runner.
+The smoke set rather than every flow on each change: every flow takes ~85–110 min on
+Android locally (~75 on iOS), and about 4.5–5 h on one runner. So `maestro.yml` runs every flow as 3
+shards per platform in parallel, each building the app and running about a third of the flows
+(24 or 25): about 1¾ h on Android and 2¼ h on iOS, *estimates* scaled from the smoke set (CI ran
+it about 3 times slower than locally).
 
 **A platform with its variables off can break unnoticed.** Run `./check.sh maestro-ios` (or
 `maestro-android`) locally now and then, or a manual `maestro.yml`, before a release at the
@@ -618,9 +624,9 @@ What this means for each job:
 | Job | Public repository | Private repository |
 |---|---|---|
 | Android smoke (`MAESTRO_ANDROID_SMOKE`) | Free | ~50 min a pull request from the allowance (measured), about 40 a month on GitHub Free with nothing else running. The other `check.yml` jobs share the same allowance, so watch it |
-| iOS smoke (`MAESTRO_IOS_SMOKE`) | Free, but macOS runners queue (5 at a time) | ~85 macOS min (the build and 12 flows measured, the rest estimated), ~850 counted, a pull request: about 2 a month on GitHub Free. Turn it off, and run iOS by hand before a release |
-| Android every flow, weekly (`MAESTRO_ANDROID_FULL_WEEKLY`) | Free | ~3 h a run, ~720 min a month: about a third of GitHub Free's allowance |
-| iOS every flow, weekly (`MAESTRO_IOS_FULL_WEEKLY`) | Free | ~3 h a run, ~7,200 counted a month: more than the allowance on its own. Turn it off |
+| iOS smoke (`MAESTRO_IOS_SMOKE`) | Free, but macOS runners queue (5 at a time) | ~97 macOS min (measured), ~975 counted, a pull request: about 2 a month on GitHub Free. Turn it off, and run iOS by hand before a release |
+| Android every flow, weekly (`MAESTRO_ANDROID_FULL_WEEKLY`) | Free | 3 shards of ~1¾ h, each building the app: ~315 min a run, ~1,260 a month: more than half of GitHub Free's allowance |
+| iOS every flow, weekly (`MAESTRO_IOS_FULL_WEEKLY`) | Free (3 of the 5 macOS runners at a time) | 3 shards of ~2¼ h: ~405 macOS min, ~4,000 counted a run, far more than the allowance. Turn it off |
 
 Rules for both:
 

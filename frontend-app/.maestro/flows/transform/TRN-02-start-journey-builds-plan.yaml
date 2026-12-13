@@ -14,8 +14,9 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: .*Start Asha.s 90 days.*
     direction: DOWN
-    # The button ends a long page: a slow CI device needs many scrolls to reach it.
-    timeout: 120000
+    # The button ends a long page, about 7 swipes down. A slow CI emulator took 30-40 s per
+    # swipe (2026-12-13), so 120 s reached only 4 of them.
+    timeout: 360000
 - tapOn: .*Start Asha.s 90 days.*
 - extendedWaitUntil:
     visible: Step 1 of 3 · About Asha

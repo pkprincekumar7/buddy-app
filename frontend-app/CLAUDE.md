@@ -126,6 +126,10 @@ from the repository root, which writes both apps (CI checks it with `--check`).
 - SVG gradient stops: `<Stop offset="0%" {...stop(rgb('x', 0.2))} />` (`@/components/ui/svg-stop`).
   react-native-svg discards the alpha of an `rgba()` stopColor, so a translucent stop renders
   opaque unless its alpha is moved into `stopOpacity`.
+- `experimental_backgroundImage` gradients need no iOS-specific colours. iOS blends see-through
+  stops without premultiplied alpha (a faint gold into a dense navy turns brown), so
+  `src/theme/iosGradientFix.ts`, installed in `index.js`, adds premultiplied stops to every
+  gradient on iOS. Don't hand-tune stops for iOS, and keep the `index.js` call.
 - Keyboard: forms inside `KeyboardAvoidingView` (`behavior="padding"` on iOS) or a ScrollView with
   `keyboardShouldPersistTaps="handled"`.
 

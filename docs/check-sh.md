@@ -87,6 +87,7 @@ work the same with `./check.sh maestro-*` and with `scripts/maestro.sh android|i
 | `MAESTRO_ABI=x86_64` / `arm64-v8a` | the APK's ABI for `MAESTRO_BUILD_ONLY` (default: this machine's) |
 | `MAESTRO_DEVICE=<id>` | the simulator UDID or emulator serial (default: the booted one) |
 | `MAESTRO_FLOWS="<paths>"` | only these flows, space-separated, relative to `frontend-app/.maestro` (for example `flows/release flows/auth`); `MAESTRO_SUITE` is then ignored |
+| `MAESTRO_SHARD=<i>/<n>` | with `MAESTRO_SUITE=full`: only shard i of n, every n-th flow file by path (how CI splits every flow into 3); not with `MAESTRO_FLOWS` |
 | `IOS_SIMULATOR=<name>` | the simulator named in the "boot one first" message when none is booted (default `iPhone 17`); the script doesn't boot it itself |
 
 A Maestro group **fails**, rather than skipping, when no emulator or simulator is booted; the
@@ -125,7 +126,7 @@ Measured on an Apple-silicon Mac, 2026-12-13, with warm caches, unless marked as
 | A first run, or after dependency changes | about 45–60 min, *estimate*: the venvs, `npm ci`, `yarn install`, Playwright's Chromium (~290 MB), Trivy's databases and the 9 service images built without Docker's layer cache, so it depends on the network |
 | `./check.sh --parallel` | about 15–20 min, *estimate, not timed*: the slowest groups (`playwright`, `images`, `terraform`) set it, and they compete for CPU and Docker |
 | The smoke set, Release test build | iOS ~14 min, Android ~18 min (the build included) |
-| Every flow (`MAESTRO_SUITE=full`) | iOS ~75 min, Android ~110 min |
+| Every flow (`MAESTRO_SUITE=full`) | iOS ~75 min, Android ~85–110 min |
 
 A plain `./check.sh` leaves out the Maestro groups and `e2e`; each one switched on adds its own
 time. Start the databases first (`docker compose up -d mongo valkey`): without them the backend
