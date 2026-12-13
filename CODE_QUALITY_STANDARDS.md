@@ -43,7 +43,7 @@ Status legend: ✅ in place · ⚠️ partial · ❌ missing
 | Backend tests | pytest, **99% line + branch coverage gate** on `common` and on each service, real Mongo/Valkey integration tests in CI | `check.yml` → `backend-test`, `backend-service` |
 | Frontend lint / types / build | ESLint, Prettier check, `tsc`, build, bundle-size budget (≤ 1.4 MB), both apps' generated API clients in sync | `check.yml` → `frontend-lint` |
 | Frontend (web) tests | Vitest component tests; Playwright against a stubbed API, sharded, with a line-coverage floor (92%, a ratchet) | `check.yml` → `frontend-test`, `frontend-e2e-shard`, `frontend-e2e` |
-| React Native app | ESLint, Prettier check, `tsc`, Jest unit tests, Maestro flows on a device | `check.yml` → `frontend-app-lint`, `frontend-app-test`, `maestro-android` (`maestro-ios` off until `MAESTRO_IOS` is set) |
+| React Native app | ESLint, Prettier check, `tsc`, Jest unit tests, Maestro flows on a device | `check.yml` → `frontend-app-lint`, `frontend-app-test`, `maestro-android` / `maestro-ios` (smoke sets, from `maestro.yml`, behind `MAESTRO_ANDROID_SMOKE` / `MAESTRO_IOS_SMOKE`); every flow in `maestro.yml` by hand or weekly |
 | Edge, scripts, scheduler | edge function tests, every `scripts/*.test.sh`, the scheduler dispatcher's tests, ShellCheck, actionlint, the `shared/routing.json` and `shared/service-routes.json` sync checks | `check.yml` → `lambda-edge-test` |
 | Terraform | `terraform fmt -check`, `terraform validate`, tflint with `.tflint.hcl` (AWS ruleset) on all 4 stacks and each shared module, `terraform test` (mock providers, and each stack once per environment) | `check.yml` → `terraform-lint`, `terraform-test` |
 | End to end | `scripts/e2e/` journeys (every public route but Google sign-in) against the compose stack in test mode | `check.yml` → `e2e` |
@@ -802,8 +802,8 @@ metrics to the ones an alarm or a scaling policy needs.
 CVEs), and on manual dispatch. Jobs: `backend-lint`, `backend-test`, `backend-service-list`,
 `backend-service` (one per service, found from the tree), `backend-services` (the stable gate),
 `frontend-lint`, `frontend-test`, `frontend-e2e-shard`, `frontend-e2e`, `frontend-app-lint`,
-`frontend-app-test`, `maestro-android`, `maestro-ios` (off unless the `MAESTRO_IOS` variable is
-`true`), `lambda-edge-test`, `terraform-lint`, `terraform-test`, `security-scan`,
+`frontend-app-test`, `maestro-android` and `maestro-ios` (calls to `maestro.yml`, each run
+only when its `MAESTRO_*_SMOKE` variable is `true`), `lambda-edge-test`, `terraform-lint`, `terraform-test`, `security-scan`,
 `image-scan`, `dast`, `e2e`, `codeql`, `code-scanning`, `dependency-review`. pip, npm and yarn
 caching is configured through the `setup-*` actions. Node is 22 everywhere (`node-version: "22"`;
 jsdom needs `^22.22.2`), Python 3.13.

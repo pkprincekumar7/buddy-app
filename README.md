@@ -11,6 +11,8 @@ Web frontend: **Tailwind CSS v3** + **shadcn/ui** (Radix UI primitives), **TanSt
 | Quick start, local dev, MongoDB, Google Sign-In, admin setup | [docs/getting-started.md](docs/getting-started.md) |
 | S3 static assets — setup, upload, local dev config | [docs/static-assets.md](docs/static-assets.md) |
 | Pre-commit hooks, check.sh, ruff/mypy config | [docs/code-quality.md](docs/code-quality.md) |
+| `check.sh`: every option, group and variable, with examples | [docs/check-sh.md](docs/check-sh.md) |
+| `check.yml` and `maestro.yml`: triggers, jobs, order, Maestro variables, times, cost | [docs/check-yml.md](docs/check-yml.md) |
 | API routes reference | [docs/api.md](docs/api.md) |
 | Frontend pages and routing | [docs/frontend.md](docs/frontend.md) |
 | GitHub Actions workflows, AWS OIDC, secrets | [docs/ci-cd.md](docs/ci-cd.md) |

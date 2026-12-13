@@ -76,8 +76,10 @@ The test build shares the app's bundle ID, so it replaces your own build on that
 
 ## CI
 
-`check.yml` runs Jest in `frontend-app-test`, and the flows in `maestro-android` (the smoke set
-on pushes and pull requests, every flow weekly and on a manual run). `maestro-ios` is written
-but off until the repository variable `MAESTRO_IOS` is `true`; run `./check.sh maestro-ios` on
-a Mac now and then so it still passes. Each job's report, logs and screenshots are its
-`maestro-android` / `maestro-ios` artifact. See [docs/ci-cd.md](../docs/ci-cd.md).
+`check.yml` runs Jest in `frontend-app-test`. The device flows are in `maestro.yml`:
+`check.yml` calls it for each platform's smoke set when `MAESTRO_ANDROID_SMOKE` /
+`MAESTRO_IOS_SMOKE` is `true`, it runs every flow on Mondays when `MAESTRO_ANDROID_FULL_WEEKLY` /
+`MAESTRO_IOS_FULL_WEEKLY` is `true`, and Actions → Maestro → Run workflow runs it by hand
+(both platforms and every flow by default). Each job's report, logs and screenshots are its
+`maestro-android` / `maestro-ios` artifact. See [docs/check-yml.md](../docs/check-yml.md), [docs/check-sh.md](../docs/check-sh.md) and
+[the plan, section 12.3](../docs/mobile-ui-test-plan.md).

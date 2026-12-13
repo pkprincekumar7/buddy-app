@@ -1,0 +1,238 @@
+name: Maestro
+
+# The mobile app's device flows (docs/mobile-ui-test-plan.md, section 12.3), on an Android
+# emulator and an iOS simulator. Three ways in:
+#   - by hand (Actions → Maestro → Run workflow): pick the platform (both by default) and the
+#     suite (every flow by default);
+#   - from check.yml, the smoke set on one platform, when MAESTRO_ANDROID_SMOKE /
+#     MAESTRO_IOS_SMOKE is `true`;
+#   - Mondays at 04:00 UTC, every flow on each platform whose MAESTRO_ANDROID_FULL_WEEKLY /
+#     MAESTRO_IOS_FULL_WEEKLY is `true`.
+# The variables are repository variables (Settings → Secrets and variables → Actions →
+# Variables); unset means off. No secrets: the app talks only to the stand-in API on the runner.
+#
+# Called from check.yml, `github.event_name` is check.yml's event, so the jobs tell their own
+# schedule apart by the missing `platform` input, not by the event. There's no workflow-level
+# concurrency: in a called workflow `github.workflow` is the caller's, so a group built from it
+# would clash with check.yml's own. The jobs name their groups instead.
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Which device
+        type: choice
+        options: [both, android, ios]
+        default: both
+      suite:
+        description: Which flows (full is every flow, smoke the 15-flow smoke set)
+        type: choice
+        options: [full, smoke]
+        default: full
+  workflow_call:
+    inputs:
+      platform:
+        description: android, ios or both
+        type: string
+        required: true
+      suite:
+        description: full or smoke
+        type: string
+        required: true
+  schedule:
+    - cron: "0 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Mobile App on Android (Maestro, ${{ inputs.suite || 'full' }})
+    if: inputs.platform == 'android' || inputs.platform == 'both' || (!inputs.platform && vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 300 || 75 }}
+    # A newer smoke run makes an older one pointless; a full run takes hours, so a second one
+    # waits for it instead of stopping it.
+    concurrency:
+      group: maestro-android-${{ inputs.suite || 'full' }}-${{ github.ref }}
+      cancel-in-progress: ${{ (inputs.suite || 'full') == 'smoke' }}
+    env:
+      MAESTRO_SUITE: ${{ inputs.suite || 'full' }}
+      MAESTRO_CLI_NO_ANALYTICS: "1"
+      MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.13.0"
+          cache: "yarn"
+          cache-dependency-path: frontend-app/yarn.lock
+
+      - name: Install dependencies
+        working-directory: frontend-app
+        run: yarn install --frozen-lockfile
+
+      - name: Install Maestro
+        run: bash scripts/ci-install-maestro.sh
+
+      # x86_64, the emulator's ABI on this runner (the store build is arm64-v8a only).
+      - name: Build the Release test build
+        env:
+          GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
+          MAESTRO_BUILD_ONLY: "1"
+          MAESTRO_ABI: x86_64
+        run: bash scripts/maestro.sh android
+
+      # Hardware acceleration for the emulator (KVM), as the emulator runner's docs say.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The runner's script runs each line on its own, so the flows are one line.
+      - name: Maestro flows (${{ env.MAESTRO_SUITE }})
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          disk-size: 6G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: MAESTRO_APP=frontend-app/android/app/build/outputs/apk/release/app-x86_64-release.apk bash scripts/maestro.sh android
+
+      - name: Upload the Maestro report, logs and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maestro-android
+          # A re-run of this job replaces the artifact an earlier attempt uploaded.
+          overwrite: true
+          path: frontend-app/build/maestro/android/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The same flows on an iOS simulator. macOS runners are slower to get, and in a private
+  # repository cost about 10 times the Linux minutes (docs/mobile-ui-test-plan.md, 12.4).
+  ios:
+    name: Mobile App on iOS (Maestro, ${{ inputs.suite || 'full' }})
+    if: inputs.platform == 'ios' || inputs.platform == 'both' || (!inputs.platform && vars.MAESTRO_IOS_FULL_WEEKLY == 'true')
+    # Xcode 26.3, as locally: expo-modules-jsi is a Swift 6.2 package (swift-tools-version 6.2),
+    # which Xcode 16 can't build ("Could not resolve package dependencies"). Pinned rather than
+    # the image's default, so an image update can't change the build unannounced.
+    runs-on: macos-26
+    timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 300 || 75 }}
+    concurrency:
+      group: maestro-ios-${{ inputs.suite || 'full' }}-${{ github.ref }}
+      cancel-in-progress: ${{ (inputs.suite || 'full') == 'smoke' }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      MAESTRO_SUITE: ${{ inputs.suite || 'full' }}
+      MAESTRO_CLI_NO_ANALYTICS: "1"
+      MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.13.0"
+          cache: "yarn"
+          cache-dependency-path: frontend-app/yarn.lock
+
+      - name: Show the Xcode in use
+        run: xcodebuild -version
+
+      - name: Install dependencies
+        working-directory: frontend-app
+        run: yarn install --frozen-lockfile
+
+      # pod install runs every time, even on a cache hit: it's also what copies Skia's prebuilt
+      # frameworks into node_modules (react-native-skia.podspec), which a fresh yarn install
+      # doesn't have. The cache only saves it the downloads.
+      - name: Cache CocoaPods
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: pods-cache
+        with:
+          path: |
+            frontend-app/ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-xcode26.3-${{ hashFiles('frontend-app/ios/Podfile.lock', 'frontend-app/yarn.lock') }}
+          restore-keys: pods-${{ runner.os }}-xcode26.3-
+
+      # CocoaPods fails on a non-UTF-8 locale.
+      - name: Install CocoaPods
+        working-directory: frontend-app/ios
+        env:
+          LANG: en_US.UTF-8
+          LC_ALL: en_US.UTF-8
+        run: pod install --no-repo-update
+
+      - name: Install Maestro
+        run: bash scripts/ci-install-maestro.sh
+
+      # The newest plain iPhone (no Pro, Plus or e) on the newest iOS no newer than the pinned
+      # Xcode's simulator SDK: the image also has newer runtimes (from newer Xcodes), which that
+      # Xcode may not build for. The flows were written on an iPhone 17.
+      - name: Boot an iPhone simulator
+        run: |
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          echo "Simulator SDK: iOS $sdk"
+          udid=$(xcrun simctl list devices available -j | jq -r --arg sdk "$sdk" '
+            ($sdk | split(".") | map(tonumber)) as $max
+            | [.devices | to_entries[] | select(.key | test("iOS-"))
+              | (.key | capture("iOS-(?<v>[0-9-]+)").v | split("-") | map(tonumber)) as $v
+              | select($v <= $max)
+              | .value[] | select(.name | test("^iPhone [0-9]+$"))
+              | {v: $v, n: (.name | ltrimstr("iPhone ") | tonumber), udid}]
+            | sort_by(.v, .n) | last | .udid')
+          if [ -z "$udid" ] || [ "$udid" = null ]; then
+            echo "::error::No iPhone simulator on iOS $sdk or older on this image."
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcrun simctl list devices available | grep -F "$udid"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid"
+
+      - name: Maestro flows (${{ env.MAESTRO_SUITE }})
+        env:
+          MAESTRO_BUILD: release
+        run: bash scripts/maestro.sh ios
+
+      - name: Upload the Maestro report, logs and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maestro-ios
+          # A re-run of this job replaces the artifact an earlier attempt uploaded.
+          overwrite: true
+          path: frontend-app/build/maestro/ios/
+          retention-days: 7
+          if-no-files-found: ignore

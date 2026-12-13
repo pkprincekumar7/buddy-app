@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the Maestro CLI in CI (check.yml's maestro-android and maestro-ios jobs): the pinned
+# Installs the Maestro CLI in CI (maestro.yml's android and ios jobs): the pinned
 # release from GitHub, checked against its SHA-256, onto the job's PATH. Maestro needs Java 17+,
 # which the jobs set up first. Locally, see docs/mobile-ui-test-plan.md, section 3.
 set -euo pipefail

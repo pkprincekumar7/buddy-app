@@ -3,7 +3,7 @@
 A plan for automated tests that run the mobile app (`frontend-app/`) on the iOS Simulator and
 an Android emulator and drive its UI flows end to end with [Maestro](https://maestro.dev), the
 way the web app's Playwright suite does in a browser ([web-ui-test-plan.md](web-ui-test-plan.md)).
-Phases 0 to 5 are built: the stand-in, the test build, the 15-flow smoke set, 13 navigation and child view flows, 16 write flows, 7 state flows, 11 auth and admin flows and 11 generation and Discover flows (73 in all) pass on both platforms. Phase 6 added CI: `maestro-android` runs on every push and pull request (the smoke set; every flow weekly), `maestro-ios` is written but off, and `./check.sh maestro-android` / `maestro-ios` run them locally.
+Phases 0 to 5 are built: the stand-in, the test build, the 15-flow smoke set, 13 navigation and child view flows, 16 write flows, 7 state flows, 11 auth and admin flows and 11 generation and Discover flows (73 in all) pass on both platforms. Phase 6 added CI: `maestro.yml` runs the flows on both platforms; `check.yml` calls it for the smoke sets and it runs every flow by hand or weekly, each behind a repository variable (section 12.3); `./check.sh maestro-android` / `maestro-ios` run them locally.
 
 **Status** (kept current as phases land; the per-row state goes in `frontend-app/.maestro/FLOWS.md`):
 
@@ -15,7 +15,7 @@ Phases 0 to 5 are built: the stand-in, the test build, the 15-flow smoke set, 13
 | 3. Writes | **done** 2026-12-12: 16 flows (ONB-01, 03; GRW-01, 02; TRN-02, 04, 05; REL-02; CON-01, 02; ACC-01 to 05), each write checked against what was sent, on iOS and Android |
 | 4. States | **done** 2026-12-12: 7 flows (ALL-03: failed loads and Try again, circle_locked, child_not_found, the loader, offline) on iOS and Android |
 | 5. Auth and admin | **done** 2026-12-13: 11 flows (AUTH-02, 05, 06; ADM-01, 02) on iOS and Android |
-| 6. CI | **done** 2026-12-13 locally: the `maestro-android` / `maestro-ios` groups in `check.sh`, the `maestro-android` job (on) and `maestro-ios` job (off) in `check.yml`, the Release test build on both platforms (smoke set 15/15 on each), the stand-in's typecheck. The review after it added 11 flows (DIS-01, 02, 03; GRW-03; REL-01, with its busy check and deadline; KID-02), 73 in all, on iOS and Android, and `frontend-app/TESTING.md`. The first CI run is still to come |
+| 6. CI | **done** 2026-12-13 locally: the `maestro-android` / `maestro-ios` groups in `check.sh`, `maestro.yml` (both platforms; smoke sets called from `check.yml`, every flow by hand or weekly, each behind its repository variable), the Release test build on both platforms (smoke set 15/15 on each), the stand-in's typecheck. The review after it added 11 flows (DIS-01, 02, 03; GRW-03; REL-01, with its busy check and deadline; KID-02), 73 in all, on iOS and Android, and `frontend-app/TESTING.md`. The first CI run is still to come |
 
 Contents
 
@@ -39,8 +39,8 @@ Contents
 
 **Goal.** Every main journey of the mobile app has a Maestro flow that runs on **both** iOS and
 Android, against a stand-in API, with no backend, database, account or LLM, and writes nothing
-real. A smoke set runs in a few minutes per platform; the full suite in about 10–20 minutes per
-platform.
+real. Measured locally: the smoke set (15 flows) in about 11–14 minutes per platform; the full
+suite (73 flows) in about 75 minutes on iOS and 110 on Android.
 
 **Why device tests at all.** Android and iOS run the same TypeScript (`frontend-app/src/`), so
 Jest already covers the logic for both (section 10). What differs between the platforms, and
@@ -360,14 +360,16 @@ platform, and each is run, fixed and run again). By hand, budget about 3–4 wor
 | 3. Writes | ONB, GRW, TRN, REL, CON, ACC, each checked against what was sent | ~18 | 1.5–2 h |
 | 4. States | ALL, failures and Try again, offline | ~4 | 30 min |
 | 5. Auth and admin | AUTH, ADM | ~7 | 30 min |
-| 6. CI | Section 12: the `maestro-android` and `maestro-ios` groups and flags in `check.sh`, the `maestro-android` job (on) and the `maestro-ios` job (off, behind `MAESTRO_IOS`) in `check.yml` | — | ~30 min, plus one CI run |
+| 6. CI | Section 12: the `maestro-android` and `maestro-ios` groups and flags in `check.sh`, `maestro.yml` and the two `check.yml` jobs that call it, each behind a repository variable | — | ~30 min, plus one CI run |
 | **Total** | | **~45–50** (the smoke set's flows overlap the later phases') | **~5–8 h** (smoke set alone: ~2 h with phase 0) |
 
 Measured in phase 0 (5 smoke flows, debug builds, build skipped): iOS ~2 min, Android ~1.5 min.
 Phase 1 (the 15-flow smoke set): iOS ~12 min, Android ~13 min. Phase 2 (13 flows): iOS ~20 min, Android ~32 min (KID-03 and NAV-07 take ~6 min each there). Phase 3 (16 flows): iOS ~19 min, Android ~30 min (GRW-02 ~4 min on iOS, ~10 min on Android: each Next tap waits for the screen to settle). Phase 4 (7 flows): iOS ~6 min, Android ~9 min. Phase 5 (11 flows): iOS ~10 min, Android ~12 min. Phase 6, the Release test build and the smoke set: Android 18 min (build 6m40s, flows 11m34s), iOS 14 min (flows 11m24s). The 11 flows added after the review: iOS ~11 min, Android ~19 min. The full suite, all phases: iOS ~75 min, Android ~110 min.
 First builds: iOS ~4 min after `pod install`, Android ~15 min (the native C++ libraries); later
-builds ~1–2 min. Run time, estimated: the smoke set ~3–5 min per platform; the full suite ~10–20 min per
-platform, more in CI on a 4-core runner. The commands for each case are in section 12.2.
+builds ~1–2 min. Run time, measured (the first estimate was 3–5 min for the smoke set and 10–20
+for the full suite, too low): the smoke set ~11–14 min per platform, the full suite ~75 min on
+iOS and ~110 on Android; more in CI on a 4-core runner (docs/check-yml.md). The commands for
+each case are in section 12.2.
 
 ---
 
@@ -474,21 +476,23 @@ native modules of its own.
 | A flow starts signed in | iOS keeps the Keychain across `clearState`, and the tokens are there | `clearKeychain` in `start.yaml` on iOS |
 | An old `API_URL` in the iOS build | Xcode reuses the pods' generated config | Clean the build after changing `ENVFILE`; check the URL in phase 0 |
 | The real `.env` used by mistake | `react-native-config` reads `.env` by default | Always build with `ENVFILE=.env.e2e`; `scripts/maestro.sh` does it |
+| The iOS build fails in CI with "Could not resolve package dependencies" | `expo-modules-jsi` is a Swift 6.2 package (`swift-tools-version: 6.2`); `macos-15`'s default Xcode 16.4 has Swift 6.1 | `maestro.yml` and `build-ios-ipa.yml` run on `macos-26` with Xcode 26.3 pinned (`DEVELOPER_DIR`), as locally. A newer Expo may need a newer Xcode: change both files together |
 | A changed `.env.e2e` setting has no effect | `react-native-config` values are fixed at build time | Rebuild the test build (`MAESTRO_BUILD=release`, or Android's `MAESTRO_BUILD_ONLY=1`), not `MAESTRO_SKIP_BUILD` |
 
 ---
 
 ## 12. CI and `check.sh`
 
-**Decision (2026-12-12).** Flows are written for, and pass on, **both** platforms. In CI the
-Android job is on and the iOS job is written but off, so nothing is paid for now and iOS can be
-switched on later with no code change. Each platform has its own switch in `check.sh` and in CI.
+**Decision (2026-12-12, CI part changed 2026-12-13).** Flows are written for, and pass on,
+**both** platforms. Each platform has its own switches: in `check.sh` the `maestro-android` /
+`maestro-ios` groups, and in CI four repository variables, the smoke set and the weekly full run
+per platform (12.3). All of them are off until set, so CI runs on a device only what's chosen.
 
 ### 12.1 Two choices: which tests, which device
 
 | Choice | Options |
 |---|---|
-| Which tests | The **smoke set** (default): ~5–8 flows, the main journeys (sign in, add a child, the chat, one circle, the child view), ~3–5 min per platform. The **full suite** (`MAESTRO_SUITE=full`): every flow, ~45–50, ~10–20 min per platform |
+| Which tests | The **smoke set** (default, tag `smoke`): 15 flows, one per scenario plus the main journeys (sign in, add a child, the chat, a circle, the child view), ~11–14 min per platform locally. The **full suite** (`MAESTRO_SUITE=full`): all 73 flows, ~75 min on iOS and ~110 min on Android locally |
 | Which device | Android (`maestro-android`) and iOS (`maestro-ios`), each on its own; both, Android first |
 
 `MAESTRO_SUITE=full` only picks the tests; on its own it runs nothing.
@@ -528,24 +532,64 @@ How the groups behave:
 - Each group runs `scripts/maestro.sh` (section 4): start the stand-in, build the test app if
   needed, run the flows.
 
-### 12.3 CI (`check.yml`)
+### 12.3 CI (`maestro.yml`, called by `check.yml`)
 
-| Job | State | What runs | Note |
-|---|---|---|---|
-| `maestro-android` | **On** | The smoke set on pushes and pull requests, the full suite on the weekly and manual runs, on an API 35 x86_64 emulator on `ubuntu-latest` (KVM on, `reactivecircus/android-emulator-runner`), with the Release test build, built before the emulator starts | Its own job after `frontend-app-lint`, so the web and backend jobs don't wait. Timeout 75 min (300 for the full suite) |
-| `maestro-ios` | **Off** | The same, on the newest iPhone simulator of `macos-15`'s default Xcode, with the Release test build | Runs only when the repository variable `MAESTRO_IOS` is `true` (`if: vars.MAESTRO_IOS == 'true'`). To switch it on: repository Settings → Secrets and variables → Actions → Variables → `MAESTRO_IOS` = `true`. To switch it off again, delete the variable or set it to anything else |
+The steps are in `.github/workflows/maestro.yml`, one job per platform; `check.yml` only calls
+it. Which runs happen is set by four repository variables:
+
+| Variable | When `true` |
+|---|---|
+| `MAESTRO_ANDROID_SMOKE` | `check.yml` runs the Android smoke set (15 flows) on pull requests, pushes to `main` and manual runs; on its weekly run only if `MAESTRO_ANDROID_FULL_WEEKLY` isn't `true` |
+| `MAESTRO_IOS_SMOKE` | the same on iOS |
+| `MAESTRO_ANDROID_FULL_WEEKLY` | `maestro.yml` runs every flow on Android on Mondays at 04:00 UTC |
+| `MAESTRO_IOS_FULL_WEEKLY` | the same on iOS |
+
+Repository variables (Settings → Secrets and variables → Actions → Variables), not environment
+ones; unset, or anything but `true`, is off. No secrets.
+
+| Run | Android | iOS |
+|---|---|---|
+| Pull request, push to `main`, manual `check.yml` | smoke set, if `MAESTRO_ANDROID_SMOKE` | smoke set, if `MAESTRO_IOS_SMOKE` |
+| `check.yml`'s Monday run (03:23 UTC) | smoke set, if `MAESTRO_ANDROID_SMOKE` and not `MAESTRO_ANDROID_FULL_WEEKLY` | smoke set, if `MAESTRO_IOS_SMOKE` and not `MAESTRO_IOS_FULL_WEEKLY` |
+| `maestro.yml`'s Monday run (04:00 UTC) | every flow, if `MAESTRO_ANDROID_FULL_WEEKLY` | every flow, if `MAESTRO_IOS_FULL_WEEKLY` |
+| Manual `maestro.yml` (Actions → Maestro → Run workflow) | always: `platform` both (default), android or ios; `suite` full (default) or smoke | the same |
+
+| Job | Runs on | What runs |
+|---|---|---|
+| `android` | `ubuntu-latest` | an API 35 x86_64 emulator (KVM on, `reactivecircus/android-emulator-runner`), with the Release test build, built before the emulator starts |
+| `ios` | `macos-26`, Xcode 26.3 pinned (`DEVELOPER_DIR`) | the newest plain iPhone on the newest iOS no newer than that Xcode's simulator SDK (iOS 26.2 for Xcode 26.3; the image also has 26.4 and 26.5, from newer Xcodes), with the Release test build. Not `macos-15`: its default Xcode 16.4 can't build `expo-modules-jsi`, a Swift 6.2 package (the first CI run failed with "Could not resolve package dependencies") |
+
+How it's wired, and why:
+
+- **The steps once.** `check.yml`'s `maestro-android` / `maestro-ios` jobs are `uses:
+  ./.github/workflows/maestro.yml` with `platform` and `suite: smoke`, so the smoke and full
+  runs can't drift apart.
+- **Its own schedule told apart by the inputs.** In a called workflow `github.event_name` is the
+  caller's, so `check.yml`'s Monday run would look like `maestro.yml`'s own. The jobs run when a
+  `platform` was given (a manual run or `check.yml`); with none (`maestro.yml`'s own schedule)
+  only if that platform's `FULL_WEEKLY` variable is `true`.
+- **Concurrency per job**, `maestro-<platform>-<suite>-<ref>`, with no workflow-level group:
+  `github.workflow` in a called workflow is the caller's, and a group built from it would clash
+  with `check.yml`'s. A newer smoke run cancels an older one; a second full run waits.
+- **Timeout** 75 min for the smoke set, 300 for every flow.
+- **The default branch decides.** GitHub offers Run workflow, and runs a schedule, only for
+  workflows in the default branch (`main`), and a scheduled run uses `main`'s code. Until
+  `maestro.yml` is merged to `main`, only the smoke sets run (from `check.yml`, on pull requests,
+  which use the pull request's own copy of `maestro.yml`). A manual run can pick another branch
+  once the file is on `main`.
 
 Results: `maestro test --format junit --output …`; the report, the stand-in's and the build's
 logs and the screenshots of failed flows are the job's artifact (`maestro-android` /
 `maestro-ios`, kept 7 days). Maestro is the pinned release checked against its SHA-256
-(`scripts/ci-install-maestro.sh`). Neither job is a required status check yet: add
-`maestro-android` to the branch rules once it has passed reliably for a while.
+(`scripts/ci-install-maestro.sh`). Neither check is required yet: add the Android one to the
+branch rules once it has passed reliably for a while.
 
-The smoke set rather than the full suite on each change: the full suite takes ~110 min on
-Android locally, and longer on a runner (the weekly run's timeout is 300 min).
+The smoke set rather than every flow on each change: every flow takes ~110 min on Android
+locally (~75 on iOS), and about 2.5–3.5 h on a runner.
 
-**An iOS job that is off can break unnoticed.** Run `./check.sh maestro-ios` on a Mac now and then
-(before a release at the latest), so it still passes when CI switches it on.
+**A platform with its variables off can break unnoticed.** Run `./check.sh maestro-ios` (or
+`maestro-android`) locally now and then, or a manual `maestro.yml`, before a release at the
+latest.
 
 ### 12.4 Cost: public and private repositories
 
@@ -565,15 +609,17 @@ What this means for each job:
 
 | Job | Public repository | Private repository |
 |---|---|---|
-| `maestro-android` (on) | Free | ~20–30 min a push from the allowance, about 70–100 pushes a month on GitHub Free with nothing else running. The other `check.yml` jobs share the same allowance, so watch it |
-| `maestro-ios` (off) | Free if switched on, but slow (macOS runners queue) and more often flaky than Android | Switched on, it uses the allowance about 10 times as fast. Run it nightly or before a release, not on every push, or keep it local |
+| Android smoke (`MAESTRO_ANDROID_SMOKE`) | Free | ~40 min a pull request from the allowance, about 50 a month on GitHub Free with nothing else running. The other `check.yml` jobs share the same allowance, so watch it |
+| iOS smoke (`MAESTRO_IOS_SMOKE`) | Free, but macOS runners queue (5 at a time) | ~40 macOS min, ~400 counted, a pull request: about 5 a month on GitHub Free. Turn it off, and run iOS by hand before a release |
+| Android every flow, weekly (`MAESTRO_ANDROID_FULL_WEEKLY`) | Free | ~3 h a run, ~720 min a month: about a third of GitHub Free's allowance |
+| iOS every flow, weekly (`MAESTRO_IOS_FULL_WEEKLY`) | Free | ~2 h a run, ~4,800 counted a month: more than the allowance on its own. Turn it off |
 
 Rules for both:
 
-- Use standard runners only (`ubuntu-latest`, `macos-15`), never a larger runner label, so the
+- Use standard runners only (`ubuntu-latest`, `macos-26`), never a larger runner label, so the
   Maestro jobs are free in a public repository.
-- iOS CI stays off until it's decided to switch it on. In a private repository, decide when it
-  runs (nightly, or before a release) at the same time.
+- Before making the repository private, turn off the iOS variables (and decide on Android's
+  weekly run); a run started while it's public stays free.
 - If the repository becomes private, check the monthly minutes used (Settings → Billing and
   plans) after the first week, and set the spending limit on purpose.
 
