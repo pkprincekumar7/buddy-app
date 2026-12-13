@@ -4,6 +4,7 @@ import Animated, { Easing, Keyframe } from 'react-native-reanimated';
 import { Sparkles } from 'lucide-react-native';
 import { hsl } from '@/theme';
 import { SUMMARY_ICONS, type SummaryItem } from './flow';
+import { useEntering } from '@/lib/animations';
 
 const easeOut = Easing.out(Easing.ease);
 
@@ -19,6 +20,7 @@ function cardEntering(i: number) {
 
 /** "Your answers · n of 7" — the previously-answered summary cards. */
 export default function ResumeSummary({ items }: { items: SummaryItem[] }) {
+  const enter = useEntering();
   return (
     <View className="mx-4 mb-4 gap-3">
       <View className="flex-row items-center gap-2 px-1">
@@ -41,7 +43,7 @@ export default function ResumeSummary({ items }: { items: SummaryItem[] }) {
           return (
             <Animated.View
               key={item.label}
-              entering={cardEntering(i)}
+              entering={enter(cardEntering(i))}
               className="rounded-2xl border border-edge-faint bg-ghost-md px-3.5 py-3"
             >
               <View className="mb-1.5 flex-row items-center gap-1.5">

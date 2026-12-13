@@ -50,7 +50,7 @@ jobs:
     name: Mobile App on Android (Maestro, ${{ inputs.suite || 'full' }})
     if: inputs.platform == 'android' || inputs.platform == 'both' || (!inputs.platform && vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 300 || 75 }}
+    timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 300 || 120 }}
     # A newer smoke run makes an older one pointless; a full run takes hours, so a second one
     # waits for it instead of stopping it.
     concurrency:
@@ -115,6 +115,9 @@ jobs:
           ram-size: 4096M
           disk-size: 6G
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          # Animations stay off (the action's default), which the app sees as reduced motion: CI
+          # covers that path, local runs cover animations on (docs/mobile-ui-test-plan.md, 11).
+          disable-animations: true
           script: MAESTRO_APP=frontend-app/android/app/build/outputs/apk/release/app-x86_64-release.apk bash scripts/maestro.sh android
 
       - name: Upload the Maestro report, logs and screenshots
@@ -137,7 +140,7 @@ jobs:
     # which Xcode 16 can't build ("Could not resolve package dependencies"). Pinned rather than
     # the image's default, so an image update can't change the build unannounced.
     runs-on: macos-26
-    timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 300 || 75 }}
+    timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 300 || 120 }}
     concurrency:
       group: maestro-ios-${{ inputs.suite || 'full' }}-${{ github.ref }}
       cancel-in-progress: ${{ (inputs.suite || 'full') == 'smoke' }}

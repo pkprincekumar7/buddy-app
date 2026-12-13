@@ -9,6 +9,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { env } from '@/lib/env';
 import { Pressable } from '@/components/ui/pressable';
 import type { SplashEnd } from '@/hooks/useStageSplash';
+import { useEntering } from '@/lib/animations';
 
 /**
  * Full-screen stage splash — image for most stages, video for stages 1, 2, 4, and 7.
@@ -61,6 +62,7 @@ export default function StageSplash({
   waiting = false,
   onReady,
 }: StageSplashProps) {
+  const enter = useEntering();
   // No app bar behind the splash: the page it opens over shows none until it's revealed.
   useHideAppBar(true);
   const padded = String(stage).padStart(2, '0');
@@ -74,7 +76,7 @@ export default function StageSplash({
   return (
     <Portal>
       <Animated.View
-        entering={isVideo ? CONTAINER_IN : undefined}
+        entering={enter(isVideo ? CONTAINER_IN : undefined)}
         exiting={CONTAINER_OUT}
         className="flex-1 bg-background"
       >

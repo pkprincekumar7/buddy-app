@@ -126,7 +126,7 @@ needed: the app talks only to the stand-in API on the runner.
 
 | Setting | Value |
 |---|---|
-| Timeout | 75 min for the smoke set, 300 for every flow |
+| Timeout | 120 min for the smoke set, 300 for every flow |
 | Concurrency | per job: `maestro-<platform>-<suite>-<ref>`. A newer smoke run cancels an older one; a second full run waits. The platforms never cancel each other, so a manual `both` run has them side by side. (No workflow-level group: in a called workflow `github.workflow` is the caller's, and a group built from it would clash with `check.yml`'s.) |
 | Permissions | `contents: read` only |
 | Artifacts | `maestro-android` / `maestro-ios`, kept 7 days: the JUnit report, the stand-in's and the build's logs, and screenshots of failed flows |
@@ -134,16 +134,17 @@ needed: the app talks only to the stand-in API on the runner.
 
 ## How long a run takes
 
-Estimates for GitHub's runners (the first runs will tell); local times are in
-[check-sh.md](check-sh.md).
+On GitHub's runners, from pull request run 49083339778 (13 December 2026): Android's smoke set
+ran to the end; iOS's was cancelled after 12 flows, so its total is an estimate, as are the
+every-flow times. Local times are in [check-sh.md](check-sh.md).
 
 | Run | Time |
 |---|---|
 | `check.yml` without Maestro | about 15–25 min |
-| Android smoke set | about 30–50 min (setup 3–5, build 10–15, emulator 3–5, flows 15–25) |
-| iOS smoke set | about 30–40 min |
+| Android smoke set | about 50 min (setup 1, build 18, emulator 1, flows ~30) |
+| iOS smoke set | about 85 min, *estimate* (setup 7, build 45, flows ~30: 12 flows took 23 min) |
 | Android, every flow | about 2.5–3.5 h |
-| iOS, every flow | about 1.5–2.5 h |
+| iOS, every flow | about 3–3.5 h |
 
 With a smoke set on, it's the slowest job, so it decides when a pull request's checks finish.
 
@@ -156,7 +157,7 @@ With a smoke set on, it's the slowest job, so it decides when a pull request's c
 | A run started while public | free | — (making it private later doesn't charge earlier runs; wait for runs to finish first) |
 
 If the repository goes private: turn off `MAESTRO_IOS_SMOKE` and `MAESTRO_IOS_FULL_WEEKLY` (an
-iOS smoke run counts about 400 minutes), decide on `MAESTRO_ANDROID_FULL_WEEKLY` (about 720 a
+iOS smoke run counts about 850 minutes), decide on `MAESTRO_ANDROID_FULL_WEEKLY` (about 720 a
 month), and keep the rest of the Monday run: its security scans are cheap. Details:
 [mobile-ui-test-plan.md](mobile-ui-test-plan.md), section 12.4.
 

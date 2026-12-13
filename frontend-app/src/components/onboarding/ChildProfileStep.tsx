@@ -21,6 +21,7 @@ import { pickedImageType } from '@/api/uploads';
 import { cn } from '@/lib/utils';
 import { color, css, glow, hsl, rgb } from '@/theme';
 import { ALL_AVATARS, BOY_AVATARS, GIRL_AVATARS } from './avatars';
+import { useEntering } from '@/lib/animations';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -130,6 +131,7 @@ export default function ChildProfileStep({
   submitLabel = 'Continue →',
   onViewAnswers,
 }: Props) {
+  const enter = useEntering();
   const [form, setForm] = useState<ChildFormData>({
     name: initialData?.name ?? '',
     age: initialData?.age ?? '',
@@ -289,7 +291,7 @@ export default function ChildProfileStep({
 
   return (
     <Animated.View
-      entering={ENTER}
+      entering={enter(ENTER)}
       exiting={EXIT}
       className="w-full max-w-lg self-center"
     >
@@ -451,7 +453,7 @@ export default function ChildProfileStep({
                     {av.emoji}
                     {isSelected && (
                       <Animated.View
-                        entering={ZoomIn}
+                        entering={enter(ZoomIn)}
                         className="absolute -right-1 -top-1 h-5 w-5 items-center justify-center rounded-full bg-primary shadow-md"
                       >
                         <Check size={12} color={CHECK_ICON} />

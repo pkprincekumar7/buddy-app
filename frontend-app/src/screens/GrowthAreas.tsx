@@ -57,6 +57,7 @@ import {
 } from '@/components/growth/shared';
 import { GROWTH_VIGNETTE } from '@/components/growth/palette';
 import { css, font, recipe, rgb } from '@/theme';
+import { useEntering } from '@/lib/animations';
 
 /**
  * RN port of the web Growth Map at its phone layout (useIsMobile → true): the
@@ -123,6 +124,7 @@ const answeredCount = (doc: GrowthAreaDoc | undefined) =>
   ).length;
 
 export default function GrowthAreas() {
+  const enter = useEntering();
   const navigate = useNavigate();
   const { childId } = useParams();
   // The child's world runs in child view (3.6): a score under each area, and its insights.
@@ -518,7 +520,7 @@ export default function GrowthAreas() {
                 }}
               >
                 <Animated.View
-                  entering={HEADER_IN}
+                  entering={enter(HEADER_IN)}
                   style={{ flexShrink: 0, alignItems: 'center' }}
                 >
                   <Text
@@ -562,7 +564,7 @@ export default function GrowthAreas() {
                 </Animated.View>
 
                 <Animated.View
-                  entering={ARC_IN}
+                  entering={enter(ARC_IN)}
                   style={{
                     flex: 1,
                     width: '100%',
@@ -605,7 +607,7 @@ export default function GrowthAreas() {
                         // The wrapper owns the centring offset; the entrance scale lives on it too.
                         <Animated.View
                           key={area.id}
-                          entering={NODE_IN[i]}
+                          entering={enter(NODE_IN[i])}
                           style={{
                             position: 'absolute',
                             left: (pos.left / 100) * arcW - NODE / 2,

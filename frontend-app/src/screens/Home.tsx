@@ -33,6 +33,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { PILLAR_GLOW_COLORS } from '@/lib/gradientColors';
 import { color, css, glow, recipe, rgb, type HslToken } from '@/theme';
+import { useEntering } from '@/lib/animations';
 
 // The web's Android-browser APK download banner (IS_ANDROID_BROWSER) is web-only —
 // "the React Native app has its own update flow" — so it is intentionally not ported.
@@ -209,6 +210,7 @@ const ICON_WHITE = rgb('white');
 const LEAVE_MS = 300;
 
 export default function Home() {
+  const enter = useEntering();
   const navigate = useNavigate();
   const { notify, value: revealCtx } = useRevealNotifier();
 
@@ -299,7 +301,10 @@ export default function Home() {
             />
 
             <View className="relative px-4 py-24">
-              <Animated.View entering={HERO_ENTER} className="items-center">
+              <Animated.View
+                entering={enter(HERO_ENTER)}
+                className="items-center"
+              >
                 <View className="mb-8 flex-row items-center gap-2 self-center rounded-full border border-primary/20 bg-primary/10 px-4 py-2">
                   <Text className="text-center text-sm font-medium text-primary">
                     A Transformational Journey for Your Child

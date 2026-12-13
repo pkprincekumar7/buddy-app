@@ -13,6 +13,7 @@ import { httpErrorMessage } from '@/lib/apiError';
 import { ApiError } from '@/api/errors';
 import { Button } from '@/components/ui/button';
 import { raw } from '@/theme';
+import { useEntering } from '@/lib/animations';
 
 // The conversational onboarding (build plan 7.5): the chat keeps the answers until the
 // end, then this screen saves all seven in one PUT and goes on to the Personality
@@ -37,6 +38,7 @@ const ERROR_FADE_OUT = new Keyframe({
 const DEEP_BG = { backgroundColor: raw['bg-deep-3'] };
 
 export default function ConversationalOnboarding() {
+  const enter = useEntering();
   const navigate = useNavigate();
   const { childId } = useParams();
   const { user, isAuthenticated, isLoadingAuth } = useAuth();
@@ -182,7 +184,7 @@ export default function ConversationalOnboarding() {
     <View className="flex-1 bg-background">
       <PageBackRow />
       {/* Page content — fades in smoothly */}
-      <Animated.View entering={PAGE_FADE} className="flex-1">
+      <Animated.View entering={enter(PAGE_FADE)} className="flex-1">
         {loadError ? (
           <View className="flex-1 items-center justify-center px-6">
             <Text className="text-center text-base text-muted-foreground">
@@ -221,7 +223,7 @@ export default function ConversationalOnboarding() {
             {saveError !== null && (
               <Animated.View
                 key="save-error"
-                entering={ERROR_FADE_IN}
+                entering={enter(ERROR_FADE_IN)}
                 exiting={ERROR_FADE_OUT}
                 className="absolute inset-0 items-center justify-center gap-4 px-6 pb-20"
                 style={DEEP_BG}

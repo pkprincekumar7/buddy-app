@@ -13,6 +13,8 @@
 //                                                    ROUTE, in order, are exactly EXPECTED;
 //                   FIELD=params                     or another part of each call: params
 //                                                    (the path's {…}), path or query
+//                   WAIT_MS=3000                     keeps asking until they are, for a save
+//                                                    the app sends after a pause (a debounce)
 //   ACTION=calls    ROUTE=…                          output.calls: what the app sent
 //   ACTION=missing                                   fails if a request had no stub
 
@@ -99,8 +101,13 @@ if (action === 'reset') {
 } else if (action === 'sent') {
   const route = arg('ROUTE', '');
   const field = arg('FIELD', 'body');
-  const got = canonical(callsTo(route).map(c => c[field]));
   const want = canonical(JSON.parse(arg('EXPECTED', '[]')));
+  const sentNow = () => canonical(callsTo(route).map(c => c[field]));
+  // No sleep in Maestro's JavaScript: each check is a request to the stand-in, so asking
+  // again until the deadline is the wait.
+  const deadline = Date.now() + Number(arg('WAIT_MS', '0'));
+  let got = sentNow();
+  while (got !== want && Date.now() < deadline) got = sentNow();
   if (got !== want) {
     throw new Error(`${route} was sent ${field} ${got}, expected ${want}`);
   }

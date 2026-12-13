@@ -47,6 +47,7 @@ import {
   type ConversationStep,
   type SummaryItem,
 } from './conversational/flow';
+import { useEntering } from '@/lib/animations';
 
 interface ConversationalOnboardingProps {
   user?: { profile?: Profile | null; email?: string } | null;
@@ -170,6 +171,7 @@ export default function ConversationalOnboarding({
   onContinueToPersonality,
   saving = false,
 }: ConversationalOnboardingProps) {
+  const enter = useEntering();
   const insets = useSafeAreaInsets();
   const [showIntro, setShowIntro] = useState(true);
   const showIntroRef = useRef(true);
@@ -651,7 +653,7 @@ export default function ConversationalOnboarding({
         <View className="shrink-0 items-center px-6 pb-3 pt-8">
           <AnimatedOrb />
           <Animated.Text
-            entering={GREETING_ENTERING}
+            entering={enter(GREETING_ENTERING)}
             className="mt-5 text-[22px] font-medium text-white/60"
           >
             Hello {parentName}!
@@ -663,7 +665,7 @@ export default function ConversationalOnboarding({
           {showThankYou ? (
             <Animated.View
               key="thank-you"
-              entering={thankYouEntering(enterDelay)}
+              entering={enter(thankYouEntering(enterDelay))}
               exiting={THANK_YOU_EXITING}
               className="flex-1 items-center justify-center gap-6 px-6 pb-40"
             >
@@ -692,7 +694,7 @@ export default function ConversationalOnboarding({
           ) : (
             <Animated.View
               key={`step-${currentStep}`}
-              entering={flipEntering(enterDelay)}
+              entering={enter(flipEntering(enterDelay))}
               exiting={FLIP_EXITING}
               className="flex-1 overflow-hidden"
               style={{ backfaceVisibility: 'hidden' }}
@@ -791,7 +793,7 @@ export default function ConversationalOnboarding({
                         {!!selectedChoice && (
                           <Animated.View
                             key={String(selectedChoice)}
-                            entering={SELECTED_PILL_ENTERING}
+                            entering={enter(SELECTED_PILL_ENTERING)}
                             className="rounded-xl bg-info-strong/25 px-4 py-2"
                           >
                             <Text className="text-sm font-medium text-foreground">

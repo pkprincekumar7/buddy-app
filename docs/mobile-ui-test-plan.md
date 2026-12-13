@@ -298,7 +298,8 @@ runs either take turns or use two ports.
   screen when no keyboard is up), so flows don't use it.
 - **Checking a write**: `scripts/stand-in.js` with `ACTION: sent`, a `ROUTE` and the `EXPECTED`
   bodies in order (`'[]'` for none); `FIELD: params` compares the path's `{…}` instead, for a
-  `DELETE` (which child).
+  `DELETE` (which child). `WAIT_MS` keeps asking until the bodies match, for a save the app
+  sends after a pause: the screen shows the change first (TRN-04, `WAIT_MS: '5000'`).
 - **Waiting**: `extendedWaitUntil` for something only the next screen has, and
   `waitForAnimationToEnd` after a screen change. Never a fixed wait.
 
@@ -460,6 +461,11 @@ native modules of its own.
 | Android: "Preparing profile" (the orb's label while it waits) isn't found | A disabled `Pressable`'s label isn't in Android's accessibility tree | The flow waits for the heading, "Preparing Asha's profile", on both platforms |
 | DIS-02: "See Asha's results" never shows | A personality viewed before opens on the results, not the reveal; and `childDiscovered` has Discover done, so no `viewed` is sent | The flow starts on the results and reaches the reveal with Replay; `discoverFirstVisit` has Discover not done until `viewed` |
 | The emulator runs an old debug build ("Unable to load script") | Started with `-no-snapshot-save`, it boots the saved snapshot: an app installed since is gone | `MAESTRO_APP=<apk>` installs the Release test build again (or build again) |
+| In CI, pages are blank below the header and the Back row (the chat, the child profile step, the 6 pillars, the profile results), so 4–5 of the 15 Android smoke flows failed, a different set each run | `android-emulator-runner` turns the emulator's animations off (`disable-animations: true`), which Reanimated treats as reduced motion. Under it, Reanimated left `entering` animations at their first frame, opacity 0. **A real app bug** for anyone with Android's "Remove animations" on. Locally, with animations on, every flow passed | Reanimated 4.7.2, a patch release with upstream Android `entering` fixes (#10811 and others), fixed the animations that start after a screen is open, but not those that start as it opens (the chat's page fade, the profile cards). So every `entering` goes through `useEntering()` (`src/lib/animations.ts`), which drops it under reduced motion: the view just appears; `useEntering.test.ts` fails on an `entering` without it. CI keeps animations off, so it covers reduced motion; local runs cover animations on. To run locally with animations off: `adb shell settings put global window_animation_scale 0` (and `transition_animation_scale`, `animator_duration_scale`), then set all three back to 1 |
+| In CI, "Start Asha's 90 days" isn't found on Transform (childMidway, both platforms) | The button ends a long page, and a CI device scrolls slowly: 30 s wasn't enough scrolls | `timeout: 120000` on that scroll in childMidway, TRN-02 and TRN-05. Maestro stops as soon as it finds the button, so it costs nothing on a fast device |
+| In CI, the iOS smoke job was cancelled after 12 flows | The timeout was 75 min; the run needs about 85 (setup 7, the Release build 45, the flows about 30) | The smoke set's timeout is 120 min (`maestro.yml`) |
+| TRN-04 on iOS: `PATCH /children/{id}/transform was sent body []` | The count ("1 / 20") shows at once; the save goes out 600 ms later (`PATCH_DEBOUNCE_MS` in `useNinetyDayPlan.ts`, so quick taps make one save). A fast device checked before it went | `ACTION: sent` takes `WAIT_MS` and keeps asking until the bodies match; TRN-04 waits up to 5 s |
+| The iOS debug build fails to link: "Undefined symbols … facebook::react::Sealable", from Expo, SVG, gesture handler and Reanimated | React Native's core comes prebuilt (`Pods/React-Core-prebuilt`), and a build swaps in the Debug or Release flavour, noting it in `.last_build_configuration`. After a Release test build, the note was gone after `pod install` (here for Reanimated 4.7.2; most likely it cleared it), and with no note the script takes the flavour on disk for Debug, so a debug build linked the Release core. Local only: CI starts clean and builds Release | Hermes has the same swap (`Pods/hermes-engine`); with only the core fixed, the app built but stopped at launch ("Symbol not found: …CDPDebugAPI…" in `hermesvm`). Mark both as Release, then build again, and the build swaps the Debug ones in: `printf Release > frontend-app/ios/Pods/React-Core-prebuilt/.last_build_configuration` and `printf Release > frontend-app/ios/Pods/hermes-engine/.last_build_configuration` |
 
 **Expected** (known for this setup, not hit yet):
 
@@ -571,7 +577,7 @@ How it's wired, and why:
 - **Concurrency per job**, `maestro-<platform>-<suite>-<ref>`, with no workflow-level group:
   `github.workflow` in a called workflow is the caller's, and a group built from it would clash
   with `check.yml`'s. A newer smoke run cancels an older one; a second full run waits.
-- **Timeout** 75 min for the smoke set, 300 for every flow.
+- **Timeout** 120 min for the smoke set, 300 for every flow.
 - **The default branch decides.** GitHub offers Run workflow, and runs a schedule, only for
   workflows in the default branch (`main`), and a scheduled run uses `main`'s code. Until
   `maestro.yml` is merged to `main`, only the smoke sets run (from `check.yml`, on pull requests,
@@ -609,10 +615,10 @@ What this means for each job:
 
 | Job | Public repository | Private repository |
 |---|---|---|
-| Android smoke (`MAESTRO_ANDROID_SMOKE`) | Free | ~40 min a pull request from the allowance, about 50 a month on GitHub Free with nothing else running. The other `check.yml` jobs share the same allowance, so watch it |
-| iOS smoke (`MAESTRO_IOS_SMOKE`) | Free, but macOS runners queue (5 at a time) | ~40 macOS min, ~400 counted, a pull request: about 5 a month on GitHub Free. Turn it off, and run iOS by hand before a release |
+| Android smoke (`MAESTRO_ANDROID_SMOKE`) | Free | ~50 min a pull request from the allowance (measured), about 40 a month on GitHub Free with nothing else running. The other `check.yml` jobs share the same allowance, so watch it |
+| iOS smoke (`MAESTRO_IOS_SMOKE`) | Free, but macOS runners queue (5 at a time) | ~85 macOS min (the build and 12 flows measured, the rest estimated), ~850 counted, a pull request: about 2 a month on GitHub Free. Turn it off, and run iOS by hand before a release |
 | Android every flow, weekly (`MAESTRO_ANDROID_FULL_WEEKLY`) | Free | ~3 h a run, ~720 min a month: about a third of GitHub Free's allowance |
-| iOS every flow, weekly (`MAESTRO_IOS_FULL_WEEKLY`) | Free | ~2 h a run, ~4,800 counted a month: more than the allowance on its own. Turn it off |
+| iOS every flow, weekly (`MAESTRO_IOS_FULL_WEEKLY`) | Free | ~3 h a run, ~7,200 counted a month: more than the allowance on its own. Turn it off |
 
 Rules for both:
 

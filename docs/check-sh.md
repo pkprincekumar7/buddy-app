@@ -114,12 +114,22 @@ which `check.sh` doesn't read.
 | A few flows on iOS, as CI builds it | `MAESTRO_BUILD=release MAESTRO_FLOWS="flows/release flows/auth" ./check.sh maestro-ios` |
 | The Android Release test build, then its flows | `MAESTRO_BUILD_ONLY=1 ./check.sh maestro-android`, then `MAESTRO_APP=frontend-app/android/app/build/outputs/apk/release/app-arm64-v8a-release.apk ./check.sh maestro-android` |
 
-## Maestro times (measured on a Mac)
+## How long it takes
+
+Measured on an Apple-silicon Mac, 2026-12-13, with warm caches, unless marked as an estimate.
 
 | Run | Time |
 |---|---|
+| `./check.sh`, with mongo and valkey running | **about 30 min** (25 min with the backend tests skipped, plus 6.5 min for `backend-test`) |
+| `./check.sh backend-test` | 6.5 min |
+| A first run, or after dependency changes | about 45–60 min, *estimate*: the venvs, `npm ci`, `yarn install`, Playwright's Chromium (~290 MB), Trivy's databases and the 9 service images built without Docker's layer cache, so it depends on the network |
+| `./check.sh --parallel` | about 15–20 min, *estimate, not timed*: the slowest groups (`playwright`, `images`, `terraform`) set it, and they compete for CPU and Docker |
 | The smoke set, Release test build | iOS ~14 min, Android ~18 min (the build included) |
-| Every flow | iOS ~75 min, Android ~110 min |
+| Every flow (`MAESTRO_SUITE=full`) | iOS ~75 min, Android ~110 min |
+
+A plain `./check.sh` leaves out the Maestro groups and `e2e`; each one switched on adds its own
+time. Start the databases first (`docker compose up -d mongo valkey`): without them the backend
+tests skip and their coverage checks fail.
 
 ## What `check.sh` doesn't run
 

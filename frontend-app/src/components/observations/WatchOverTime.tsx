@@ -15,6 +15,7 @@ import {
   metaLabel,
   swapIn,
 } from './styles';
+import { useEntering } from '@/lib/animations';
 
 const PANEL_GRADIENT = css(
   'linear-gradient(165deg,rgb(var(--constellation-panel-b-rgb) / .9),rgb(var(--constellation-navy-panel2-rgb) / .9))',
@@ -42,6 +43,7 @@ export default function WatchOverTime({
   childName: string;
   childGender: string;
 }) {
+  const enter = useEntering();
   return (
     <Animated.View {...fadeUp(0.2)} style={{ marginTop: 52 }}>
       <View className="items-center">
@@ -130,7 +132,7 @@ export default function WatchOverTime({
       <View style={{ marginTop: 22 }}>
         <Animated.View
           key={activeSpan.label}
-          entering={PANEL_ENTERING}
+          entering={enter(PANEL_ENTERING)}
           style={{
             borderRadius: 22,
             paddingVertical: 26,
