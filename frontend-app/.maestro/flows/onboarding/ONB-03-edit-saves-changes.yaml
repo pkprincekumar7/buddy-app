@@ -1,0 +1,49 @@
+# ONB-03: a finished child's pencil opens the form filled in; Save changes sends the form once
+# and goes back, the chat untouched.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- extendedWaitUntil:
+    visible: Edit Asha's profile
+    timeout: 15000
+- tapOn: Edit Asha's profile
+- extendedWaitUntil:
+    visible: Tell us about your child
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: child-school
+    direction: DOWN
+- tapOn:
+    id: child-school
+- eraseText: 30
+- inputText: Hill School
+- pressKey: Enter
+- scrollUntilVisible:
+    element: Save changes
+    direction: DOWN
+- tapOn: Save changes
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 20000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PATCH /children/{id}
+      EXPECTED: '[{"name":"Asha","age":9,"gender":"Female","school":"Hill School","avatar_id":"avatar_1"}]'
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PUT /children/{id}/onboarding
+      EXPECTED: '[]'
+- runFlow: ../../subflows/finish.yaml

@@ -110,6 +110,7 @@ export default function Register() {
           </Label>
           <FormInput
             accessibilityLabel="First name"
+            testID="reg-first-name"
             accessibilityLabelledBy="reg-first-name"
             autoComplete="given-name"
             textContentType="givenName"
@@ -159,6 +160,7 @@ export default function Register() {
           </Label>
           <FormInput
             accessibilityLabel="Username (email)"
+            testID="reg-email"
             accessibilityLabelledBy="reg-email"
             keyboardType="email-address"
             autoCapitalize="none"
@@ -178,6 +180,7 @@ export default function Register() {
             value={countryCode}
             onChange={setCountryCode}
             accessibilityLabel="Country"
+            testID="reg-country"
           />
           <Text className="mt-1 text-xs text-muted-foreground">
             Determines where your data is stored to comply with local privacy
@@ -214,6 +217,7 @@ export default function Register() {
           </Label>
           <FormInput
             accessibilityLabel="Password"
+            testID="reg-password"
             accessibilityLabelledBy="reg-password"
             secureTextEntry
             autoCapitalize="none"
@@ -231,6 +235,7 @@ export default function Register() {
           </Label>
           <FormInput
             accessibilityLabel="Confirm password"
+            testID="reg-confirm"
             accessibilityLabelledBy="reg-confirm"
             secureTextEntry
             autoCapitalize="none"

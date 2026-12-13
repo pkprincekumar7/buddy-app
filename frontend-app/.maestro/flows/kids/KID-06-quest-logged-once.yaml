@@ -1,0 +1,25 @@
+# KID-06: Transform's I did it today logs the next quest once (quest 1 is done today).
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- runFlow: ../../subflows/child-view.yaml
+- tapOn:
+    id: circle-transform
+- extendedWaitUntil:
+    visible: Your quests
+    timeout: 30000
+- tapOn: I did it today
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/transform/quests/log
+      EXPECTED: '[{"interest":"drawing","quest":1}]'
+- runFlow: ../../subflows/finish.yaml

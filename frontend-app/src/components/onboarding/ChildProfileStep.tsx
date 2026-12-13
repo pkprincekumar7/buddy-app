@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
+  InputAccessoryView,
+  Keyboard,
+  Platform,
   Text,
   TextInput,
   View,
@@ -83,6 +86,8 @@ const CHECK_ICON = rgb('white');
 const NO_TRACKING = { letterSpacing: 0 };
 
 // ── Field input ───────────────────────────────────────────────────────────────
+
+const AGE_KEYBOARD_BAR = 'child-age-keyboard';
 
 function FieldInput({
   hasError,
@@ -493,6 +498,7 @@ export default function ChildProfileStep({
                 value={form.name}
                 onChangeText={v => setField('name', v)}
                 placeholder="Arjun"
+                testID="child-name"
                 accessibilityLabel="Child's name"
                 autoCapitalize="words"
                 hasError={!!errors.name}
@@ -512,9 +518,31 @@ export default function ChildProfileStep({
                 onChangeText={v => setField('age', v)}
                 placeholder="8"
                 keyboardType="number-pad"
+                testID="child-age"
                 accessibilityLabel="Age"
                 hasError={!!errors.age}
+                inputAccessoryViewID={
+                  Platform.OS === 'ios' ? AGE_KEYBOARD_BAR : undefined
+                }
               />
+              {/* iOS's number pad has no return key: a Done bar above it closes it. */}
+              {Platform.OS === 'ios' && (
+                <InputAccessoryView nativeID={AGE_KEYBOARD_BAR}>
+                  <View className="flex-row justify-end border-t border-edge-md bg-surface-input px-4 py-2">
+                    <Pressable
+                      onPress={() => Keyboard.dismiss()}
+                      accessibilityRole="button"
+                      accessibilityLabel="Done"
+                      testID="child-age-done"
+                      hitSlop={8}
+                    >
+                      <Text className="text-base font-semibold text-primary">
+                        Done
+                      </Text>
+                    </Pressable>
+                  </View>
+                </InputAccessoryView>
+              )}
               {errors.age && (
                 <Text className="text-[10px] text-error">{errors.age}</Text>
               )}
@@ -582,6 +610,7 @@ export default function ChildProfileStep({
               value={form.school}
               onChangeText={v => setField('school', v)}
               placeholder="Greenfield International"
+              testID="child-school"
               accessibilityLabel="School (optional)"
             />
           </View>

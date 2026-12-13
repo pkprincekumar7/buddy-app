@@ -1,0 +1,39 @@
+# ACC-03: Sign out of all devices asks first, then ends every session and opens Login.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: Address line 1
+    timeout: 15000
+# Down to the next card, so the button is on screen too, not only the card's heading.
+- scrollUntilVisible:
+    element: Deletes this account.*
+    direction: DOWN
+- tapOn:
+    text: Sign out of all devices
+    index: 1
+- extendedWaitUntil:
+    visible: Sign out of all devices\?
+    timeout: 10000
+- tapOn: Sign out everywhere
+- extendedWaitUntil:
+    visible:
+      id: login-email
+    timeout: 15000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /auth/logout-all
+      FIELD: path
+      EXPECTED: '["/auth/logout-all"]'
+- runFlow: ../../subflows/finish.yaml

@@ -3,19 +3,19 @@
 A plan for automated tests that run the mobile app (`frontend-app/`) on the iOS Simulator and
 an Android emulator and drive its UI flows end to end with [Maestro](https://maestro.dev), the
 way the web app's Playwright suite does in a browser ([web-ui-test-plan.md](web-ui-test-plan.md)).
-Nothing is built yet; this plan is the starting point.
+Phases 0 to 5 are built: the stand-in, the test build, the 15-flow smoke set, 13 navigation and child view flows, 16 write flows, 7 state flows, 11 auth and admin flows and 11 generation and Discover flows (73 in all) pass on both platforms. Phase 6 added CI: `maestro-android` runs on every push and pull request (the smoke set; every flow weekly), `maestro-ios` is written but off, and `./check.sh maestro-android` / `maestro-ios` run them locally.
 
 **Status** (kept current as phases land; the per-row state goes in `frontend-app/.maestro/FLOWS.md`):
 
 | Phase | State |
 |---|---|
-| 0. Foundation | not started |
-| 1. Smoke set | not started |
-| 2. Navigation and child view | not started |
-| 3. Writes | not started |
-| 4. States | not started |
-| 5. Auth and admin | not started |
-| 6. CI | not started |
+| 0. Foundation | **done** 2026-12-12: 5 smoke flows pass on iOS and Android |
+| 1. Smoke set | **done** 2026-12-12: 15 smoke flows (9 scenarios, 6 journeys) pass on iOS and Android |
+| 2. Navigation and child view | **done** 2026-12-12: 13 flows (NAV-02 to NAV-07, KID-03, 06, 07, 08), full suite, on iOS and Android |
+| 3. Writes | **done** 2026-12-12: 16 flows (ONB-01, 03; GRW-01, 02; TRN-02, 04, 05; REL-02; CON-01, 02; ACC-01 to 05), each write checked against what was sent, on iOS and Android |
+| 4. States | **done** 2026-12-12: 7 flows (ALL-03: failed loads and Try again, circle_locked, child_not_found, the loader, offline) on iOS and Android |
+| 5. Auth and admin | **done** 2026-12-13: 11 flows (AUTH-02, 05, 06; ADM-01, 02) on iOS and Android |
+| 6. CI | **done** 2026-12-13 locally: the `maestro-android` / `maestro-ios` groups in `check.sh`, the `maestro-android` job (on) and `maestro-ios` job (off) in `check.yml`, the Release test build on both platforms (smoke set 15/15 on each), the stand-in's typecheck. The review after it added 11 flows (DIS-01, 02, 03; GRW-03; REL-01, with its busy check and deadline; KID-02), 73 in all, on iOS and Android, and `frontend-app/TESTING.md`. The first CI run is still to come |
 
 Contents
 
@@ -92,35 +92,39 @@ that depends on the OS, in Maestro. Don't test the same thing twice at length.
 
 ## 3. Tools and versions
 
-What this machine has (checked 2026-11-17):
+What this machine has (checked 2026-12-12, phase 0):
 
 | Tool | State | Note |
 |---|---|---|
-| Xcode | 26.3, installed | 6 iPhone simulators available |
+| Xcode | 26.3, installed | iPhone simulators on iOS 26.3; phase 0 ran on `iPhone 17` |
+| CocoaPods | 1.16.2 (as `Podfile.lock`) | `cd frontend-app/ios && pod install` once, before the first iOS build |
 | Android SDK | installed (`~/Library/Android/sdk`) | an emulator image (android-37) and a `Pixel_10` AVD |
-| `adb`, `emulator` | in the SDK, **not on `PATH`** | add `$ANDROID_HOME/platform-tools` and `$ANDROID_HOME/emulator` |
+| `adb`, `emulator` | in the SDK, **not on `PATH`** | `scripts/maestro.sh` adds them from `$ANDROID_HOME` |
 | Java | OpenJDK 17 | what Gradle and Maestro need |
-| Maestro CLI | **not installed** | a download: install with its official script, pinned to one version, recorded here |
+| Node | 22.23 | runs the stand-in with its own TypeScript support (below) |
+| Maestro CLI | **2.13.0**, in `~/.maestro` | the pinned version; `scripts/maestro.sh` adds `~/.maestro/bin` to `PATH` and turns off Maestro's usage analytics (`MAESTRO_CLI_NO_ANALYTICS=1`) |
 
-The app: Expo ~56, React Native 0.85.3, bundle and application ID `com.superpowerapp` on both
+The app: Expo ~58.1, React Native 0.88.1, bundle and application ID `com.superpowerapp` on both
 platforms. `react-native-config` reads its settings (`API_URL`, `GOOGLE_CLIENT_ID`,
-`IOS_CLIENT_ID`, `CDN_BASE_URL`) from an env file **at build time**, so the test build has its
-own file (section 4).
+`IOS_CLIENT_ID`, `CDN_BASE_URL`, `E2E`) from an env file **at build time**, so the test build has
+its own file (section 4).
 
-Install (phase 0, each download agreed first):
+Install Maestro (once per machine, a download of about 333 MB from GitHub):
 
 ```bash
 # Pin the version: the install script reads MAESTRO_VERSION, so set it before running it.
-export MAESTRO_VERSION=<x.y.z>
+export MAESTRO_VERSION=2.13.0
 curl -fsSL "https://get.maestro.mobile.dev" | bash
-export PATH="$PATH:$HOME/.maestro/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator"
-maestro --version
+~/.maestro/bin/maestro --version
 ```
 
-The stand-in server (section 5) is TypeScript that imports the web suite's data, which Node 24
-can't run by itself (extensionless imports, `private readonly` constructor parameters). Try
-Vite's own `runnerImport` first (the web app has Vite 8.1.6); otherwise add `tsx` as a dev
-dependency (a download).
+The script also adds `~/.maestro/bin` to `PATH` in `~/.zshrc` and `~/.bash_profile`;
+`scripts/maestro.sh` doesn't depend on that.
+
+The stand-in server (section 5) is TypeScript that imports the web suite's data. Node 22 runs it
+with no new dependency: `--experimental-transform-types` handles the `private readonly`
+constructor parameters, and a small resolve hook (`e2e-stand-in/hooks.mjs`) adds the `.ts` the
+web data's imports leave out.
 
 ---
 
@@ -130,21 +134,30 @@ dependency (a download).
 frontend-app/
   .env.e2e                     the test build's settings: API_URL at the stand-in, no secrets (committed)
   .maestro/
-    config.yaml                flow order, tags (smoke, nav, writes, states, auth)
+    config.yaml                the flows to run (flows/**); the smoke set is the flows tagged `smoke`
     FLOWS.md                   the inventory (section 8), each row's flow file
     flows/
       smoke/                   one flow per scenario: the main screen loads
-      nav/  onboarding/  discover/  grow/  transform/  release/  connect/  kids/  account/  auth/  states/
+      nav/  onboarding/  discover/  grow/  transform/  release/  connect/  kids/  account/  admin/  auth/  states/
     subflows/
       start.yaml               choose a scenario, clear the app's data, launch it
-      sign-in.yaml             email and password → Home
+      sign-in.yaml             email and password → the first screen
+      finish.yaml              fail if a request had no stub
       child-view.yaml          switch to the child view
+      to-circles.yaml          Home → the orb → the circles
+      hide-keyboard.yaml       close the keyboard with a tap on a plain text
+      register.yaml            fill in Register (not sent)
     scripts/
       stand-in.js              Maestro runScript helpers: pick a scenario, fail a route, read what was sent
   e2e-stand-in/
-    server.ts                  the stand-in API (section 5)
+    server.mts                 the stand-in API (section 5)
+    register.mjs, hooks.mjs    let Node load the web data's extensionless imports
+    tsconfig.json              its typecheck, run by frontend's `npm run typecheck`
+  android/app/src/e2e/         the Release test build's plain-HTTP exception, local addresses only
+  TESTING.md                   the commands to run the tests
 scripts/
   maestro.sh                   start the stand-in, build if needed, run the flows on one platform
+  ci-install-maestro.sh        CI: the pinned Maestro release, checked against its SHA-256
 ```
 
 **The test build.** `ENVFILE=.env.e2e` selects the file `react-native-config` reads:
@@ -154,7 +167,21 @@ API_URL=http://localhost:5299
 CDN_BASE_URL=http://localhost:5299
 GOOGLE_CLIENT_ID=test-client-id.apps.example.test
 IOS_CLIENT_ID=test-client-id.apps.example.test
+E2E=1
+POLL_TIMEOUT_MS=45000
 ```
+
+`E2E=1` makes `index.js` hide the debug build's LogBox banners, which can cover a button a flow
+taps, makes `android/app/build.gradle` add the Release test build's plain-HTTP exception
+(below), and lets `src/lib/env.ts` read `POLL_TIMEOUT_MS`. Nothing else reads it.
+
+`POLL_TIMEOUT_MS` is how long a generation is polled before the app gives up: 45 s in the test
+build instead of 5 minutes, so REL-01's deadline flow doesn't wait 5 minutes (Maestro can't fake
+the app's clock). It applies to the Grow, Release and Transform generations (`api/polling.ts`); the personality's
+own poll (`api/discover.ts`) keeps its 5 minutes. Those generations end within a few polls in the
+flows (~5–10 s), so 45 s leaves a slow CI emulator room. `env.ts` ignores it unless `E2E=1`, so no other build can change the deadline;
+`pollTimeout.test.ts` pins that. Like every `react-native-config` value it's fixed when the app
+is built: change it, and rebuild the test build.
 
 On Android, `src/lib/env.ts` turns `localhost` in `API_URL` into `10.0.2.2` (the host as the
 emulator sees it), but **not** in `CDN_BASE_URL`: there, `localhost` stays the emulator itself,
@@ -168,10 +195,29 @@ keystore):
 
 | Platform | Locally | CI |
 |---|---|---|
-| iOS | `ENVFILE=.env.e2e yarn ios --simulator "iPhone 17"` (debug, with Metro) | a Release build for the simulator, JS bundled in, no Metro |
-| Android | `ENVFILE=.env.e2e yarn android` (debug, with Metro) | `./gradlew assembleRelease` with the e2e env, JS bundled in |
+| iOS | `scripts/maestro.sh ios`: `ENVFILE=.env.e2e react-native run-ios --udid <booted> --no-packager` (debug, with Metro) | `MAESTRO_BUILD=release`: `react-native run-ios --mode Release`, JS bundled in, no Metro |
+| Android | `scripts/maestro.sh android`: `ENVFILE=.env.e2e react-native run-android --deviceId <serial> --no-packager --active-arch-only` (debug, with Metro) | `MAESTRO_BUILD_ONLY=1 MAESTRO_ABI=x86_64`: `ENVFILE=.env.e2e ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 -PsplitAbis=x86_64`, JS bundled in; then `MAESTRO_APP=<apk>` installs it on the emulator |
+
+A Release build allows no plain HTTP on Android, so the test build's Release variant adds
+`android/app/src/e2e/` (a network security config allowing plain HTTP to `10.0.2.2`,
+`localhost` and `127.0.0.1` only). `app/build.gradle` adds it only when the env file sets
+`E2E=1`, which only `.env.e2e` does: no other build, the store build's included, changes. On iOS
+the app's `NSAllowsLocalNetworking` already allows `localhost` and nothing else in plain HTTP.
+`-PsplitAbis` picks the APK's ABI (default `arm64-v8a`, the store build's): CI's emulator is x86_64.
+
+The test build and a developer's own build share the bundle ID, so each replaces the other on
+the device: after a Maestro run, `yarn ios` or `yarn android` builds the dev app again. Phase 0
+checked that the iOS build picks up `.env.e2e`: the app's first requests reached the stand-in.
 
 The developer's own `.env` is never read or changed by the tests.
+
+`scripts/maestro.sh` options (environment variables): `MAESTRO_SUITE=full` (every flow; default
+the smoke set), `MAESTRO_BUILD=release` (the Release test build, no Metro), `MAESTRO_BUILD_ONLY=1`
+(Android: build the Release APK and stop, no device needed), `MAESTRO_APP=<.apk or .app>`
+(install that Release test build instead of building), `MAESTRO_SKIP_BUILD=1` (use the test build already installed, for JS-only
+changes, which Metro reloads), `MAESTRO_DEVICE=<id>`, and `MAESTRO_FLOWS="flows/auth …"` (only
+these flows, relative to `frontend-app/.maestro`, to rerun one while fixing it). Reports and
+logs go to `frontend-app/build/maestro/<platform>/`.
 
 ---
 
@@ -183,8 +229,9 @@ both apps are tested against the same answers:
 
 - `frontend/e2e/data/` (builders, scenarios, `GrowServer`, `KidServer`, `TransformServer`) is
   shared as it is.
-- The route matching in `frontend/e2e/fixtures.ts` (`matcherOf`, `match`, `resolve`) moves into
-  `frontend/e2e/data/match.ts`, used by the Playwright fixture and by this server: one copy.
+- The route matching (`matchersOf`, `match`, `resolve`) and the stub types are in
+  `frontend/e2e/data/match.ts`, used by the Playwright fixture and by this server: one copy
+  (`fixtures.ts` re-exports the types, so the specs are unchanged).
 - A request no stub answers gets a 501 and is listed, and the flow fails on it (as the web
   fixture's teardown does).
 - `/app-assets/**` gets a 404, so the stage splashes skip at once (as on the web).
@@ -194,19 +241,32 @@ both apps are tested against the same answers:
 
 | Route | Does |
 |---|---|
-| `POST /__e2e/reset {scenario}` | a fresh scenario (`everythingDone`, `newParent`, `childInSetup`, …), the call log emptied |
-| `POST /__e2e/fail {route, status, detail, once}` | a route answers an error, always or once |
+| `POST /__e2e/reset {scenario, with}` | a fresh scenario (`everythingDone`, `newParent`, `childInSetup`, …) and its behaviours (`with`: `chatSaves`, `newChildStartsChat`, `childDeletes`, `growReflects`, `growGenerates`, `growGenerationFailsOnce`, `transformStarts`, `transformWithPlan`, `discoverFirstVisit`, `personalityGenerates`, `personalityFailed`, `observationsGenerate`, `observationsFailOnce`, `observationsBusyCheck`, `observationsNeverFinish`, `kidPowersFresh`, `kidPowersSixOpened`), the call log emptied, online |
+| `POST /__e2e/fail {route, status, detail, once, times}` | a route answers an error, always, once, or `times` times |
 | `POST /__e2e/slow {route, ms}` | holds a reply, to see a loading state |
+| `POST /__e2e/finish` | a generation a behaviour holds (`personalityGenerates`) finishes at its next poll: a count of polls would race a slow device |
+| `POST /__e2e/offline {on}` | drops every API request's connection while on, as no network would |
 | `GET /__e2e/calls?route=…` | the requests answered, with their bodies, to check what a write sent |
+| `GET /__e2e/missing` | the requests no stub answered (`finish.yaml` fails the flow on any) |
+| `GET /__e2e/health` | 200 once it listens (`scripts/maestro.sh` waits for it) |
 
 The mobile app's auth differs from the web's (`src/api/client.ts`): it reads `access_token` and
 `refresh_token` from the **bodies** of login, register and refresh, stores them in the iOS
 Keychain or Android Keystore (`expo-secure-store`), sends `Authorization: Bearer <access>` on
 every call, and on a 401 sends the refresh token as the Bearer to `/auth/refresh`. The web's
 `aToken()` builder returns only `{ status: 'ok' }` (the web uses cookies), so the stand-in adds
-fake tokens to those three answers, and its session check accepts the Bearer header instead of
-a cookie. Both fields are optional in `TokenResponse`, so the shared builder can take them
-without breaking the web suite.
+fake tokens to those answers, and its session check accepts the Bearer header instead of a
+cookie. As built in phase 0:
+
+- Login, register and Google sign-in answer in **every** scenario, with any email and password:
+  the app starts with no session (`start.yaml` clears its data), so a signed-in scenario is
+  reached through Login, as a real launch is.
+- Their success bodies, and the refresh's, get a fixed pair (`e2e-access-token`,
+  `e2e-refresh-token`). Any other route without that access token as the Bearer gets 401, and
+  the refresh without that refresh token too; a scenario's own refresh stub still decides what a
+  valid refresh gets (an ended session, a locked account).
+- The shared builder `aToken()` is unchanged: the server adds the two fields, so the web suite
+  is unaffected.
 
 **Why not the real backend in test mode.** `docker compose --env-file .env --env-file .env.test`
 runs every service against the `mongo` container and Moto, but the LLM keys stay real
@@ -220,16 +280,25 @@ runs either take turns or use two ports.
 
 ## 6. Subflows and helpers
 
-- **`start.yaml`**: `runScript` to reset the scenario, then `launchApp` with `clearState: true`
-  (a fresh install's storage) and the permissions the flow needs (`permissions: { microphone:
-  allow }` or `deny`), so no system prompt interrupts a flow. On iOS also `clearKeychain`:
-  the tokens live in the Keychain, which `clearState` leaves, so a flow would otherwise start
-  signed in as the last one ended.
-- **`sign-in.yaml`**: type the stand-in's test email and password on Login, tap Sign in, wait
-  for Home. Every signed-in flow starts with it (a few seconds).
-- **`child-view.yaml`**: switch to the child view through the profile menu.
-- **Checking a write**: a `runScript` reads `/__e2e/calls` and sets an output that
-  `assertTrue` checks, for example that the chat's save sent all seven answers once.
+- **`start.yaml`** (input `SCENARIO`): `runScript` to reset the scenario, then `launchApp` with
+  `clearState: true` (a fresh install's storage) and `permissions: { all: deny }`, so no system
+  prompt interrupts a flow; a flow that needs one allowed (the microphone, photos) will pass its
+  own. On iOS also `clearKeychain` first: the tokens live in the Keychain, which `clearState`
+  leaves (the app also forgets a pair from before a fresh install, `src/api/client.ts`).
+- **`sign-in.yaml`**: type the test email and password on Login (`testID`s `login-email`,
+  `login-password`), submit with the keyboard's Go key, wait for the form to go, and on iOS
+  dismiss the "Save Password?" sheet if it comes. The caller waits for its own first screen.
+- **`finish.yaml`**: every flow ends with it; it fails the flow if a request had no stub, as the
+  web fixture's teardown does.
+- **`child-view.yaml`**: switch to the child view through the profile menu, and wait for its hub.
+- **`to-circles.yaml`**: from Home, Continue Your Journey, then the orb, and wait for the six
+  circles (`testID`s `circle-discover` … `circle-start-again`).
+- **`hide-keyboard.yaml`** (input `TEXT`): close the keyboard by tapping a plain text. Maestro's
+  own `hideKeyboard` presses Go on iOS (which submits) and Back on Android (which leaves the
+  screen when no keyboard is up), so flows don't use it.
+- **Checking a write**: `scripts/stand-in.js` with `ACTION: sent`, a `ROUTE` and the `EXPECTED`
+  bodies in order (`'[]'` for none); `FIELD: params` compares the path's `{…}` instead, for a
+  `DELETE` (which child).
 - **Waiting**: `extendedWaitUntil` for something only the next screen has, and
   `waitForAnimationToEnd` after a screen change. Never a fixed wait.
 
@@ -237,7 +306,7 @@ runs either take turns or use two ports.
 
 ## 7. Conventions
 
-- **Find things the way a person does**: by visible text or accessibility label (71 files
+- **Find things the way a person does**: by visible text or accessibility label (73 files
   already set `accessibilityLabel`). Add a `testID` only where there's nothing to read (a game
   board, an icon button): only 5 exist today, and phase 0 adds those the flows need.
 - **One journey per flow**, named for what a person sees, starting with its inventory ID:
@@ -247,7 +316,8 @@ runs either take turns or use two ports.
 - **Each flow starts fresh** (`start.yaml`): any one can run alone.
 - **Assert what was sent** for every write, through `/__e2e/calls`.
 - **No real data**: no copied responses, no real names, emails or photos.
-- **Hide the keyboard** (`hideKeyboard`) before tapping a button below a text field.
+- **Close the keyboard** (`subflows/hide-keyboard.yaml`, not Maestro's `hideKeyboard`, section 6)
+  before tapping a field or button it may cover.
 - **A flow that fails once and passes on retry is a bug to fix**, not to retry.
 
 ---
@@ -293,7 +363,10 @@ platform, and each is run, fixed and run again). By hand, budget about 3–4 wor
 | 6. CI | Section 12: the `maestro-android` and `maestro-ios` groups and flags in `check.sh`, the `maestro-android` job (on) and the `maestro-ios` job (off, behind `MAESTRO_IOS`) in `check.yml` | — | ~30 min, plus one CI run |
 | **Total** | | **~45–50** (the smoke set's flows overlap the later phases') | **~5–8 h** (smoke set alone: ~2 h with phase 0) |
 
-Run time, estimated: the smoke set ~3–5 min per platform; the full suite ~10–20 min per
+Measured in phase 0 (5 smoke flows, debug builds, build skipped): iOS ~2 min, Android ~1.5 min.
+Phase 1 (the 15-flow smoke set): iOS ~12 min, Android ~13 min. Phase 2 (13 flows): iOS ~20 min, Android ~32 min (KID-03 and NAV-07 take ~6 min each there). Phase 3 (16 flows): iOS ~19 min, Android ~30 min (GRW-02 ~4 min on iOS, ~10 min on Android: each Next tap waits for the screen to settle). Phase 4 (7 flows): iOS ~6 min, Android ~9 min. Phase 5 (11 flows): iOS ~10 min, Android ~12 min. Phase 6, the Release test build and the smoke set: Android 18 min (build 6m40s, flows 11m34s), iOS 14 min (flows 11m24s). The 11 flows added after the review: iOS ~11 min, Android ~19 min. The full suite, all phases: iOS ~75 min, Android ~110 min.
+First builds: iOS ~4 min after `pod install`, Android ~15 min (the native C++ libraries); later
+builds ~1–2 min. Run time, estimated: the smoke set ~3–5 min per platform; the full suite ~10–20 min per
 platform, more in CI on a 4-core runner. The commands for each case are in section 12.2.
 
 ---
@@ -347,7 +420,46 @@ native modules of its own.
 
 ## 11. Pitfalls to expect
 
-None found yet; these are the known ones for this setup. Move each to "found" with what fixed it.
+**Found** (phases 0 to 6, with what fixed it):
+
+| Pitfall | Why | What fixed it |
+|---|---|---|
+| The app stops on its first screen: "Property 'ReadableStream' doesn't exist" | Since expo 58.1, Expo installs its own `fetch` in place of React Native's, built on `ReadableStream`, which Hermes doesn't have and nothing in the app installed. Every API call failed, sign-in included, in every build. **A real app bug**: Jest mocks the network, so only a device run could see it | `web-streams-polyfill` (3.3.3, the one Expo tests its fetch with), imported first in `index.js`. It only adds the stream globals that are missing |
+| `tapOn: Sign in` finds nothing after `hideKeyboard` | On iOS, Maestro's `hideKeyboard` presses the keyboard's Go key, which submits the form | `sign-in.yaml` submits with `pressKey: Enter` on both platforms |
+| An iOS flow fails now and then after signing in | iOS offers "Save Password?" in a sheet over the next screen, only sometimes | `sign-in.yaml` waits for the form to go, then taps Not Now if the sheet comes |
+| Android: no request reaches the stand-in; a "Nearby devices" prompt at launch | Android 17 (API 37) asks for the local network permission (`ACCESS_LOCAL_NETWORK`, in the Nearby devices group) before an app reaches a local address such as `10.0.2.2`, and `start.yaml` denies every permission | `start.yaml` allows `android.permission.ACCESS_LOCAL_NETWORK` and denies the rest. Real users aren't affected: production talks to a public HTTPS address |
+| The first iOS build fails or uses old pods | `ios/Pods` isn't committed; `Podfile.lock` was older than `node_modules` | `pod install` once (section 3); it updated `Podfile.lock` to the installed Expo pods |
+| iOS: the profile menu's rows can't be found or tapped | The menu's backdrop and panel were `Pressable`s, which iOS makes one accessible element each, hiding the rows inside from VoiceOver too. **A real app bug** (accessibility) | `accessible={false}` on both in `AppHeader.tsx`, as `GameDialog` does |
+| Android: the chat's input bar is under the keyboard, then gone after the first answer | With edge-to-edge on (targetSdk 35+), `adjustResize` no longer shrinks the window, and the chat's `KeyboardAvoidingView` only acted on iOS. Then, with it on, the next question's view mounted while the keyboard was closing and kept the keyboard's padding, clipping the bar. **A real app bug**: on Android a parent couldn't see what they typed | `ConversationalOnboarding.tsx`: `behavior="padding"` on both platforms, and on Android the answer closes the keyboard first and moves on once it has closed |
+| iOS: the child form's keyboard covers the fields below, and the age's number pad can't be closed | Padding the screen (`KeyboardAvoidingView`) didn't scroll the focused field into view, and the number pad has no return key. **A real app bug** | `Onboarding.tsx`: the form's `PageScroll` has `automaticallyAdjustKeyboardInsets`; `ChildProfileStep.tsx`: a Done bar above the number pad (`InputAccessoryView`, `testID` `child-age-done`), which `ONB-01` taps on iOS |
+| Android: a circle's tap does nothing | The circle's label sits outside the node's touch area, and Maestro taps the text's centre | `testID`s `circle-…` on the node; flows tap those |
+| A tap on "OR PICK AN AVATAR" opens Add Photo | Maestro's text matching ignores case, so it also hit the Add Photo button's "or pick an avatar" | Tap a text that only appears once |
+| iOS: a confirmation dialog opened after another has closed can't be found | Start Again, then Cancel, then the header's Start Over (or the other way round): the second dialog shows, but iOS's accessibility tree has only the app's root, even seconds later. Not `accessibilityViewIsModal` (tried). **Possibly a real accessibility bug**: check with VoiceOver on a device | Not fixed; each flow opens one dialog |
+| "Back to parent view" isn't Home | It opens the child's journey page (`/PersonalityJourney/{id}`), as the web does | Flows wait for that page |
+| A new child's chat opens finished | The `newParent` scenario's onboarding read was the finished one | The stand-in's `newChildStartsChat` behaviour (`/__e2e/reset` `with`) |
+| iOS: the profile menu, opened again after a dialog, can't be found | The same as the dialog after a dialog: a child deleted from the menu, then the menu opened again, shows on screen but only the root is in the accessibility tree. So it's any modal opened after another has closed. **Possibly a real accessibility bug** | Not fixed; `ACC-05` checks Home instead of the menu |
+| A tap on a field's name puts the text in the wrong place | A field's label and its input have the same accessible text, and Maestro taps the first: the label | `index: 1` (the input), or a `testID` |
+| A tap to close the keyboard types a letter | The text tapped was under the keyboard, so the tap hit a key | `hide-keyboard.yaml` with a text above the keyboard |
+| The first letters typed are lost now and then | The text went in while the keyboard was still opening | `waitForAnimationToEnd` after the tap, before `inputText` |
+| A checkbox's state can't be matched | The state is in the element's value, not its text, and `checked:` didn't match on iOS | Check what the state changes instead (`CON-02`: the sent line names the chats) |
+| The ask is saved twice before the plan | `generatePlan` saves the ask again just before asking for the plan, even when the pause's save already sent it (`useNinetyDayPlan.ts`), so the plan is built from the saved words. Deliberate, but one more write than needed | Not changed; `TRN-02` expects both saves |
+| A journey whose later answers depend on what was written | The stand-in answers from fixed data | Behaviours (`/__e2e/reset` `with`): `childDeletes`; `growReflects` and `transformStarts` / `transformWithPlan` use the web suite's `GrowServer` and `TransformServer` |
+| A failed load shows the page anyway | The app's queries retry once on their own (`src/lib/query-client.ts`), so a request failed once is answered by the retry | The stand-in's `fail` takes `TIMES` (`TIMES: '2'` for a query's page) |
+| The page loader can't be found | It was an unnamed `View`, invisible to screen readers too. **A small accessibility gap** | `PageLoader.tsx`: `accessibilityRole="progressbar"`, `accessibilityLabel="Loading"`, `testID` `page-loader` |
+| Offline can't be set on the iOS simulator | Maestro's airplane mode is Android only | The stand-in's `offline` switch drops every API request's connection, which the app sees as no network on both platforms |
+| Register's fields can't be told from their labels | On Register a label is two elements with its text, and on Android the Country label is none, so "the second match" lands on the label on one platform or finds nothing on the other | `testID`s on Register's inputs (`reg-first-name`, `reg-email`, `reg-password`, `reg-confirm`) and the country picker (`reg-country`, a new `testID` prop on `CountrySelect`) |
+| India isn't found in the country list | The list is about 15 screens; at the default 20 s the scroll stops at E, and a fast scroll goes straight past it | `scrollUntilVisible` at its normal speed with `timeout: 90000` (`subflows/register.yaml`) |
+| Android Release build: no request reaches the stand-in | A Release build allows no plain HTTP (React Native sets `usesCleartextTraffic` false for release, after `build.gradle` runs, so it can't be overridden there) | `android/app/src/e2e/`: a network security config allowing plain HTTP to `10.0.2.2`, `localhost` and `127.0.0.1` only, added by `app/build.gradle` only when the env file has `E2E=1`. Checked: the e2e build's merged manifest has it, a store-like build's has none |
+| CI's emulator can't install the Release APK | The ABI split makes only an `arm64-v8a` APK; the emulator on `ubuntu-latest` is x86_64 | `-PsplitAbis=x86_64` (default stays `arm64-v8a`), with `-PreactNativeArchitectures` the same |
+| The stand-in was never type-checked | `frontend-app`'s tsconfig includes `*.ts`, not `.mts`, and the stand-in's types come from the web suite (`@playwright/test`) | `frontend-app/e2e-stand-in/tsconfig.json`, checked by frontend's `npm run typecheck` with the web app's packages |
+| iOS build: "libskia.xcframework/…: No such file or directory" | Skia's podspec copies its prebuilt frameworks into `node_modules` at `pod install` time; a fresh `yarn install` doesn't have them | `pod install` after any reinstall of `node_modules`; the CI job runs it every time, the Pods cache only saves downloads |
+| `pod install`: "Unicode Normalization not appropriate for ASCII-8BIT" | CocoaPods needs a UTF-8 locale | `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8` (set in the CI step too) |
+| DIS-01 on Android: the orb was already open when the flow got there | The job ended after two polls (~4 s); the slower emulator reached the orb later. A count of polls races the device | The stand-in holds the job until the flow calls `POST /__e2e/finish` (`ACTION: finish`), after it has seen the wait |
+| Android: "Preparing profile" (the orb's label while it waits) isn't found | A disabled `Pressable`'s label isn't in Android's accessibility tree | The flow waits for the heading, "Preparing Asha's profile", on both platforms |
+| DIS-02: "See Asha's results" never shows | A personality viewed before opens on the results, not the reveal; and `childDiscovered` has Discover done, so no `viewed` is sent | The flow starts on the results and reaches the reveal with Replay; `discoverFirstVisit` has Discover not done until `viewed` |
+| The emulator runs an old debug build ("Unable to load script") | Started with `-no-snapshot-save`, it boots the saved snapshot: an app installed since is gone | `MAESTRO_APP=<apk>` installs the Release test build again (or build again) |
+
+**Expected** (known for this setup, not hit yet):
 
 | Pitfall | Why | What to do |
 |---|---|---|
@@ -362,6 +474,7 @@ None found yet; these are the known ones for this setup. Move each to "found" wi
 | A flow starts signed in | iOS keeps the Keychain across `clearState`, and the tokens are there | `clearKeychain` in `start.yaml` on iOS |
 | An old `API_URL` in the iOS build | Xcode reuses the pods' generated config | Clean the build after changing `ENVFILE`; check the URL in phase 0 |
 | The real `.env` used by mistake | `react-native-config` reads `.env` by default | Always build with `ENVFILE=.env.e2e`; `scripts/maestro.sh` does it |
+| A changed `.env.e2e` setting has no effect | `react-native-config` values are fixed at build time | Rebuild the test build (`MAESTRO_BUILD=release`, or Android's `MAESTRO_BUILD_ONLY=1`), not `MAESTRO_SKIP_BUILD` |
 
 ---
 
@@ -419,11 +532,17 @@ How the groups behave:
 
 | Job | State | What runs | Note |
 |---|---|---|---|
-| `maestro-android` | **On** | The full suite on an Android emulator on `ubuntu-latest` (hardware acceleration on), with the Release test build | ~20–30 min with the build; its own job, so the web and backend jobs don't wait |
-| `maestro-ios` | **Off** | The full suite on an iOS simulator on a macOS runner | Runs only when the repository variable `MAESTRO_IOS` is `true` (`if: vars.MAESTRO_IOS == 'true'`). To switch it on: repository Settings → Secrets and variables → Actions → Variables → `MAESTRO_IOS` = `true`. To switch it off again, delete the variable or set it to anything else |
+| `maestro-android` | **On** | The smoke set on pushes and pull requests, the full suite on the weekly and manual runs, on an API 35 x86_64 emulator on `ubuntu-latest` (KVM on, `reactivecircus/android-emulator-runner`), with the Release test build, built before the emulator starts | Its own job after `frontend-app-lint`, so the web and backend jobs don't wait. Timeout 75 min (300 for the full suite) |
+| `maestro-ios` | **Off** | The same, on the newest iPhone simulator of `macos-15`'s default Xcode, with the Release test build | Runs only when the repository variable `MAESTRO_IOS` is `true` (`if: vars.MAESTRO_IOS == 'true'`). To switch it on: repository Settings → Secrets and variables → Actions → Variables → `MAESTRO_IOS` = `true`. To switch it off again, delete the variable or set it to anything else |
 
-Results: `maestro test --format junit --output …`, with screenshots of failures kept as
-artifacts, in both jobs.
+Results: `maestro test --format junit --output …`; the report, the stand-in's and the build's
+logs and the screenshots of failed flows are the job's artifact (`maestro-android` /
+`maestro-ios`, kept 7 days). Maestro is the pinned release checked against its SHA-256
+(`scripts/ci-install-maestro.sh`). Neither job is a required status check yet: add
+`maestro-android` to the branch rules once it has passed reliably for a while.
+
+The smoke set rather than the full suite on each change: the full suite takes ~110 min on
+Android locally, and longer on a runner (the weekly run's timeout is 300 min).
 
 **An iOS job that is off can break unnoticed.** Run `./check.sh maestro-ios` on a Mac now and then
 (before a release at the latest), so it still passes when CI switches it on.
@@ -467,4 +586,4 @@ Rules for both:
 - A change to an API's shape changes the shared builders in `frontend/e2e/data/` once, for both
   suites.
 - This file's status table and section 11 change as phases land.
-- Commands to run the flows go into a `frontend-app/TESTING.md`, as `frontend/TESTING.md` does for the web.
+- Commands to run the flows are in `frontend-app/TESTING.md` (done in phase 6), as `frontend/TESTING.md` has the web's.

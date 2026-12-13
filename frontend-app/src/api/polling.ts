@@ -1,5 +1,6 @@
 // Waiting between polls of a generation job, shared by the circle modules.
 
+import { env } from '@/lib/env';
 import { ApiError } from './errors';
 
 /** Polls slow down from `intervalMs` to this, so a long job (or several at once) stays
@@ -66,7 +67,9 @@ export async function runJob(
     signal,
     intervalMs = 2000,
     maxIntervalMs = MAX_INTERVAL_MS,
-    timeoutMs = 5 * 60_000,
+    // 5 minutes (src/lib/env.ts; shorter only in the Maestro test build). The fallback is for
+    // a test that mocks env without it.
+    timeoutMs = env.POLL_TIMEOUT_MS ?? 5 * 60_000,
   }: PollOptions = {},
 ): Promise<'completed' | 'failed'> {
   const { job_id: jobId } = await start();

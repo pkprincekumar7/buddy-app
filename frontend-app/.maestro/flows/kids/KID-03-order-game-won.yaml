@@ -1,0 +1,43 @@
+# KID-03: Discover's Order game played to a win (the stars tapped 1 to 6): You did it!, and
+# Done closes it. Slower than the saved best (7 s), so nothing is saved.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- runFlow: ../../subflows/child-view.yaml
+- tapOn:
+    id: circle-discover
+- extendedWaitUntil:
+    visible: 'Order: play its game'
+    timeout: 30000
+- tapOn: 'Order: play its game'
+- extendedWaitUntil:
+    visible: Tap the stars in order, 1 to 6\.
+    timeout: 10000
+- tapOn: Star 1
+- tapOn: Star 2
+- tapOn: Star 3
+- tapOn: Star 4
+- tapOn: Star 5
+- tapOn: Star 6
+- extendedWaitUntil:
+    visible: You did it!
+    timeout: 10000
+- assertVisible: 'BEST: 7.0S'
+- tapOn: Done
+- extendedWaitUntil:
+    notVisible: You did it!
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/kids/events
+      EXPECTED: '[]'
+- runFlow: ../../subflows/finish.yaml

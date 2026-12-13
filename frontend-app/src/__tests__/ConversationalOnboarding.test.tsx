@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Keyboard, Platform } from 'react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -242,6 +243,72 @@ describe('ConversationalOnboarding', () => {
       '[ConversationalOnboarding] Resume hydration failed:',
       expect.any(Error),
     );
+  });
+
+  describe('on Android, with the keyboard open', () => {
+    const os = Platform.OS;
+    let hide: (() => void) | undefined;
+    const remove = jest.fn();
+    beforeEach(() => {
+      Platform.OS = 'android';
+      hide = undefined;
+      remove.mockReset();
+      jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+      jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+      jest.spyOn(Keyboard, 'addListener').mockImplementation(((
+        _event: string,
+        fn: () => void,
+      ) => {
+        hide = fn;
+        return { remove };
+      }) as never);
+    });
+    afterEach(() => {
+      Platform.OS = os;
+      jest.restoreAllMocks();
+    });
+
+    async function send(text: string) {
+      fireEvent.changeText(screen.getByLabelText(/^e\.g\./), text);
+      fireEvent.press(screen.getByLabelText('Send'));
+      await act(async () => {});
+    }
+
+    it('closes the keyboard first, and the answer goes on once it has closed', async () => {
+      mockDraft.mockResolvedValue(CHILD);
+      await setup();
+      await send('Kind');
+      expect(Keyboard.dismiss).toHaveBeenCalledTimes(1);
+      expect(question()).toContain('what makes Arjun unique');
+      act(() => hide?.());
+      await nextQuestion();
+      expect(question()).toContain('top 3 hobbies where Arjun');
+      expect(remove).toHaveBeenCalled();
+    });
+
+    it('with no close event, the answer still goes on', async () => {
+      mockDraft.mockResolvedValue(CHILD);
+      await setup();
+      await send('Kind');
+      await act(async () => {
+        jest.advanceTimersByTime(600);
+      });
+      await nextQuestion();
+      expect(question()).toContain('top 3 hobbies where Arjun');
+      expect(remove).toHaveBeenCalled();
+    });
+
+    it('leaving the chat while it waits stops listening, and nothing goes on', async () => {
+      mockDraft.mockResolvedValue(CHILD);
+      const { unmount } = await setup();
+      await send('Kind');
+      unmount();
+      expect(remove).toHaveBeenCalled();
+      act(() => {
+        jest.advanceTimersByTime(2000);
+      });
+      expect(mockDraft).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('voice', () => {

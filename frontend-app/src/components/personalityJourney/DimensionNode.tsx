@@ -156,6 +156,9 @@ export default function DimensionNode({
         disabled={locked}
         accessibilityRole="button"
         accessibilityLabel={done ? `${label}, completed` : label}
+        // For the Maestro flows (circle-discover, circle-start-again): on Android the label
+        // sits outside the node's touch area, so a tap on the text opens nothing.
+        testID={`circle-${label.toLowerCase().replace(/\s+/g, '-')}`}
         accessibilityState={{ disabled: locked }}
         style={{
           width: NODE,

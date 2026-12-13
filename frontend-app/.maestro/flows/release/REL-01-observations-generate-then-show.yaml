@@ -1,0 +1,24 @@
+# REL-01: with none yet, Release starts a generation once; after two polls the observations
+# show.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: observationsGenerate
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible: Watch Settles better outdoors than indoors.*
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/observations/generation
+      FIELD: params
+      EXPECTED: '[{"id":"c-test"}]'
+- runFlow: ../../subflows/finish.yaml

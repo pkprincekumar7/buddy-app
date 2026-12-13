@@ -40,7 +40,7 @@ PODS:
     - ReactNativeDependencies
   - EXConstants (58.0.16):
     - ExpoModulesCore
-  - Expo (58.0.26):
+  - Expo (58.1.0):
     - ExpoModulesCore
     - ExpoModulesJSI
     - hermes-engine
@@ -78,7 +78,7 @@ PODS:
     - ExpoModulesCore
   - ExpoDomWebView (58.0.2):
     - ExpoModulesCore
-  - ExpoFileSystem (58.0.14):
+  - ExpoFileSystem (58.0.16):
     - ExpoModulesCore
   - ExpoFont (58.0.12):
     - ExpoModulesCore
@@ -88,7 +88,7 @@ PODS:
     - ExpoModulesCore
   - ExpoLogBox (58.0.15):
     - React-Core
-  - ExpoModulesCore (58.1.0):
+  - ExpoModulesCore (58.2.1):
     - ExpoModulesJSI
     - hermes-engine
     - RCTRequired
@@ -113,13 +113,13 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - ExpoModulesJSI (58.0.23):
+  - ExpoModulesJSI (58.0.24):
     - React-Core
     - ReactCommon
-  - ExpoModulesWorklets (58.1.0):
+  - ExpoModulesWorklets (58.2.1):
     - ExpoModulesCore
     - ExpoModulesJSI
-  - ExpoModulesWorkletsAdapter (58.1.0):
+  - ExpoModulesWorkletsAdapter (58.2.1):
     - ExpoModulesCore
     - ExpoModulesJSI
     - ExpoModulesWorklets
@@ -2762,19 +2762,19 @@ SPEC CHECKSUMS:
   boost: 8502bfdc46e2804408af2e163049ece181009af4
   DoubleConversion: 501a575c40c0b50c89685762dd3e415e6bb26fb0
   EXConstants: aeda76f4be923fc719522ae162dd0b8c6483f9cc
-  Expo: 23763d9c59158fd5cae2d5831d3e42576f61f011
+  Expo: 5055dfa7e86b889ebf307651c7c118d05996092e
   ExpoAdapterGoogleSignIn: e5abf01cd2c3a281b8e44a2d93efb6649fcc5e99
   ExpoAsset: eda9e4844b55b78d4e71a0e2de767a038f3a0806
   ExpoDomWebView: b2a6d681b9d34c23b1f584321386ca8da1d36afb
-  ExpoFileSystem: 3f4f423755d1ed5ef084caeb3a62c4a3fca0bf12
+  ExpoFileSystem: de2e3209736aae3ca55899e8aaf62f267b7d61b5
   ExpoFont: daea737a2e3742f9a946f2884518e70dd37011f3
   ExpoImagePicker: a466134ec92fed0b38bbf9062c7eb5f3c8c49d94
   ExpoKeepAwake: 3dc7cce59bdc13796f772ac54d3af1ca6b6954cd
   ExpoLogBox: 9bfba7bb99c806b678703e6c62323f3c4785e706
-  ExpoModulesCore: 14422e046fbe8669653396d79f8cc2c94dada405
-  ExpoModulesJSI: 6684bdf9d04f2e5e39f6b90189dcb0def22a55d6
-  ExpoModulesWorklets: 03d171c0296cdffc054e9570e9393a7655ef360d
-  ExpoModulesWorkletsAdapter: 33dd492e9c87db147c46e157c36d0761a48577c8
+  ExpoModulesCore: 7be96bfedf3a017fb4f05a2a5d0a16c82ff487d2
+  ExpoModulesJSI: e773ce22fa7cc9fb677dc70a6d31833e8c7f11c6
+  ExpoModulesWorklets: 7dd0ec40ea4a63a77666827d91c360413892574d
+  ExpoModulesWorkletsAdapter: f79f8f7ce07fe279663d4889f3d8ca35c476224d
   ExpoSecureStore: 76bccb307911bd866852e6161dda9b1e8e281b99
   ExpoSpeechRecognition: b5cca2abcecfa2f784466f2845dbd02ab2f83e45
   ExpoVideo: c5e2fee14f8121f42077e3bf24ce7739ab3b8d9a

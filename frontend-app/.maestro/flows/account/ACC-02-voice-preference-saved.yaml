@@ -1,0 +1,22 @@
+# ACC-02: the header's voice toggle saves the preference once and turns to "off".
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Turn on voice
+- extendedWaitUntil:
+    visible: Turn off voice
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PATCH /users/{user_id}/preferences
+      EXPECTED: '[{"tts_enabled":true}]'
+- runFlow: ../../subflows/finish.yaml

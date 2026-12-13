@@ -1,0 +1,40 @@
+# REL-02: pick two patterns (one un-watched again before saving) and a span; Start tracking
+# saves them once.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible: Nothing selected yet
+    timeout: 20000
+- tapOn: Watch Settles better outdoors than indoors.*
+- tapOn: Watch Attention runs long on chosen projects.*
+- tapOn: Stop watching Attention runs long on chosen projects.*
+- scrollUntilVisible:
+    element: Watch Plays healthy-habit games strongly.*
+    direction: DOWN
+- tapOn: Watch Plays healthy-habit games strongly.*
+- scrollUntilVisible:
+    element: 2 months, Look for the pattern
+    direction: DOWN
+- tapOn: 2 months, Look for the pattern
+- scrollUntilVisible:
+    element: Start tracking
+    direction: DOWN
+- tapOn: Start tracking
+- extendedWaitUntil:
+    visible: Tracking started
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PATCH /children/{id}/observations
+      EXPECTED: '[{"watching":["settles_better_outdoors_than_indoors","plays_healthy_habit_games_strongly"],"span":"2 months"}]'
+- runFlow: ../../subflows/finish.yaml

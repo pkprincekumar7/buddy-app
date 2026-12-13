@@ -177,6 +177,7 @@ export default function Login() {
                 Username (email)
               </Label>
               <FormInput
+                testID="login-email"
                 accessibilityLabel="Username (email)"
                 accessibilityLabelledBy="login-email"
                 keyboardType="email-address"
@@ -194,6 +195,7 @@ export default function Login() {
                 Password
               </Label>
               <FormInput
+                testID="login-password"
                 accessibilityLabel="Password"
                 accessibilityLabelledBy="login-password"
                 secureTextEntry
@@ -216,6 +218,7 @@ export default function Login() {
               variant="action"
               className="w-full"
               disabled={busy}
+              testID="login-submit"
               accessibilityLabel="Sign in"
               onPress={() => {
                 void onSubmit();

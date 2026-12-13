@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -66,6 +67,8 @@ const IVY_MSG =
 const easeOut = Easing.out(Easing.ease);
 const flipEase = Easing.bezier(0.4, 0, 0.2, 1);
 const FLIP_MS = 2000;
+/** Android: how long an answer waits for the keyboard's close event (its animation is ~250 ms). */
+const KEYBOARD_CLOSE_MS = 600;
 
 // <AnimatePresence mode="wait">: the incoming view waits for the outgoing exit.
 function flipEntering(delayMs: number) {
@@ -144,9 +147,11 @@ function KeyboardAvoider({ children }: { children: React.ReactNode }) {
       className="min-h-0 flex-1"
       onLayout={() => ref.current?.measureInWindow((_x, y) => setOffset(y))}
     >
+      {/* Padding on Android too: with edge-to-edge on (targetSdk 35+), adjustResize no longer
+          shrinks the window, so without it the keyboard covers the input bar. */}
       <KeyboardAvoidingView
         className="flex-1"
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
         keyboardVerticalOffset={offset}
       >
         {children}
@@ -197,6 +202,9 @@ export default function ConversationalOnboarding({
 
   const inputRef = useRef<TextInputInstance | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Android: an answer waiting for the keyboard to close (handleSubmit); cancelled on unmount.
+  const pendingAnswerRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => pendingAnswerRef.current?.(), []);
   const activeChildIdRef = useRef(activeChildId);
   const chatSessionStartedRef = useRef(false);
   const allowEmptySessionRecoveryRef = useRef(false);
@@ -540,8 +548,30 @@ export default function ConversationalOnboarding({
     (_e: null) => {
       if (!currentInput.trim() || !waitingForResponse) return;
       if (idleTimerRef.current !== null) clearTimeout(idleTimerRef.current);
-      processResponse(currentInput.trim());
+      const answer = currentInput.trim();
       setCurrentInput('');
+      // On Android the next step mounts at the size it has when the keyboard closes, so close
+      // it first: mid-close, the step keeps the keyboard's padding and clips the input bar.
+      // The answer goes on when the keyboard has closed, or after KEYBOARD_CLOSE_MS if no close
+      // event comes, so it's never lost.
+      if (Platform.OS === 'android' && Keyboard.isVisible()) {
+        setWaitingForResponse(false);
+        const cancel = () => {
+          sub.remove();
+          clearTimeout(timer);
+          pendingAnswerRef.current = null;
+        };
+        const proceed = () => {
+          cancel();
+          processResponse(answer);
+        };
+        const sub = Keyboard.addListener('keyboardDidHide', proceed);
+        const timer = setTimeout(proceed, KEYBOARD_CLOSE_MS);
+        pendingAnswerRef.current = cancel;
+        Keyboard.dismiss();
+        return;
+      }
+      processResponse(answer);
     },
     [currentInput, waitingForResponse, processResponse],
   );

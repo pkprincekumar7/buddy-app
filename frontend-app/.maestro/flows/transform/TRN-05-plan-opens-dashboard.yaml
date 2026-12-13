@@ -1,0 +1,35 @@
+# TRN-05: with a plan, the popup opens on the dashboard; Done for now closes it.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: childMidway
+      WITH: transformWithPlan
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-transform
+- scrollUntilVisible:
+    element: .*Start Asha.s 90 days.*
+    direction: DOWN
+    timeout: 30000
+- tapOn: .*Start Asha.s 90 days.*
+- extendedWaitUntil:
+    visible: Asha.s ninety days
+    timeout: 15000
+- scrollUntilVisible:
+    element: Done for now
+    direction: DOWN
+- tapOn: Done for now
+- extendedWaitUntil:
+    notVisible: Asha.s ninety days
+    timeout: 10000
+- assertVisible: .*Start Asha.s 90 days.*
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/transform/generation
+      EXPECTED: '[]'
+- runFlow: ../../subflows/finish.yaml

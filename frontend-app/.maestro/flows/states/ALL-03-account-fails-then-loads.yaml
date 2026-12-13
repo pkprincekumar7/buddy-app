@@ -1,0 +1,31 @@
+# ALL-03: Account settings' profile fails to load: it says so, and Try again loads it.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: GET /users/{user_id}/profile
+      STATUS: '500'
+      DETAIL: 'The users service is down.'
+      # Twice: a query retries once before it shows its error (src/lib/query-client.ts).
+      TIMES: '2'
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: Try again
+    timeout: 20000
+- assertNotVisible: Address line 1
+- tapOn: Try again
+- extendedWaitUntil:
+    visible: Address line 1
+    timeout: 20000
+- runFlow: ../../subflows/finish.yaml

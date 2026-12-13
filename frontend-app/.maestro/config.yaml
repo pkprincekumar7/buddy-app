@@ -1,0 +1,4 @@
+# Maestro workspace (docs/mobile-ui-test-plan.md, section 4). Run through scripts/maestro.sh,
+# which starts the stand-in API and picks the flows: the smoke set (tag `smoke`) or all.
+flows:
+  - flows/**

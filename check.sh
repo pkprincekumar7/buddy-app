@@ -12,6 +12,8 @@
 #   ./check.sh --parallel             every group at once, each into .check-logs/<group>.log
 #   ./check.sh --parallel backend-lint backend-test frontend
 #   ./check.sh --list                 the groups and what each runs
+#   ./check.sh maestro-android        the mobile app's Maestro smoke set on a booted emulator
+#                                     (MAESTRO_SUITE=full: every flow; maestro-ios on a simulator)
 #
 # Each check is independent — all run even if earlier ones fail. Exits non-zero if any
 # check failed. The groups share nothing they write, so they can run side by side; they do
@@ -60,8 +62,10 @@ require_tool() {
 
 # ── groups ────────────────────────────────────────────────────────────────────
 # In the order a sequential run takes them (lint before tests, as check.yml). e2e runs only
-# when named, or with RUN_E2E=1 (it needs the stack in test mode and makes LLM calls).
-ALL_GROUPS=(backend-lint frontend app backend-test playwright scripts security images api terraform e2e)
+# when named, or with RUN_E2E=1 (it needs the stack in test mode and makes LLM calls). The
+# Maestro groups run only when named, or with RUN_MAESTRO_ANDROID=1 / RUN_MAESTRO_IOS=1: they
+# need a booted emulator or simulator (docs/mobile-ui-test-plan.md, section 12.2).
+ALL_GROUPS=(backend-lint frontend app backend-test playwright scripts security images api terraform e2e maestro-android maestro-ios)
 group_info() {
   case "$1" in
     backend-lint) echo "ruff, mypy (tools, common, each service), service tree, import-linter, common installs" ;;
@@ -75,9 +79,11 @@ group_info() {
     api)          echo "each service's OpenAPI spec up to date, spectral" ;;
     terraform)    echo "fmt, validate, terraform test (and per environment), tflint" ;;
     e2e)          echo "the end-to-end journeys against the local stack in test mode (LLM calls)" ;;
+    maestro-android) echo "the mobile app's Maestro flows on a booted Android emulator (MAESTRO_SUITE=full: all)" ;;
+    maestro-ios)  echo "the mobile app's Maestro flows on a booted iOS simulator, macOS only (MAESTRO_SUITE=full: all)" ;;
   esac
 }
-usage() { sed -n '7,20p' "$ROOT/check.sh" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '7,22p' "$ROOT/check.sh" | sed 's/^# \{0,1\}//'; }
 
 PARALLEL=0
 SELECTED=()
@@ -93,7 +99,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     -p|--parallel) PARALLEL=1 ;;
     -l|--list)
-      for g in "${ALL_GROUPS[@]}"; do printf '  %-13s %s\n' "$g" "$(group_info "$g")"; done
+      for g in "${ALL_GROUPS[@]}"; do printf '  %-16s %s\n' "$g" "$(group_info "$g")"; done
       exit 0 ;;
     -h|--help) usage; exit 0 ;;
     -*) echo -e "${RED}Unknown option: $1${RESET}"; usage; exit 2 ;;
@@ -109,6 +115,8 @@ done
 if [ ${#SELECTED[@]} -eq 0 ]; then
   for g in "${ALL_GROUPS[@]}"; do
     [ "$g" = e2e ] && [ "${RUN_E2E:-}" != "1" ] && continue
+    [ "$g" = maestro-android ] && [ "${RUN_MAESTRO_ANDROID:-}" != "1" ] && continue
+    [ "$g" = maestro-ios ] && [ "${RUN_MAESTRO_IOS:-}" != "1" ] && continue
     SELECTED+=("$g")
   done
 fi
@@ -172,7 +180,7 @@ echo -e "${CYAN}Installing frontend/node_modules (npm ci)...${RESET}"
   || { echo -e "${RED}npm ci failed — check your network, or run npm install if package-lock.json is out of sync with package.json${RESET}"; exit 1; }
 fi
 
-if selected app security; then
+if selected app security maestro-android maestro-ios; then
 
 echo -e "${CYAN}Syncing frontend-app/node_modules...${RESET}"
 (cd "$FRONTEND_APP" && yarn install --frozen-lockfile --quiet) \
@@ -843,11 +851,38 @@ run "e2e: failure and convergence (scripts/e2e)" \
     "$VENV_BIN/python" "$ROOT/scripts/e2e/convergence.py"
 }
 
+group_maestro_android() {
+# ── the mobile app on a device (docs/mobile-ui-test-plan.md, section 12.2) ────
+# scripts/maestro.sh starts the stand-in API, builds and installs the test build, and runs the
+# flows. With no emulator running it fails, with the command to start one.
+echo -e "\n${BOLD}════ MAESTRO (Android) ════${RESET}"
+run "maestro (android, ${MAESTRO_SUITE:-smoke})" bash "$ROOT/scripts/maestro.sh" android
+}
+
+group_maestro_ios() {
+echo -e "\n${BOLD}════ MAESTRO (iOS) ════${RESET}"
+run "maestro (ios, ${MAESTRO_SUITE:-smoke})" bash "$ROOT/scripts/maestro.sh" ios
+}
+
 # ── run the groups ────────────────────────────────────────────────────────────
 run_group() { "group_${1//-/_}"; }
 
 if ! selected e2e; then
   echo -e "\n${CYAN}End-to-end runs skipped: ./check.sh e2e (or RUN_E2E=1) runs them against the local stack.${RESET}"
+fi
+if ! selected maestro-android maestro-ios; then
+  echo -e "${CYAN}Maestro runs skipped: ./check.sh maestro-android / maestro-ios (or RUN_MAESTRO_ANDROID=1 / RUN_MAESTRO_IOS=1) run them on a booted emulator or simulator.${RESET}"
+fi
+
+# The Maestro groups share the stand-in API's port, so they never run side by side, even with
+# --parallel: they run after the other groups, Android first (ALL_GROUPS' order).
+MAESTRO_GROUPS=()
+if [ "$PARALLEL" = 1 ]; then
+  rest=()
+  for g in "${SELECTED[@]}"; do
+    case "$g" in maestro-*) MAESTRO_GROUPS+=("$g") ;; *) rest+=("$g") ;; esac
+  done
+  SELECTED=(${rest[@]+"${rest[@]}"})
 fi
 
 if [ "$PARALLEL" = 1 ] && [ ${#SELECTED[@]} -gt 1 ]; then
@@ -912,8 +947,9 @@ if [ "$PARALLEL" = 1 ] && [ ${#SELECTED[@]} -gt 1 ]; then
   done
   trap - INT TERM
 else
-  for g in "${SELECTED[@]}"; do run_group "$g"; done
+  for g in ${SELECTED[@]+"${SELECTED[@]}"}; do run_group "$g"; done
 fi
+for g in ${MAESTRO_GROUPS[@]+"${MAESTRO_GROUPS[@]}"}; do run_group "$g"; done
 
 # ── summary ───────────────────────────────────────────────────────────────────
 echo ""

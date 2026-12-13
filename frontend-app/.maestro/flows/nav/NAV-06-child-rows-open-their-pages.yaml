@@ -1,0 +1,32 @@
+# NAV-06: in the profile menu a finished child opens their child view, and a child in setup
+# their profile form.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: twoChildren
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue with Asha
+    timeout: 30000
+- runFlow: ../../subflows/child-view.yaml
+- tapOn: Your profile
+# Back to parent view opens the child's journey page, as on the web, with Start Over back.
+- tapOn: Back to parent view
+- extendedWaitUntil:
+    visible: Tap the core to enter the zone
+    timeout: 20000
+- assertVisible: Start Over
+- tapOn: Your profile
+- extendedWaitUntil:
+    visible: Ben, .*
+    timeout: 15000
+- tapOn: Ben, .*
+- extendedWaitUntil:
+    visible: Tell us about your child
+    timeout: 20000
+- assertVisible:
+    id: page-child-name
+    text: Ben
+- runFlow: ../../subflows/finish.yaml

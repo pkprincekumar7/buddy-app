@@ -1,0 +1,15 @@
+# Hand the device to the test child (Asha): the profile menu's row for a child whose chat is
+# done switches to their child view.
+appId: com.superpowerapp
+---
+- tapOn: Your profile
+# The menu lists the children once they load.
+- extendedWaitUntil:
+    visible: Asha, .*
+    timeout: 15000
+- tapOn: Asha, .*
+- extendedWaitUntil:
+    visible:
+      id: circle-discover
+    timeout: 30000
+- waitForAnimationToEnd

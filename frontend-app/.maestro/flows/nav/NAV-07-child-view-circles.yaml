@@ -1,0 +1,76 @@
+# NAV-07: in the child view each circle opens its page and Back to home returns to the hub;
+# Back to parent view (profile menu) ends it.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- runFlow: ../../subflows/child-view.yaml
+- tapOn:
+    id: circle-grow
+- extendedWaitUntil:
+    visible: Pick a world
+    timeout: 30000
+- tapOn: Back to home
+- extendedWaitUntil:
+    visible:
+      id: circle-grow
+    timeout: 15000
+- waitForAnimationToEnd
+- tapOn:
+    id: circle-transform
+- extendedWaitUntil:
+    visible: Your quests
+    timeout: 30000
+- tapOn: Back to home
+- extendedWaitUntil:
+    visible:
+      id: circle-transform
+    timeout: 15000
+- waitForAnimationToEnd
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible: How do you feel today\?
+    timeout: 30000
+- tapOn: Back to home
+- extendedWaitUntil:
+    visible:
+      id: circle-release
+    timeout: 15000
+- waitForAnimationToEnd
+- tapOn:
+    id: circle-connect
+- extendedWaitUntil:
+    visible: Your wins
+    timeout: 30000
+- tapOn: Back to home
+- extendedWaitUntil:
+    visible:
+      id: circle-connect
+    timeout: 15000
+- waitForAnimationToEnd
+- tapOn:
+    id: circle-discover
+- extendedWaitUntil:
+    visible: You are The Thinker
+    timeout: 30000
+- tapOn: Back to home
+- extendedWaitUntil:
+    visible:
+      id: circle-discover
+    timeout: 15000
+- waitForAnimationToEnd
+- tapOn: Your profile
+# Back to parent view opens the child's journey page, as on the web, with Start Over back.
+- tapOn: Back to parent view
+- extendedWaitUntil:
+    visible: Tap the core to enter the zone
+    timeout: 20000
+- assertVisible: Start Over
+- runFlow: ../../subflows/finish.yaml

@@ -1,0 +1,23 @@
+# ALL-03: a circle the service says isn't open yet (circle_locked) goes back to the journey.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: GET /children/{id}/transform
+      STATUS: '403'
+      DETAIL: '{"code":"circle_locked","msg":"Finish the earlier circles first."}'
+      ONCE: 'true'
+- tapOn:
+    id: circle-transform
+- extendedWaitUntil:
+    visible: Tap the core to enter the zone
+    timeout: 30000
+- runFlow: ../../subflows/finish.yaml

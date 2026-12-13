@@ -1,0 +1,27 @@
+# DIS-01: while the personality generates, the orb says so and keeps polling; once its job
+# completes, the orb opens. The stand-in holds the job until this flow lets it finish, so a
+# slow device can't miss the wait.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: personalityGenerates
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Continue Your Journey
+- extendedWaitUntil:
+    visible: Preparing Asha.s profile
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: finish
+# The next poll (2 to 5 s apart, api/polling.ts) completes it.
+- extendedWaitUntil:
+    visible: Tap the core to enter the zone
+    timeout: 30000
+- runFlow: ../../subflows/finish.yaml

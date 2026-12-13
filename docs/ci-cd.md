@@ -51,7 +51,7 @@ A change to a workflow keeps to these (production-readiness review SEC-06, SEC-0
 
 **Region inputs.** Every workflow that takes regions (`aws_regions`, `backend_regions`, `target_aws_regions`) takes them as free text: one region or a comma-separated list, such as `ap-south-1,eu-west-1`. A calling workflow may pass a JSON array instead. The first job checks each region against `shared/routing.json`'s regions and turns the list into the JSON array the later jobs read (`regions_json`, `scripts/workflow-inputs.sh`); `bootstrap_region` is free text too (`auto` or one of those regions). Terraform's region validations read the same file, so allowing a new region is one entry in `shared/routing.json` (TF-01); each environment still needs that region's own values (`vpc_cidrs`, its ACM certificate and buckets).
 
-[`check.yml`](../.github/workflows/check.yml) runs on pushes to `main`, on pull requests targeting `main` or `develop`, and weekly (Monday 03:23 UTC, against `main`); it can also be triggered manually via `workflow_dispatch` from the GitHub Actions UI. It has twenty-one jobs, arranged so the longest ones start first (a run takes about as long as its slowest job). `backend-lint`, `backend-service-list`, `frontend-lint`, `frontend-app-lint`, `lambda-edge-test`, `terraform-lint`, `terraform-test`, the four `frontend-e2e-shard` jobs (Playwright) and `e2e` start in parallel immediately; the other tests start once their lint passes: `backend-test` after `backend-lint`, and the `backend-service` matrix once `backend-lint` and `backend-service-list` pass; `frontend-test` (Vitest) after `frontend-lint`; `frontend-app-test` (Jest) after `frontend-app-lint`; `backend-services` waits for the matrix and `frontend-e2e` for the shards; `image-scan` starts once `backend-lint` passes; `security-scan`, `dast`, and `codeql` once `backend-lint`, `frontend-lint`, and `frontend-app-lint` pass; `dependency-review` runs only on pull requests and starts independently of the other jobs. A concurrency guard cancels any in-progress run for the same branch when a new push arrives, avoiding redundant CI minutes. A workflow-level `permissions: contents: read` baseline is set; individual jobs declare their own elevated permissions only when needed (`codeql` and `code-scanning` need `security-events: write`; `dependency-review` needs `pull-requests: write`).
+[`check.yml`](../.github/workflows/check.yml) runs on pushes to `main`, on pull requests targeting `main` or `develop`, and weekly (Monday 03:23 UTC, against `main`); it can also be triggered manually via `workflow_dispatch` from the GitHub Actions UI. It has twenty-three jobs, arranged so the longest ones start first (a run takes about as long as its slowest job). `backend-lint`, `backend-service-list`, `frontend-lint`, `frontend-app-lint`, `lambda-edge-test`, `terraform-lint`, `terraform-test`, the four `frontend-e2e-shard` jobs (Playwright) and `e2e` start in parallel immediately; the other tests start once their lint passes: `backend-test` after `backend-lint`, and the `backend-service` matrix once `backend-lint` and `backend-service-list` pass; `frontend-test` (Vitest) after `frontend-lint`; `frontend-app-test` (Jest) and `maestro-android` after `frontend-app-lint` (and `maestro-ios`, when it's switched on); `backend-services` waits for the matrix and `frontend-e2e` for the shards; `image-scan` starts once `backend-lint` passes; `security-scan`, `dast`, and `codeql` once `backend-lint`, `frontend-lint`, and `frontend-app-lint` pass; `dependency-review` runs only on pull requests and starts independently of the other jobs. A concurrency guard cancels any in-progress run for the same branch when a new push arrives, avoiding redundant CI minutes. A workflow-level `permissions: contents: read` baseline is set; individual jobs declare their own elevated permissions only when needed (`codeql` and `code-scanning` need `security-events: write`; `dependency-review` needs `pull-requests: write`).
 
 ### `backend-lint` (Python 3.13)
 
@@ -102,11 +102,26 @@ Locally, `npm run test:e2e:ci` (and `check.sh`) still runs the suite in one go, 
 | `prettier --check` | Prettier (devDependency) | TS/TSX formatting across `src/**/*.{ts,tsx}` — fails if any file is unformatted |
 | `typecheck` | tsc (`--noEmit`) | TypeScript type checking across `frontend-app/src/**` |
 
+The stand-in API the Maestro flows run against (`frontend-app/e2e-stand-in/server.mts`) is type-checked by `frontend-lint`'s `typecheck` (`frontend/package.json`), with the web app's packages: it imports the web suite's test data.
+
 ### `frontend-app-test` (needs: frontend-app-lint)
 
 | Step | Tool | What it checks |
 |---|---|---|
 | Jest (unit tests) | Jest (via `yarn test --ci`) | The `frontend-app` unit tests (`__tests__/`, `src/__tests__/`) |
+
+### `maestro-android` (needs: frontend-app-lint) and `maestro-ios` (off)
+
+The mobile app on a device, with [Maestro](https://maestro.dev): the flows in `frontend-app/.maestro` (`FLOWS.md` lists them) against the stand-in API (`frontend-app/e2e-stand-in`), so no backend, no secrets and nothing real is written. See [mobile-ui-test-plan.md](mobile-ui-test-plan.md), section 12.
+
+| Job | Runs on | What it does |
+|---|---|---|
+| `maestro-android` | `ubuntu-latest` | Builds the Release test build (`ENVFILE=.env.e2e`, JavaScript bundled in, x86_64 APK: `MAESTRO_BUILD_ONLY=1 scripts/maestro.sh android`), then starts an API 35 emulator with KVM (`reactivecircus/android-emulator-runner`) and runs the flows on it (`MAESTRO_APP=… scripts/maestro.sh android`) |
+| `maestro-ios` | `macos-15` | Only when the repository variable `MAESTRO_IOS` is `true` (Settings → Secrets and variables → Actions → Variables). `pod install`, boots the newest iPhone simulator, then `MAESTRO_BUILD=release scripts/maestro.sh ios` |
+
+Both run the smoke set (tag `smoke`) on pushes and pull requests, and every flow (`MAESTRO_SUITE=full`) on the weekly run and on a manual run. Maestro is the pinned release, checked against its SHA-256 (`scripts/ci-install-maestro.sh`). The JUnit report, the stand-in's and build's logs and the screenshots of failed flows are uploaded as the `maestro-android` / `maestro-ios` artifact. Locally: `./check.sh maestro-android`, `./check.sh maestro-ios`.
+
+The Release test build may use plain HTTP to the stand-in on the host (`10.0.2.2`, `localhost`, `127.0.0.1`) and nowhere else: `frontend-app/android/app/src/e2e/`, which `app/build.gradle` adds only when the env file sets `E2E=1`. Every other build, the store build's included, allows no plain HTTP. On iOS the app's `NSAllowsLocalNetworking` already allows `localhost` only.
 
 ### `terraform-lint`
 

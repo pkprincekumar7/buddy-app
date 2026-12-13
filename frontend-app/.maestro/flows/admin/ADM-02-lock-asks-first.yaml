@@ -1,0 +1,38 @@
+# ADM-02: Lock user asks first, then locks the account in its own region, once.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: admin
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: f\*\*\*@example\.test
+    timeout: 30000
+- tapOn: Registered Users
+- extendedWaitUntil:
+    visible: someone@example\.test
+    timeout: 10000
+- tapOn: Lock user
+- extendedWaitUntil:
+    visible: Lock user\?
+    timeout: 10000
+- tapOn: Lock
+- extendedWaitUntil:
+    notVisible: Lock user\?
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /auth/accounts/{id}/lock
+      FIELD: params
+      EXPECTED: '[{"id":"u-other"}]'
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /auth/accounts/{id}/lock
+      FIELD: query
+      EXPECTED: '[{"location":"IN"}]'
+- runFlow: ../../subflows/finish.yaml

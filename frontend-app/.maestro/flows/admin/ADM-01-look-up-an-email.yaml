@@ -1,0 +1,35 @@
+# ADM-01: Look up an email sends it and shows the match.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: admin
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: f\*\*\*@example\.test
+    timeout: 30000
+- assertVisible:
+    text: Search
+    enabled: false
+- tapOn:
+    text: Look up an email
+    index: 1
+- inputText: friend@example.test
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Manage allowed emails and registered users\.
+- tapOn: Search
+- extendedWaitUntil:
+    visible:
+      text: Remove f\*\*\*@example\.test
+      index: 1
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /auth/allowed-emails/search
+      EXPECTED: '[{"email":"friend@example.test"}]'
+- runFlow: ../../subflows/finish.yaml

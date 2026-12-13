@@ -4,7 +4,7 @@
  * the scrolling profile. View pieces live in components/personalityProfile/.
  */
 import React, { useEffect, useState } from 'react';
-import { Linking, Share, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '@/components/ui/pressable';
 import Animated from 'react-native-reanimated';
 import { useNavigate, useParams } from '@/lib/router';
@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { children } from '@/api/children';
 import { discover, viewModelOf } from '@/api/discover';
 import { env } from '@/lib/env';
+import { shareProfile, type ShareTarget } from '@/lib/profileShare';
 import { onboardingProfileFromViewModel } from '@/lib/onboardingPersonalityProfile';
 import { rgb } from '@/theme';
 import RevealPhase from '@/components/personalityProfile/RevealPhase';
@@ -192,26 +193,13 @@ export default function PersonalityProfile() {
     .map(w => w[0]?.toUpperCase() ?? '')
     .join('');
 
-  function handleShare(platform: 'instagram' | 'whatsapp') {
-    const text = `${childName}'s personality analysis is in — ${typeTitle}!`;
-    // Web shares window.location.href; the app has no page URL, so share the
-    // web route for this page on the configured web/CDN origin.
-    const url = `${env.CDN_BASE_URL}/PersonalityProfile/${childId ?? ''}`;
-    if (platform === 'whatsapp') {
-      Linking.openURL(
-        `https://wa.me/?text=${encodeURIComponent(text + ' ' + url)}`,
-      ).catch((err: unknown) =>
-        console.warn('[PersonalityProfile] WhatsApp share failed:', err),
-      );
-      return;
-    }
-    // Instagram: no direct URL share — use the native share sheet (web: Web Share API)
-    Share.share({
-      title: `${childName} the ${typeTitle}`,
-      message: `${text} ${url}`,
-    }).catch((err: unknown) =>
-      console.warn('[PersonalityProfile] Share failed:', err),
-    );
+  function handleShare(platform: ShareTarget) {
+    void shareProfile(platform, {
+      childName,
+      typeTitle,
+      childId: childId ?? '',
+      origin: env.CDN_BASE_URL,
+    });
   }
 
   // ── REVEAL PHASE ──

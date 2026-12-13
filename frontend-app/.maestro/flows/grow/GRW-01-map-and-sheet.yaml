@@ -1,0 +1,31 @@
+# GRW-01: the map's six areas, the done one marked; an area opens its sheet and × closes it.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: growReflects
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-grow
+- extendedWaitUntil:
+    visible: Choose an area to explore
+    timeout: 20000
+- assertVisible: Life Ambition \(completed\).*
+- assertVisible: Self Care — .*
+- assertVisible: Critical Thinking — .*
+- assertVisible: Creativity — .*
+- assertVisible: Physical Wellness — .*
+- assertVisible: Social Skills — .*
+- tapOn: Self Care — .*
+- extendedWaitUntil:
+    visible: Guided reflection
+    timeout: 10000
+- tapOn: Close
+- extendedWaitUntil:
+    notVisible: Guided reflection
+    timeout: 10000
+- assertVisible: Choose an area to explore
+- runFlow: ../../subflows/finish.yaml

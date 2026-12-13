@@ -1,0 +1,67 @@
+# ONB-01: Continue on an empty form names each missing field; an age out of range is refused;
+# nothing is sent.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: newParent
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Start Your Journey
+    timeout: 30000
+- tapOn: Start Your Journey
+- extendedWaitUntil:
+    visible: Let's start
+    timeout: 20000
+- tapOn: Let's start
+- extendedWaitUntil:
+    visible: Tell us about your child
+    timeout: 20000
+- scrollUntilVisible:
+    element: Continue
+    direction: DOWN
+- tapOn: Continue
+- scrollUntilVisible:
+    element: Please upload a photo or pick an avatar
+    direction: UP
+- scrollUntilVisible:
+    element: Name is required
+    direction: UP
+- assertVisible: Age is required
+- scrollUntilVisible:
+    element: Please select a gender
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: child-age
+    direction: UP
+- tapOn:
+    id: child-age
+- inputText: '26'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: child-age-done
+- runFlow:
+    when:
+      platform: Android
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: JPEG, PNG, WebP or GIF, up to 5 MB
+- scrollUntilVisible:
+    element: Continue
+    direction: DOWN
+- tapOn: Continue
+- scrollUntilVisible:
+    element: Age must be between 8 and 25
+    direction: UP
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children
+      EXPECTED: '[]'
+- runFlow: ../../subflows/finish.yaml

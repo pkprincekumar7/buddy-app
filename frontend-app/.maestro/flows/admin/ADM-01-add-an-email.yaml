@@ -1,0 +1,28 @@
+# ADM-01: Add email asks for it, then sends it once and closes.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: admin
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: f\*\*\*@example\.test
+    timeout: 30000
+- tapOn: Add email
+- extendedWaitUntil:
+    visible: Email to add
+    timeout: 10000
+- tapOn: Email to add
+- inputText: friend@example.test
+- tapOn: Add
+- extendedWaitUntil:
+    notVisible: Email to add
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /auth/allowed-emails
+      EXPECTED: '[{"email":"friend@example.test"}]'
+- runFlow: ../../subflows/finish.yaml

@@ -1,0 +1,31 @@
+# Sign in with email and password on Login (the stand-in accepts any). The caller then waits
+# for its own first screen: Home, Admin, or an error.
+appId: com.superpowerapp
+---
+- extendedWaitUntil:
+    visible:
+      id: login-email
+    timeout: 30000
+- tapOn:
+    id: login-email
+- inputText: parent@example.test
+- tapOn:
+    id: login-password
+- inputText: test-password
+# The password field's Go key submits the form (onSubmitEditing), on both platforms. Not
+# hideKeyboard and a tap on Sign in: on iOS hideKeyboard presses Go itself, so the form was
+# already sent and the button gone by the time of the tap.
+- pressKey: Enter
+# iOS may offer to save the password once the form is gone, in a sheet over the next screen,
+# and only sometimes. Wait for the form to go, then dismiss the sheet if it comes.
+- extendedWaitUntil:
+    notVisible:
+      id: login-email
+    timeout: 30000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: Not Now
+          optional: true

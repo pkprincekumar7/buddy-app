@@ -1,0 +1,39 @@
+# ACC-05: a child's × in the profile menu asks first; Yes, delete deletes them once and they
+# are gone from the menu.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: twoChildren
+      WITH: childDeletes
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue with Asha
+    timeout: 30000
+- tapOn: Your profile
+- extendedWaitUntil:
+    visible: Delete Ben
+    timeout: 15000
+- tapOn: Delete Ben
+- extendedWaitUntil:
+    visible: Delete Ben\?
+    timeout: 10000
+- tapOn: Yes, delete
+- extendedWaitUntil:
+    notVisible: Delete Ben\?
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: DELETE /children/{id}
+      FIELD: params
+      EXPECTED: '[{"id":"c-ben"}]'
+# Home now has one child. (The profile menu, opened again after the dialog, isn't in the iOS
+# accessibility tree: docs/mobile-ui-test-plan.md, section 11.)
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 15000
+- assertNotVisible: Continue with Asha
+- runFlow: ../../subflows/finish.yaml

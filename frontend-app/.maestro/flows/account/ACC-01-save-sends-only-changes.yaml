@@ -1,0 +1,47 @@
+# ACC-01: Save stays off until something changes, then sends only what changed.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: Address line 1
+    timeout: 15000
+- assertVisible:
+    text: Save profile
+    enabled: false
+- tapOn:
+    text: Middle name \(optional\)
+    index: 1
+- inputText: Q
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Profile
+- tapOn: Address line 1
+- inputText: 1 Test Street
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Profile
+- scrollUntilVisible:
+    element: Save profile
+    direction: DOWN
+- tapOn: Save profile
+- extendedWaitUntil:
+    visible: Profile saved\.
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PATCH /users/{user_id}/profile
+      EXPECTED: '[{"middle_name":"Q","address_line_one":"1 Test Street"}]'
+- runFlow: ../../subflows/finish.yaml

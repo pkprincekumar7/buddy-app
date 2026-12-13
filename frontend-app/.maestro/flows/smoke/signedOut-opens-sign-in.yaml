@@ -1,0 +1,16 @@
+# signedOut: with no session the app opens on Login.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: signedOut
+- extendedWaitUntil:
+    visible:
+      id: login-submit
+    timeout: 30000
+- assertVisible: Username \(email\)
+- assertVisible: Password
+- runFlow: ../../subflows/finish.yaml

@@ -1,0 +1,40 @@
+# NAV-05: the profile menu opens and closes (a tap outside), and its Account settings, Home
+# and Sign out rows go where they say.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- extendedWaitUntil:
+    visible: Sign out
+    timeout: 10000
+- assertVisible: Test Parent
+# A tap outside the panel closes it.
+- tapOn:
+    point: 50%,90%
+- extendedWaitUntil:
+    notVisible: Sign out
+    timeout: 10000
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: parent@example\.test
+    timeout: 20000
+- tapOn: Your profile
+- tapOn: Home
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 20000
+- tapOn: Your profile
+- tapOn: Sign out
+- extendedWaitUntil:
+    visible:
+      id: login-email
+    timeout: 20000
+- runFlow: ../../subflows/finish.yaml

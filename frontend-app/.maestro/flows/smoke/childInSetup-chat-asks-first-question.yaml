@@ -1,0 +1,26 @@
+# childInSetup: the profile saved, the chat not finished; Continue Your Journey opens the
+# profile form, filled in, and Continue picks the chat up at its first question.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: childInSetup
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Continue Your Journey
+- extendedWaitUntil:
+    visible: Tell us about your child
+    timeout: 20000
+- scrollUntilVisible:
+    element: Continue
+    direction: DOWN
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: .*Mention the top 3 strengths that Asha has.*
+    timeout: 30000
+- runFlow: ../../subflows/finish.yaml

@@ -1,0 +1,45 @@
+# CON-01 / CON-03: the child's own wins (a quest, the worlds, the badge) are listed; tapping
+# one loads it onto the card; the visit is recorded once.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-connect
+- extendedWaitUntil:
+    visible: Share Asha.s wins
+    timeout: 20000
+- assertVisible: 'Quest done: Draw your street'
+- scrollUntilVisible:
+    element: Super strong in Life Ambition\..*
+    direction: DOWN
+- assertVisible: Played the Self Care world\..*
+- scrollUntilVisible:
+    element: Discover badge unlocked.*
+    direction: DOWN
+- scrollUntilVisible:
+    element: Super strong in Life Ambition\..*
+    direction: UP
+- tapOn: Super strong in Life Ambition\..*
+- scrollUntilVisible:
+    element: Customise card
+    direction: UP
+# The card (above Customise card) now shows that win, not the latest quest.
+- assertVisible:
+    text: Super strong in Life Ambition
+    above: Customise card
+- assertNotVisible:
+    text: 'Quest done: Draw your street'
+    above: Customise card
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/connect/visit
+      FIELD: params
+      EXPECTED: '[{"id":"c-test"}]'
+- runFlow: ../../subflows/finish.yaml

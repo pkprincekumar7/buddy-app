@@ -52,6 +52,11 @@ export default function PageLoader({
   return (
     <View
       ref={ref}
+      // Named for screen readers (and the device flows), which otherwise find nothing here.
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading"
+      testID="page-loader"
       className={cn('flex-1 bg-background', className)}
       style={style}
       onLayout={() => ref.current?.measureInWindow((_x, y) => setTop(y))}

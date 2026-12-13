@@ -1,0 +1,64 @@
+# DIS-02: opening Discover records it once (`viewed`: Discover done); the results show the
+# personality's sections (a personality seen before opens on them, not on the reveal); Replay
+# the reveal shows it again, and Explore Grow goes on to Grow.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: childDiscovered
+      WITH: discoverFirstVisit
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-discover
+- extendedWaitUntil:
+    visible: .*Asha the Thinker.*
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/personality/viewed
+      FIELD: params
+      EXPECTED: '[{"id":"c-test"}]'
+- scrollUntilVisible:
+    element: How Asha's Mind Works
+    direction: DOWN
+- scrollUntilVisible:
+    element: .*Albert Einstein.*
+    direction: DOWN
+- scrollUntilVisible:
+    element: Strengths
+    direction: DOWN
+- scrollUntilVisible:
+    element: .*Asks thoughtful questions.*
+    direction: DOWN
+- scrollUntilVisible:
+    element: In Asha's Own Words
+    direction: DOWN
+- scrollUntilVisible:
+    element: Replay the reveal
+    direction: DOWN
+- tapOn: Replay the reveal
+- extendedWaitUntil:
+    visible: See Asha's results
+    timeout: 10000
+- tapOn: See Asha's results
+- scrollUntilVisible:
+    element: Explore Grow
+    direction: DOWN
+    timeout: 30000
+- tapOn: Explore Grow
+- extendedWaitUntil:
+    visible: Choose an area to explore
+    timeout: 20000
+# The reveal was recorded once, not again on the replay.
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/personality/viewed
+      FIELD: params
+      EXPECTED: '[{"id":"c-test"}]'
+- runFlow: ../../subflows/finish.yaml

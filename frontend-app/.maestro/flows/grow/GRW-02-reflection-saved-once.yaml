@@ -1,0 +1,93 @@
+# GRW-02 / GRW-04: Self Care's five reflection answers are saved once on Finish; the
+# recommendations generate and show; closed, the area is marked done.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: growReflects
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-grow
+- extendedWaitUntil:
+    visible: Choose an area to explore
+    timeout: 20000
+- tapOn: Self Care — .*
+- extendedWaitUntil:
+    visible: What does Asha do when question 1 happens\?
+    timeout: 10000
+- tapOn: .*Type your thoughts.*
+- waitForAnimationToEnd
+- inputText: Answer 1
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Think of a recent day 1\.
+- tapOn: Next
+- extendedWaitUntil:
+    visible: What does Asha do when question 2 happens\?
+    timeout: 10000
+- tapOn: .*Type your thoughts.*
+- waitForAnimationToEnd
+- inputText: Answer 2
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Think of a recent day 2\.
+- tapOn: Next
+- extendedWaitUntil:
+    visible: What does Asha do when question 3 happens\?
+    timeout: 10000
+- tapOn: .*Type your thoughts.*
+- waitForAnimationToEnd
+- inputText: Answer 3
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Think of a recent day 3\.
+- tapOn: Next
+- extendedWaitUntil:
+    visible: What does Asha do when question 4 happens\?
+    timeout: 10000
+- tapOn: .*Type your thoughts.*
+- waitForAnimationToEnd
+- inputText: Answer 4
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Think of a recent day 4\.
+- tapOn: Next
+- extendedWaitUntil:
+    visible: What does Asha do when question 5 happens\?
+    timeout: 10000
+- tapOn: .*Type your thoughts.*
+- waitForAnimationToEnd
+- inputText: Answer 5
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Think of a recent day 5\.
+- tapOn: Finish
+- extendedWaitUntil:
+    visible: Self Care — growth insights
+    timeout: 30000
+- scrollUntilVisible:
+    element: A bedtime routine
+    direction: DOWN
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PUT /children/{id}/growth-areas/{area_id}
+      EXPECTED: '[{"area_name":"Self Care","status":"in_progress","step":"activity_summary","answers":{"self_care_gq1":"Answer 1","self_care_gq2":"Answer 2","self_care_gq3":"Answer 3","self_care_gq4":"Answer 4","self_care_gq5":"Answer 5"},"child_activity":null,"recommendations":null,"feedback":null}]'
+- scrollUntilVisible:
+    element: Close
+    direction: UP
+- tapOn: Close
+- extendedWaitUntil:
+    visible: Self Care \(completed\).*
+    timeout: 15000
+- runFlow: ../../subflows/finish.yaml

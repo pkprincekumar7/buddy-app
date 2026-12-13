@@ -1,0 +1,21 @@
+# childMidway: Discover and Grow done, no plan yet; Transform offers to start the 90 days.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: childMidway
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-transform
+- extendedWaitUntil:
+    visible: (?i).*asha · age 9.*
+    timeout: 30000
+- scrollUntilVisible:
+    element: .*Start Asha.s 90 days.*
+    direction: DOWN
+    timeout: 30000
+- runFlow: ../../subflows/finish.yaml

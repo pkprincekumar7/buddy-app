@@ -88,6 +88,7 @@ export default function ChatInputBar({
           autoCorrect={false}
           autoCapitalize="sentences"
           returnKeyType="send"
+          testID="chat-input"
           onSubmitEditing={() => value.trim() && onSubmit(null)}
           accessibilityLabel={placeholder}
           className="min-w-0 flex-1 text-[16px] font-light text-white"

@@ -1,0 +1,22 @@
+# NAV-01: Home → Continue Your Journey → the orb → the circles.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- assertVisible:
+    id: circle-discover
+- assertVisible:
+    id: circle-grow
+- assertVisible:
+    id: circle-transform
+- assertVisible:
+    id: circle-release
+- assertVisible:
+    id: circle-connect
+- runFlow: ../../subflows/finish.yaml

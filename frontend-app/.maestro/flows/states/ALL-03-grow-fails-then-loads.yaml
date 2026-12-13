@@ -1,0 +1,27 @@
+# ALL-03: Grow's areas fail to load: it says so, and Try again loads them.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: GET /children/{id}/growth-areas
+      STATUS: '500'
+      DETAIL: 'The grow service is down.'
+      ONCE: 'true'
+- tapOn:
+    id: circle-grow
+- extendedWaitUntil:
+    visible: We could not load this page\. Please try again\.
+    timeout: 30000
+- tapOn: Try again
+- extendedWaitUntil:
+    visible: Choose an area to explore
+    timeout: 20000
+- runFlow: ../../subflows/finish.yaml

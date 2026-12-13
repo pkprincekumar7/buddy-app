@@ -1,0 +1,33 @@
+# REL-01: a busy status check (429) isn't a failure: the app waits longer, checks again, and
+# the observations show, from the one generation it started.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: observationsBusyCheck
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible: Watch Settles better outdoors than indoors.*
+    timeout: 30000
+- assertNotVisible: Try again
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/observations/generation
+      FIELD: params
+      EXPECTED: '[{"id":"c-test"}]'
+# The busy check, then the one that completed it.
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: GET /children/{id}/observations/generation/{job_id}
+      FIELD: params
+      EXPECTED: '[{"id":"c-test","job_id":"job-1"},{"id":"c-test","job_id":"job-1"}]'
+- runFlow: ../../subflows/finish.yaml

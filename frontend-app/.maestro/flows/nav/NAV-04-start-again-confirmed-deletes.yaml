@@ -1,0 +1,26 @@
+# NAV-04: Start Again confirmed deletes the child's journey and goes Home.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-start-again
+- extendedWaitUntil:
+    visible: Delete Asha's journey\?
+    timeout: 10000
+- tapOn: Yes, delete
+- extendedWaitUntil:
+    visible: Preparing Children to Unlock Their Super Powers
+    timeout: 20000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: DELETE /children/{id}
+      FIELD: params
+      EXPECTED: '[{"id":"c-test"}]'
+- runFlow: ../../subflows/finish.yaml

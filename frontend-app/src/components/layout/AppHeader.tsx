@@ -263,8 +263,12 @@ export default function AppHeader({
         onDismiss={showPendingDelete}
       >
         {profileShown ? (
+          // Not accessibility elements (as GameDialog's backdrop): on iOS an accessible view
+          // hides everything inside it from VoiceOver, so the menu's rows couldn't be reached.
+          // A press outside the panel still closes the menu, and the system back closes it.
           <Pressable
             className="flex-1"
+            accessible={false}
             accessibilityLabel="Close profile"
             onPress={() => setProfileOpen(false)}
           >
@@ -278,6 +282,7 @@ export default function AppHeader({
               ]}
             >
               <Pressable
+                accessible={false}
                 accessibilityViewIsModal
                 accessibilityLabel="User profile"
               >

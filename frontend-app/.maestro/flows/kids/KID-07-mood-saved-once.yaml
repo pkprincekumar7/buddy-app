@@ -1,0 +1,41 @@
+# KID-07: Release: pick a mood, add a note, Save: sent once (the note trimmed), then thanked.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- runFlow: ../../subflows/child-view.yaml
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible: How do you feel today\?
+    timeout: 30000
+- tapOn: Great.*
+- scrollUntilVisible:
+    element: You feel great today\.
+    direction: DOWN
+- tapOn: What happened today\?.*
+- inputText: '  Won at football  '
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Want to tell more\?
+- scrollUntilVisible:
+    element: Save
+    direction: DOWN
+- tapOn: Save
+- extendedWaitUntil:
+    visible: Saved\. Thanks for telling us\.
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/kids/events
+      EXPECTED: '[{"type":"mood","mood":"great","note":"Won at football"}]'
+- runFlow: ../../subflows/finish.yaml

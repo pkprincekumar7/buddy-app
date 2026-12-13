@@ -1,0 +1,27 @@
+# Every flow starts here (docs/mobile-ui-test-plan.md, section 6): a fresh scenario on the
+# stand-in, then the app as a fresh install would start, with no system prompt in the way.
+# Inputs: SCENARIO, one of frontend/e2e/data/scenarios.ts (default everythingDone); WITH, the
+# stand-in's extra behaviours, comma-separated (e2e-stand-in/server.mts, BEHAVIOURS).
+appId: com.superpowerapp
+---
+- runScript:
+    file: ../scripts/stand-in.js
+    env:
+      ACTION: reset
+      SCENARIO: ${SCENARIO}
+      WITH: ${WITH}
+# The tokens live in the iOS Keychain, which clearState leaves (the app also forgets a pair
+# from before a fresh install, src/api/client.ts; this makes sure).
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - clearKeychain
+# Every permission denied, so no prompt stops a flow, except Android 17's local network
+# permission (shown as "Nearby devices"): without it the app can't reach the stand-in at
+# 10.0.2.2. Ignored on iOS and on Android before 17.
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+      android.permission.ACCESS_LOCAL_NETWORK: allow

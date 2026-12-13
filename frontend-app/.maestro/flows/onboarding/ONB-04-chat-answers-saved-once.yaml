@@ -1,0 +1,69 @@
+# ONB-04 / ONB-06: a child in setup, the chat's seven answers (two typed, five chosen) are saved
+# once, as given; then the personality is ready and the journey's orb opens.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: childInSetup
+      WITH: chatSaves
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Continue Your Journey
+# A child whose chat isn't done goes to their profile form first, filled in.
+- extendedWaitUntil:
+    visible: Tell us about your child
+    timeout: 20000
+- scrollUntilVisible:
+    element: Continue
+    direction: DOWN
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: .*Mention the top 3 strengths that Asha has.*
+    timeout: 30000
+- tapOn:
+    id: chat-input
+- inputText: Kind, Curious, Brave
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: .*Mention the top 3 hobbies where Asha.*
+    timeout: 20000
+- tapOn:
+    id: chat-input
+- inputText: Drawing, Football, Reading
+- pressKey: Enter
+# Each choice appears once Ivy has asked; a tap moves the chat on.
+- extendedWaitUntil:
+    visible: .*thinking pattern.*
+    timeout: 20000
+- tapOn: Visual
+- extendedWaitUntil:
+    visible: .*communication style.*
+    timeout: 20000
+- tapOn: Talkative
+- extendedWaitUntil:
+    visible: .*energy level.*
+    timeout: 20000
+- tapOn: Moderate - balanced
+- extendedWaitUntil:
+    visible: .*social situations.*
+    timeout: 20000
+- tapOn: Friendly
+- extendedWaitUntil:
+    visible: .*emotionally.*
+    timeout: 20000
+- tapOn: Calm
+- extendedWaitUntil:
+    visible: Tap the core to enter the zone
+    timeout: 60000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PUT /children/{id}/onboarding
+      EXPECTED: '[{"strengths":["Kind","Curious","Brave"],"hobbies":["Drawing","Football","Reading"],"thinking_pattern":"Visual","communication_style":"Talkative","energy_level":"Moderate - balanced","social_behaviour":"Friendly","emotional_behaviour":"Calm"}]'
+- runFlow: ../../subflows/finish.yaml
