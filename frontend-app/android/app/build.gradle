@@ -105,11 +105,13 @@ android {
     // This reduces the debug APK from ~200 MB to ~60 MB, making emulator installs much faster.
     // Release builds are arm64-v8a only too (one APK, no universal one): Play requires
     // 64-bit, and build-android-apk.yml compiles only this architecture to match.
+    // -PsplitAbis=x86_64 builds another one instead, for the Maestro test build on CI's x86_64
+    // emulator (scripts/maestro.sh); everything else keeps arm64-v8a.
     splits {
         abi {
             enable true
             reset()
-            include "arm64-v8a" // covers ~95% of devices; armeabi-v7a (32-bit) intentionally excluded
+            include(*(findProperty("splitAbis") ?: "arm64-v8a").split(",")) // arm64-v8a covers ~95% of devices; armeabi-v7a (32-bit) intentionally excluded
             universalApk false
         }
     }
@@ -119,6 +121,17 @@ android {
             storePassword 'android'
             keyAlias 'androiddebugkey'
             keyPassword 'android'
+        }
+    }
+    // The Maestro test build (ENVFILE=.env.e2e sets E2E=1): its Release variant may use plain
+    // HTTP to the stand-in API on the host, and to nothing else (src/e2e/AndroidManifest.xml).
+    // Every other build, production's included, never gets this folder.
+    if (project.env.get("E2E") == "1") {
+        sourceSets {
+            release {
+                manifest.srcFile "src/e2e/AndroidManifest.xml"
+                res.srcDirs += ["src/e2e/res"]
+            }
         }
     }
     buildTypes {

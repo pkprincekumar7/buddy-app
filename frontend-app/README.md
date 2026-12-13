@@ -699,10 +699,10 @@ xcodebuild -exportArchive \
 
 Two workflow files build and publish the mobile app to S3:
 
-| Workflow          | File                                      | Runner          | Output |
-| ----------------- | ----------------------------------------- | --------------- | ------ |
-| Build Android APK | `.github/workflows/build-android-apk.yml` | `ubuntu-latest` | `.apk` |
-| Build iOS IPA     | `.github/workflows/build-ios-ipa.yml`     | `macos-15`      | `.ipa` |
+| Workflow          | File                                      | Runner                  | Output |
+| ----------------- | ----------------------------------------- | ----------------------- | ------ |
+| Build Android APK | `.github/workflows/build-android-apk.yml` | `ubuntu-latest`         | `.apk` |
+| Build iOS IPA     | `.github/workflows/build-ios-ipa.yml`     | `macos-26` (Xcode 26.3) | `.ipa` |
 
 Both are triggered manually from **GitHub → Actions → select workflow → Run workflow**, and require choosing an environment (`dev`, `stg`, or `prod`). The built artifact is uploaded both as a **GitHub Actions artifact** (retained 14 days) and pushed to the **S3 backend bucket**. A `prod` run is refused unless it's started from the default branch (`main`), since the Android one replaces the APK parents download; CI status isn't checked. The release APK is arm64-v8a only (Play requires 64-bit).
 

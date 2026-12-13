@@ -1,8 +1,10 @@
 # CI/CD
 
+The quality gate in one page (triggers, jobs, what runs in parallel and in sequence, the Maestro variables, times and cost): [check-yml.md](check-yml.md). Running the same checks locally: [check-sh.md](check-sh.md).
+
 ## GitHub Actions workflows
 
-Sixteen workflows live under [`.github/workflows/`](../.github/workflows/). Deployment and infrastructure workflows authenticate to AWS via **OIDC** — no long-lived access keys are stored anywhere in GitHub.
+Seventeen workflows live under [`.github/workflows/`](../.github/workflows/). Deployment and infrastructure workflows authenticate to AWS via **OIDC** — no long-lived access keys are stored anywhere in GitHub.
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
@@ -19,8 +21,9 @@ Sixteen workflows live under [`.github/workflows/`](../.github/workflows/). Depl
 | `promote-live-backend.yml` | Manual | Promotes a verified backend image from one environment to the next (`dev↔sbx`, `dev→stg`, `sbx→stg`, `stg→prod`) without a rebuild — for the selected services (`service`: `all` or a comma-separated list), all in parallel. An export job (source environment's `ROLE_ARN`) pulls the image each one runs live in the source environment; a service still rolling out or rolling back there stops the run (only one `COMPLETED` deployment counts), and so do source regions running different tags (the `same_release` job). Then the promote job (target's `ROLE_ARN`) copies each by digest with `crane` (a checksum-pinned release), registry to registry, into its service's repository in the target under the same tag, with its signature and SBOM attestation, checks the target digest equals the source's, checks the signature, and updates each target ECS service by digest. No image tarballs: the artifacts hold only the image list. The collector isn't promoted. Works across AWS accounts (e.g. stg and prod in different accounts) once the source environment's `ecr_pull_account_ids` grants the target account pull (`docs/infra-operations.md`). Then a `smoke` job checks the public path: `/api/health` through CloudFront, the edge function and the ALB, and a 401 for `/api/v1/users/me` with no token (`scripts/smoke.sh`, see [Smoke tests after a deploy](#smoke-tests-after-a-deploy)). |
 | `rollback-live-frontend.yml` | Manual | Puts an earlier frontend release back live in an environment (prod included), with no rebuild: one of the last 10 builds each deploy and promote keeps under `releases/<sha>/` in the bucket (CI-07). Empty `git_sha` means the release before the one live now; see [infra-operations.md](infra-operations.md#rolling-the-frontend-back-rollback-live-frontendyml). Ends with a smoke test of the restored site |
 | `promote-live-frontend.yml` | Manual | Promotes the frontend to the next environment (`dev↔sbx`, `dev→stg`, `sbx→stg`, `stg→prod`) — reads the deployed git SHA from SSM and rebuilds with the target environment's variables (VITE_API_URL is baked into the bundle at build time, so a full rebuild is required), then smoke-tests the live site (`scripts/smoke.sh`) |
+| `maestro.yml` | Manual (`platform`: both, android or ios; `suite`: full or smoke); called by `check.yml`; Mondays 04:00 UTC | The mobile app's Maestro flows on an Android emulator and an iOS simulator, against the stand-in API. `check.yml` calls it for the smoke sets; the weekly run is every flow, per platform, when its variable is on |
 | `build-android-apk.yml` | Manual | Builds a React Native (Expo) Android APK (arm64-v8a only) for the selected environment (`dev`, `sbx`, `stg`, `prod`) and points `latest.json` (what `/api/v1/downloads/apk` serves) at it. A first `validate` job, with no environment, refuses `prod` unless the run is on the default branch (`main`); it doesn't check that CI passed on the commit, so merge only green commits |
-| `build-ios-ipa.yml` | Manual | Builds a React Native (Expo) iOS IPA for the selected environment, on a fixed `macos-15` image (its default Xcode). The same `validate` job: `prod` only from the default branch |
+| `build-ios-ipa.yml` | Manual | Builds a React Native (Expo) iOS IPA for the selected environment, on a fixed `macos-26` image with Xcode 26.3 pinned (`DEVELOPER_DIR`), as `maestro.yml` and local builds use. The same `validate` job: `prod` only from the default branch |
 | `restart-live-backend.yml` | Manual | Force-restarts ECS tasks on their current task definition, without a new build: picks up rotated Secrets Manager values. A changed env var or size from Terraform isn't picked up: `terraform-live-backend` apply registers it, `deploy-live-backend` rolls it out. `service`: `all` or a comma-separated list, resolved from the `ecs_services` SSM list; services restart in parallel. Then a `smoke` job checks the public path: `/api/health` through CloudFront, the edge function and the ALB, and a 401 for `/api/v1/users/me` with no token (`scripts/smoke.sh`, see [Smoke tests after a deploy](#smoke-tests-after-a-deploy)). |
 
 ### Smoke tests after a deploy
@@ -51,7 +54,7 @@ A change to a workflow keeps to these (production-readiness review SEC-06, SEC-0
 
 **Region inputs.** Every workflow that takes regions (`aws_regions`, `backend_regions`, `target_aws_regions`) takes them as free text: one region or a comma-separated list, such as `ap-south-1,eu-west-1`. A calling workflow may pass a JSON array instead. The first job checks each region against `shared/routing.json`'s regions and turns the list into the JSON array the later jobs read (`regions_json`, `scripts/workflow-inputs.sh`); `bootstrap_region` is free text too (`auto` or one of those regions). Terraform's region validations read the same file, so allowing a new region is one entry in `shared/routing.json` (TF-01); each environment still needs that region's own values (`vpc_cidrs`, its ACM certificate and buckets).
 
-[`check.yml`](../.github/workflows/check.yml) runs on pushes to `main`, on pull requests targeting `main` or `develop`, and weekly (Monday 03:23 UTC, against `main`); it can also be triggered manually via `workflow_dispatch` from the GitHub Actions UI. It has twenty-one jobs, arranged so the longest ones start first (a run takes about as long as its slowest job). `backend-lint`, `backend-service-list`, `frontend-lint`, `frontend-app-lint`, `lambda-edge-test`, `terraform-lint`, `terraform-test`, the four `frontend-e2e-shard` jobs (Playwright) and `e2e` start in parallel immediately; the other tests start once their lint passes: `backend-test` after `backend-lint`, and the `backend-service` matrix once `backend-lint` and `backend-service-list` pass; `frontend-test` (Vitest) after `frontend-lint`; `frontend-app-test` (Jest) after `frontend-app-lint`; `backend-services` waits for the matrix and `frontend-e2e` for the shards; `image-scan` starts once `backend-lint` passes; `security-scan`, `dast`, and `codeql` once `backend-lint`, `frontend-lint`, and `frontend-app-lint` pass; `dependency-review` runs only on pull requests and starts independently of the other jobs. A concurrency guard cancels any in-progress run for the same branch when a new push arrives, avoiding redundant CI minutes. A workflow-level `permissions: contents: read` baseline is set; individual jobs declare their own elevated permissions only when needed (`codeql` and `code-scanning` need `security-events: write`; `dependency-review` needs `pull-requests: write`).
+[`check.yml`](../.github/workflows/check.yml) runs on pushes to `main`, on pull requests targeting `main` or `develop`, and weekly (Monday 03:23 UTC, against `main`); it can also be triggered manually via `workflow_dispatch` from the GitHub Actions UI. It has twenty-two jobs, arranged so the longest ones start first (a run takes about as long as its slowest job). `backend-lint`, `backend-service-list`, `frontend-lint`, `frontend-app-lint`, `lambda-edge-test`, `terraform-lint`, `terraform-test`, the four `frontend-e2e-shard` jobs (Playwright) and `e2e` start in parallel immediately; the other tests start once their lint passes: `backend-test` after `backend-lint`, and the `backend-service` matrix once `backend-lint` and `backend-service-list` pass; `frontend-test` (Vitest) after `frontend-lint`; `frontend-app-test` (Jest) after `frontend-app-lint`, and with it `maestro` (one call to `maestro.yml` for the smoke sets, on the platforms whose variables are on); `backend-services` waits for the matrix and `frontend-e2e` for the shards; `image-scan` starts once `backend-lint` passes; `security-scan`, `dast`, and `codeql` once `backend-lint`, `frontend-lint`, and `frontend-app-lint` pass; `dependency-review` runs only on pull requests and starts independently of the other jobs. A concurrency guard cancels any in-progress run for the same branch when a new push arrives, avoiding redundant CI minutes. A workflow-level `permissions: contents: read` baseline is set; individual jobs declare their own elevated permissions only when needed (`codeql` and `code-scanning` need `security-events: write`; `dependency-review` needs `pull-requests: write`).
 
 ### `backend-lint` (Python 3.13)
 
@@ -102,11 +105,38 @@ Locally, `npm run test:e2e:ci` (and `check.sh`) still runs the suite in one go, 
 | `prettier --check` | Prettier (devDependency) | TS/TSX formatting across `src/**/*.{ts,tsx}` — fails if any file is unformatted |
 | `typecheck` | tsc (`--noEmit`) | TypeScript type checking across `frontend-app/src/**` |
 
+The stand-in API the Maestro flows run against (`frontend-app/e2e-stand-in/server.mts`) is type-checked by `frontend-lint`'s `typecheck` (`frontend/package.json`), with the web app's packages: it imports the web suite's test data.
+
 ### `frontend-app-test` (needs: frontend-app-lint)
 
 | Step | Tool | What it checks |
 |---|---|---|
 | Jest (unit tests) | Jest (via `yarn test --ci`) | The `frontend-app` unit tests (`__tests__/`, `src/__tests__/`) |
+
+### `maestro` (needs: frontend-app-lint): `maestro.yml`
+
+The mobile app on a device, with [Maestro](https://maestro.dev): the flows in `frontend-app/.maestro` (`FLOWS.md` lists them) against the stand-in API (`frontend-app/e2e-stand-in`), so no backend, no secrets and nothing real is written. See [mobile-ui-test-plan.md](mobile-ui-test-plan.md), section 12.
+
+The steps live in [`maestro.yml`](../.github/workflows/maestro.yml), once per platform. `check.yml`'s `maestro` job only calls it, once, for the smoke set (tag `smoke`): with `platform: both`, or the one platform whose variable is on, and not at all when neither is. One call rather than one per platform, because GitHub lists a called workflow's skipped jobs too: a call per platform showed four jobs, two of them skipped; every flow runs from `maestro.yml` itself, by hand or on Mondays.
+
+| Variable | When `true` |
+|---|---|
+| `MAESTRO_ANDROID_SMOKE` | `check.yml` runs the Android smoke set (15 flows) on pull requests, pushes to `main` and manual runs; on its weekly run only if `MAESTRO_ANDROID_FULL_WEEKLY` isn't `true` |
+| `MAESTRO_IOS_SMOKE` | the same on iOS |
+| `MAESTRO_ANDROID_FULL_WEEKLY` | `maestro.yml` runs every flow on Android on Mondays at 04:00 UTC |
+| `MAESTRO_IOS_FULL_WEEKLY` | the same on iOS |
+
+Repository variables (Settings → Secrets and variables → Actions → Variables), not environment
+ones; unset, or anything but `true`, is off. No secrets.
+
+| `maestro.yml` job | Runs on | What it does |
+|---|---|---|
+| `android` | `ubuntu-latest` | Builds the Release test build (`ENVFILE=.env.e2e`, JavaScript bundled in, x86_64 APK: `MAESTRO_BUILD_ONLY=1 scripts/maestro.sh android`), then starts an API 35 emulator with KVM (`reactivecircus/android-emulator-runner`) and runs the flows on it (`MAESTRO_APP=… scripts/maestro.sh android`) |
+| `ios` | `macos-26`, Xcode 26.3 (`DEVELOPER_DIR`) | `pod install`, boots the newest iPhone on the newest iOS no newer than that Xcode's simulator SDK (iOS 26.2 for 26.3), then `MAESTRO_BUILD=release scripts/maestro.sh ios`. Xcode 26 because `expo-modules-jsi` is a Swift 6.2 package, which Xcode 16 (`macos-15`'s default) can't build; pinned, so an image update can't change it |
+
+The flows run as shards in parallel, each building the app (a `shard` matrix; `MAESTRO_SHARD=<i>/<n>` makes `scripts/maestro.sh` run every n-th flow file by path): Android 5 for every flow and 3 for the smoke set, iOS 3 for every flow and one job for the smoke set. Timeouts: Android 90 min a smoke shard and 180 a full one; iOS 150 for the smoke set (it took 97½ min) and 240 a full shard. Each job has its own concurrency group (`maestro-<platform>-<suite>-<shard>-<ref>`), not one built from `github.workflow`, which in a called workflow is the caller's and would clash with `check.yml`'s group: a newer smoke run cancels an older one, a second full run waits. The two platforms never cancel each other, so a manual `both` run has them side by side. The manual run and the Monday run exist only once `maestro.yml` is on the default branch (`main`); before that, only `check.yml`'s smoke calls run it, from the pull request's own copy. Maestro is the pinned release, checked against its SHA-256 (`scripts/ci-install-maestro.sh`). The JUnit report, the stand-in's and build's logs and the screenshots of failed flows are uploaded as one artifact a job: `maestro-android-<shard>`, `maestro-ios` (smoke set), `maestro-ios-<shard>`. Locally: `./check.sh maestro-android`, `./check.sh maestro-ios`.
+
+The Release test build may use plain HTTP to the stand-in on the host (`10.0.2.2`, `localhost`, `127.0.0.1`) and nowhere else: `frontend-app/android/app/src/e2e/`, which `app/build.gradle` adds only when the env file sets `E2E=1`. Every other build, the store build's included, allows no plain HTTP. On iOS the app's `NSAllowsLocalNetworking` already allows `localhost` only.
 
 ### `terraform-lint`
 

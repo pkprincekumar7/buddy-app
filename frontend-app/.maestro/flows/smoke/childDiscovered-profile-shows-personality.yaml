@@ -1,0 +1,17 @@
+# childDiscovered: the chat done and the personality ready; Discover opens the profile with it.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: childDiscovered
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-discover
+- extendedWaitUntil:
+    visible: .*Thinker.*
+    timeout: 30000
+- runFlow: ../../subflows/finish.yaml

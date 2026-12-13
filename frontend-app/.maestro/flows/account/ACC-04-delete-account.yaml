@@ -1,0 +1,53 @@
+# ACC-04: Delete account asks for the email; another email keeps it off; the account's
+# email (any case, spaces trimmed) deletes it once and signs out.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: Address line 1
+    timeout: 15000
+- scrollUntilVisible:
+    element: Delete account
+    direction: DOWN
+- tapOn:
+    text: Delete account
+    index: 1
+- extendedWaitUntil:
+    visible: Delete your account\?
+    timeout: 10000
+- tapOn:
+    text: Your email
+    index: 1
+- inputText: someone-else@example.test
+- assertVisible:
+    text: Delete account
+    enabled: false
+- eraseText: 40
+- inputText: ' Parent@Example.test '
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Delete your account\?
+- tapOn:
+    text: Delete account
+    enabled: true
+- extendedWaitUntil:
+    visible:
+      id: login-email
+    timeout: 15000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: DELETE /auth/account
+      EXPECTED: '[{"confirm_email":"Parent@Example.test"}]'
+- runFlow: ../../subflows/finish.yaml

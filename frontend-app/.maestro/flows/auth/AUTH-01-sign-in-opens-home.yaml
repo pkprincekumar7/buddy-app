@@ -1,0 +1,20 @@
+# AUTH-01: signing in with email and password opens Home, with the email and password sent.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /auth/login
+      EXPECTED: '[{"email":"parent@example.test","password":"test-password"}]'
+- runFlow: ../../subflows/finish.yaml

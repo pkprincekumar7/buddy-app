@@ -1,0 +1,17 @@
+# childWithPlan: everything through Transform; Transform opens the plan for the child.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: childWithPlan
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-transform
+- extendedWaitUntil:
+    visible: (?i).*asha · age 9.*
+    timeout: 30000
+- runFlow: ../../subflows/finish.yaml

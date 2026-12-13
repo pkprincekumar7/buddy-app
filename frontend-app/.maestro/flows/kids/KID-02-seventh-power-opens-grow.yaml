@@ -1,0 +1,38 @@
+# KID-02: with six powers opened Grow is locked; opening the seventh earns the badge, and back
+# on the circles Grow opens.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: kidPowersSixOpened
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- runFlow: ../../subflows/child-view.yaml
+- assertVisible:
+    id: circle-grow
+    enabled: false
+- tapOn:
+    id: circle-discover
+- extendedWaitUntil:
+    visible: 'Energy: play its game \(not opened yet\)'
+    timeout: 30000
+- tapOn: 'Energy: play its game \(not opened yet\)'
+- waitForAnimationToEnd
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/kids/events
+      EXPECTED: '[{"type":"flip_power","power":6}]'
+- tapOn: Close
+- tapOn: Back to home
+- extendedWaitUntil:
+    visible:
+      id: circle-grow
+      enabled: true
+    timeout: 20000
+- runFlow: ../../subflows/finish.yaml

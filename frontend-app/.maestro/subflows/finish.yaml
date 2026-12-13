@@ -1,0 +1,8 @@
+# Every flow ends here: fails if the app made a request no stub answers (a new endpoint the
+# scenario doesn't know), as the web suite's fixture does in teardown.
+appId: com.superpowerapp
+---
+- runScript:
+    file: ../scripts/stand-in.js
+    env:
+      ACTION: missing

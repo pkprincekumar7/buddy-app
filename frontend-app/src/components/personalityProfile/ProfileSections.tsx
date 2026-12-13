@@ -14,6 +14,7 @@ import { PP } from './palette';
 import { barGrow, enterFade, enterScale, enterUp } from './animations';
 import { StrengthIcon } from './ProfileIcons';
 import { CARD, SEC_LABEL, SERIF, SERIF_ITALIC } from './styles';
+import { useEntering } from '@/lib/animations';
 
 export interface TraitScore {
   label: string;
@@ -38,9 +39,10 @@ export function MindWorksCard({
   childName: string;
   traitScores: TraitScore[];
 }) {
+  const enter = useEntering();
   return (
     <Animated.View
-      entering={enterUp(0.4)}
+      entering={enter(enterUp(0.4))}
       style={[
         CARD,
         { paddingTop: 22, paddingHorizontal: 26, paddingBottom: 24 },
@@ -148,9 +150,10 @@ export function ThinkersCard({
   childName: string;
   famousPeople: FamousPerson[];
 }) {
+  const enter = useEntering();
   return (
     <Animated.View
-      entering={enterUp(0.5)}
+      entering={enter(enterUp(0.5))}
       style={[
         CARD,
         { paddingTop: 22, paddingHorizontal: 26, paddingBottom: 26 },
@@ -163,7 +166,7 @@ export function ThinkersCard({
         {famousPeople.slice(0, 2).map((person, i) => (
           <Animated.View
             key={person.name}
-            entering={enterScale(0.6 + i * 0.1, 0.9)}
+            entering={enter(enterScale(0.6 + i * 0.1, 0.9))}
             style={{
               flex: 1,
               height: 150,
@@ -213,9 +216,10 @@ export function StrengthsCard({
   strengths: string[];
   isWide: boolean;
 }) {
+  const enter = useEntering();
   return (
     <Animated.View
-      entering={enterUp(0.6)}
+      entering={enter(enterUp(0.6))}
       style={[
         CARD,
         { paddingTop: 20, paddingHorizontal: 26, paddingBottom: 22 },
@@ -236,7 +240,7 @@ export function StrengthsCard({
           return (
             <Animated.View
               key={i}
-              entering={enterUp(0.7 + i * 0.07, 8)}
+              entering={enter(enterUp(0.7 + i * 0.07, 8))}
               style={
                 isWide
                   ? { flex: 1, alignItems: 'center', gap: 10 }
@@ -281,9 +285,10 @@ export function OwnWordsCard({
   childName: string;
   childQuote: string;
 }) {
+  const enter = useEntering();
   return (
     <Animated.View
-      entering={enterUp(0.7)}
+      entering={enter(enterUp(0.7))}
       style={[
         CARD,
         { paddingTop: 18, paddingHorizontal: 30, paddingBottom: 22, gap: 6 },
@@ -324,9 +329,10 @@ export function OwnWordsCard({
 
 // ── Parent note ─────────────────────────────────────────────────────────────
 export function ParentNote({ parentNote }: { parentNote: string }) {
+  const enter = useEntering();
   return (
     <Animated.View
-      entering={enterFade(0.8)}
+      entering={enter(enterFade(0.8))}
       style={{ alignSelf: 'center', maxWidth: 600 }}
     >
       <Text

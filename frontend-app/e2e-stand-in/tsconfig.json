@@ -1,0 +1,19 @@
+{
+  // The stand-in API (server.mts) and the web suite's data it imports. Checked with the web
+  // app's TypeScript and packages (frontend's `npm run typecheck`), since that data's types
+  // come from frontend/node_modules (@playwright/test); node runs it with the types stripped.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "moduleDetection": "force",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "typeRoots": ["../../frontend/node_modules/@types"]
+  },
+  "files": ["server.mts"]
+}

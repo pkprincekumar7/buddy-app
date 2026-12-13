@@ -1,0 +1,30 @@
+# ADM-02: Make admin asks first, then saves the role, once.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: admin
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: f\*\*\*@example\.test
+    timeout: 30000
+- tapOn: Registered Users
+- extendedWaitUntil:
+    visible: someone@example\.test
+    timeout: 10000
+- tapOn: Make someone@example\.test an admin
+- extendedWaitUntil:
+    visible: Make admin\?
+    timeout: 10000
+- tapOn: Make admin
+- extendedWaitUntil:
+    notVisible: Make admin\?
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PATCH /auth/accounts/{id}/role
+      EXPECTED: '[{"role":"admin"}]'
+- runFlow: ../../subflows/finish.yaml

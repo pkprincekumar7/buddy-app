@@ -181,6 +181,7 @@ jest.mock('expo', () => ({ useEventListener: jest.fn(), useEvent: jest.fn() }));
 jest.mock('expo-font', () => ({ useFonts: () => [true, null] }));
 
 jest.mock('expo-image-picker', () => ({
+  UIImagePickerPreferredAssetRepresentationMode: { Compatible: 'compatible' },
   launchImageLibraryAsync: jest
     .fn()
     .mockResolvedValue({ canceled: true, assets: null }),

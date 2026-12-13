@@ -1,0 +1,33 @@
+# AUTH-06: a locked account's refresh is refused with its reason: sign in again, told why.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: GET /children/{id}/observations
+      STATUS: '401'
+      DETAIL: 'Token expired'
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: POST /auth/refresh
+      STATUS: '403'
+      DETAIL: '{"code":"account_locked","msg":"This account is locked. Contact support."}'
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible:
+      id: login-email
+    timeout: 30000
+- extendedWaitUntil:
+    visible: This account is locked\. Contact support\.
+    timeout: 10000
+- runFlow: ../../subflows/finish.yaml

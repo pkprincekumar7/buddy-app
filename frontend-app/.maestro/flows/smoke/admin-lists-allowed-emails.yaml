@@ -1,0 +1,14 @@
+# admin: an admin lands on the admin page, which lists the allowed emails as masked hints.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: admin
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: f\*\*\*@example\.test
+    timeout: 30000
+- runFlow: ../../subflows/finish.yaml

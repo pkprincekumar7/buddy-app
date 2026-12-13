@@ -1,0 +1,30 @@
+# NAV-04: the header's Start Over asks first; Cancel keeps everything.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+# One dialog per flow: on iOS a dialog opened after another has closed is missing from the
+# accessibility tree (docs/mobile-ui-test-plan.md, section 11).
+- tapOn: Start Over
+- extendedWaitUntil:
+    visible: Delete Asha's journey\?
+    timeout: 10000
+- tapOn: Cancel
+- extendedWaitUntil:
+    notVisible: Delete Asha's journey\?
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible:
+    id: circle-start-again
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: DELETE /children/{id}
+      FIELD: params
+      EXPECTED: '[]'
+- runFlow: ../../subflows/finish.yaml

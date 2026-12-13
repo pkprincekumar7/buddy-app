@@ -1,0 +1,61 @@
+# Opens Register from Login and fills it in (input PASSWORD and CONFIRM): first name Test,
+# new@example.test, India. Not submitted.
+appId: com.superpowerapp
+---
+- extendedWaitUntil:
+    visible:
+      id: login-email
+    timeout: 30000
+- tapOn: Create an account
+- extendedWaitUntil:
+    visible: Choose an email and password for Superpower
+    timeout: 15000
+- tapOn:
+    id: reg-first-name
+- inputText: Test
+# The keyboard would cover the next field: close it first.
+- runFlow:
+    file: hide-keyboard.yaml
+    env:
+      TEXT: Create account
+- tapOn:
+    id: reg-email
+- inputText: new@example.test
+- runFlow:
+    file: hide-keyboard.yaml
+    env:
+      TEXT: Create account
+- tapOn:
+    id: reg-country
+- extendedWaitUntil:
+    visible: Select your country…
+    timeout: 10000
+# The list is A to Z, about 15 screens: India is a third of the way down.
+- scrollUntilVisible:
+    element: India
+    direction: DOWN
+    timeout: 90000
+- tapOn: India
+- scrollUntilVisible:
+    element: Confirm password
+    direction: DOWN
+- tapOn:
+    id: reg-password
+- inputText: ${PASSWORD}
+- runFlow:
+    file: hide-keyboard.yaml
+    env:
+      TEXT: Determines where your data is stored.*
+- scrollUntilVisible:
+    element: Confirm password
+    direction: DOWN
+- tapOn:
+    id: reg-confirm
+- inputText: ${CONFIRM}
+- runFlow:
+    file: hide-keyboard.yaml
+    env:
+      TEXT: Determines where your data is stored.*
+- scrollUntilVisible:
+    element: Register
+    direction: DOWN

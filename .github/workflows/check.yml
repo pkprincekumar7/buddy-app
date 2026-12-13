@@ -558,8 +558,26 @@ jobs:
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
-      - name: Jest (unit tests)
-        run: yarn test --ci
+      # With the coverage ratchet: jest.config.js's coverageThreshold fails the step below it.
+      - name: Jest (unit tests, coverage floor)
+        run: yarn test:coverage --ci
+
+  # The mobile app's smoke set, from maestro.yml (every flow, by hand or weekly, is there too).
+  # A platform is on when its repository variable is `true`: MAESTRO_ANDROID_SMOKE,
+  # MAESTRO_IOS_SMOKE. On the weekly run, not when that platform's MAESTRO_*_FULL_WEEKLY is on:
+  # maestro.yml's Monday run has every flow, the smoke set's included. One call for both
+  # platforms (`platform: both`, or the one that's on), so CI lists only the jobs that run:
+  # GitHub shows a called workflow's skipped jobs too, and a call per platform showed four.
+  maestro:
+    name: Maestro
+    needs: [frontend-app-lint]
+    if: (vars.MAESTRO_ANDROID_SMOKE == 'true' && (github.event_name != 'schedule' || vars.MAESTRO_ANDROID_FULL_WEEKLY != 'true')) || (vars.MAESTRO_IOS_SMOKE == 'true' && (github.event_name != 'schedule' || vars.MAESTRO_IOS_FULL_WEEKLY != 'true'))
+    permissions:
+      contents: read
+    uses: ./.github/workflows/maestro.yml
+    with:
+      platform: ${{ ((vars.MAESTRO_ANDROID_SMOKE == 'true' && (github.event_name != 'schedule' || vars.MAESTRO_ANDROID_FULL_WEEKLY != 'true')) && (vars.MAESTRO_IOS_SMOKE == 'true' && (github.event_name != 'schedule' || vars.MAESTRO_IOS_FULL_WEEKLY != 'true'))) && 'both' || (vars.MAESTRO_ANDROID_SMOKE == 'true' && (github.event_name != 'schedule' || vars.MAESTRO_ANDROID_FULL_WEEKLY != 'true')) && 'android' || 'ios' }}
+      suite: smoke
 
   lambda-edge-test:
     name: Lambda@Edge Unit Tests

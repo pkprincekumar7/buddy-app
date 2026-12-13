@@ -190,3 +190,103 @@ describe('error messages matched on detail.code', () => {
     expect(httpErrorMessage(new Error('offline'))).toBe('offline');
   });
 });
+
+describe('the account calls', () => {
+  /** Answers every call with `answer`, keeping each request's method, path and body. */
+  function capture(answer: () => Response) {
+    const calls: { route: string; body: unknown }[] = [];
+    globalThis.fetch = jest.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input as RequestInfo, init);
+        const text = await request.text();
+        calls.push({
+          route: `${request.method} ${new URL(request.url).pathname}`,
+          body: text ? JSON.parse(text) : undefined,
+        });
+        return answer();
+      },
+    ) as typeof fetch;
+    return calls;
+  }
+  const noContent = () => new Response(null, { status: 204 });
+
+  it('signs in with a password', async () => {
+    const calls = capture(noContent);
+    await account.login('a@test', 'pw');
+    expect(calls).toEqual([
+      {
+        route: 'POST /api/v1/auth/login',
+        body: { email: 'a@test', password: 'pw' },
+      },
+    ]);
+  });
+
+  it('signs in with Google, with the country only when known', async () => {
+    const calls = capture(noContent);
+    await account.google('id-1');
+    await account.google('id-2', 'IN');
+    expect(calls.map(c => c.body)).toEqual([
+      { id_token: 'id-1' },
+      { id_token: 'id-2', country_code: 'IN' },
+    ]);
+  });
+
+  it('deletes the account, confirming the email', async () => {
+    const calls = capture(noContent);
+    await account.deleteAccount('a@test');
+    expect(calls).toEqual([
+      {
+        route: 'DELETE /api/v1/auth/account',
+        body: { confirm_email: 'a@test' },
+      },
+    ]);
+  });
+
+  it('reads and updates the profile, and reads the preferences', async () => {
+    const calls = capture(() => json(200, PROFILE));
+    expect(await account.profile.get()).toEqual(PROFILE);
+    await account.profile.update({ first_name: 'Sam' });
+    capture(() => json(200, { tts_enabled: true }));
+    expect(await account.preferences.get()).toEqual({ tts_enabled: true });
+    expect(calls).toEqual([
+      { route: 'GET /api/v1/users/me/profile', body: undefined },
+      { route: 'PATCH /api/v1/users/me/profile', body: { first_name: 'Sam' } },
+    ]);
+  });
+
+  it('still signs out when the tokens cannot be read or deleted', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const store = SecureStore as jest.Mocked<typeof SecureStore>;
+    store.getItemAsync.mockRejectedValueOnce(new Error('locked'));
+    store.deleteItemAsync.mockRejectedValueOnce(new Error('keystore'));
+    const calls = capture(noContent);
+    await expect(account.logout()).resolves.toBeUndefined();
+    expect(calls.map(c => c.route)).toEqual(['POST /api/v1/auth/logout']);
+    expect(warn).toHaveBeenCalledWith(
+      '[account] Could not read the refresh token to sign out:',
+      expect.any(Error),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      '[account] Could not delete the tokens:',
+      expect.any(Error),
+    );
+    warn.mockRestore();
+  });
+
+  it('a redirect to sign-in signs out once and says the session expired', async () => {
+    const { DeviceEventEmitter } =
+      jest.requireActual<typeof import('react-native')>('react-native');
+    const { AUTH_EXPIRED_EVENT } =
+      jest.requireActual<typeof import('@/api/client')>('@/api/client');
+    const expired = jest.fn();
+    const sub = DeviceEventEmitter.addListener(AUTH_EXPIRED_EVENT, expired);
+    const calls = capture(noContent);
+    await Promise.all([account.redirectToLogin(), account.redirectToLogin()]);
+    expect(calls.map(c => c.route)).toEqual(['POST /api/v1/auth/logout']);
+    expect(expired).toHaveBeenCalledTimes(1);
+    // Done: a later expiry redirects again.
+    await account.redirectToLogin();
+    expect(expired).toHaveBeenCalledTimes(2);
+    sub.remove();
+  });
+});

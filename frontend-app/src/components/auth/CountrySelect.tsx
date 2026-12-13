@@ -20,6 +20,7 @@ interface CountrySelectProps {
   className?: string;
   accessibilityLabel?: string;
   disabled?: boolean;
+  testID?: string;
 }
 
 const PLACEHOLDER = 'Select your country…';
@@ -35,6 +36,7 @@ export default function CountrySelect({
   className,
   accessibilityLabel = 'Country',
   disabled,
+  testID,
 }: CountrySelectProps) {
   const [open, setOpen] = useState(false);
   const { text, rest } = splitTextClasses(className);
@@ -44,6 +46,7 @@ export default function CountrySelect({
     <>
       <Pressable
         accessibilityRole="combobox"
+        testID={testID}
         accessibilityLabel={accessibilityLabel}
         accessibilityValue={{ text: selected?.label ?? PLACEHOLDER }}
         accessibilityState={{ disabled: !!disabled, expanded: open }}

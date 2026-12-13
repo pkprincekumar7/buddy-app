@@ -1,0 +1,37 @@
+# AUTH-05: a request whose token expired is refreshed once, silently, and sent again.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: GET /children/{id}/observations
+      STATUS: '401'
+      DETAIL: 'Token expired'
+      ONCE: 'true'
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible: Settles better outdoors than indoors
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /auth/refresh
+      FIELD: path
+      EXPECTED: '["/auth/refresh"]'
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: GET /children/{id}/observations
+      FIELD: params
+      EXPECTED: '[{"id":"c-test"},{"id":"c-test"}]'
+- runFlow: ../../subflows/finish.yaml

@@ -1,5 +1,15 @@
 import { test as base, expect, type Page, type Request } from '@playwright/test';
-import type { BodyOf, RouteKey } from './data/routes';
+import type { RouteKey } from './data/routes';
+import {
+  match,
+  matchersOf,
+  resolve,
+  type Call,
+  type ErrorStatus,
+  type Matcher,
+  type Stub,
+  type Stubs,
+} from './data/match';
 import { scenarios, type ScenarioName } from './data/scenarios';
 import { CHILD_ID, USER_ID } from './data/builders';
 import { GrowServer } from './data/grow';
@@ -11,69 +21,11 @@ import { TransformServer } from './data/transform';
  * from `api.stubs`, keyed by the spec's route ("GET /children/{id}/kids"), so the real web
  * app runs with no backend and writes nothing real. A test starts from a scenario
  * (`api.use('childWithPlan')`, default `everythingDone`) and changes only what it needs. A
- * request no stub answers fails the test in teardown, naming the route.
+ * request no stub answers fails the test in teardown, naming the route. The matching itself is
+ * in data/match.ts, shared with the mobile app's stand-in server.
  */
 
-export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422 | 429 | 500 | 501 | 502 | 503;
-
-/** A success reply typed by its route, or an error reply with any body. */
-export type Reply<K extends RouteKey> =
-  { status?: 200 | 201 | 202 | 204; body: BodyOf<K> } | { status: ErrorStatus; body?: unknown };
-
-/** What a handler sees of the request. `count` is this route's 1-based call number. */
-export interface Call {
-  key: RouteKey;
-  path: string;
-  params: Record<string, string>;
-  query: URLSearchParams;
-  body: unknown;
-  count: number;
-}
-
-export type Handler<K extends RouteKey> = (call: Call) => Reply<K> | Promise<Reply<K>>;
-export type Stub<K extends RouteKey> = Reply<K> | Handler<K>;
-export type Stubs = { [K in RouteKey]?: Stub<K> };
-
-interface Matcher {
-  key: RouteKey;
-  method: string;
-  segments: string[];
-  placeholders: number;
-}
-
-function matcherOf(key: RouteKey): Matcher {
-  const [method = '', path = ''] = key.split(' ');
-  const segments = path.split('/').slice(1);
-  return {
-    key,
-    method,
-    segments,
-    placeholders: segments.filter((s) => s.startsWith('{')).length,
-  };
-}
-
-/** The route a request is for, and its path parameters; literal segments win over `{x}`. */
-function match(
-  matchers: Matcher[],
-  method: string,
-  path: string,
-): { key: RouteKey; params: Record<string, string> } | undefined {
-  const parts = path.split('/').slice(1);
-  for (const m of matchers) {
-    if (m.method !== method || m.segments.length !== parts.length) continue;
-    const params: Record<string, string> = {};
-    const ok = m.segments.every((seg, i) => {
-      const part = decodeURIComponent(parts[i] ?? '');
-      if (seg.startsWith('{')) {
-        params[seg.slice(1, -1)] = part;
-        return part !== '';
-      }
-      return seg === part;
-    });
-    if (ok) return { key: m.key, params };
-  }
-  return undefined;
-}
+export type { Call, ErrorStatus, Handler, Reply, Stub, Stubs } from './data/match';
 
 function bodyOf(request: Request): unknown {
   try {
@@ -239,9 +191,7 @@ export class Api {
       const request = route.request();
       const url = new URL(request.url());
       const path = url.pathname.replace(/^\/api\/v1/, '');
-      this.matchers ??= (Object.keys(this.stubs) as RouteKey[])
-        .map(matcherOf)
-        .sort((a, b) => a.placeholders - b.placeholders);
+      this.matchers ??= matchersOf(this.stubs);
       const found = match(this.matchers, request.method(), path);
       if (!found) {
         this.missing.push(`${request.method()} ${path}`);
@@ -270,14 +220,6 @@ export class Api {
       await route.fulfill({ status: reply.status ?? 200, json: reply.body ?? null });
     });
   }
-}
-
-async function resolve<K extends RouteKey>(
-  stub: Stub<K> | undefined,
-  call: Call,
-): Promise<Reply<K>> {
-  if (!stub) return { status: 501, body: { detail: `no stub for ${call.key}` } };
-  return typeof stub === 'function' ? stub(call) : stub;
 }
 
 interface Fixtures {

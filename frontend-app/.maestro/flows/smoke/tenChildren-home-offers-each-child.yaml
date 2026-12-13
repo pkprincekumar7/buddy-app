@@ -1,0 +1,17 @@
+# tenChildren: the 10-child limit, Home offers each child.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: tenChildren
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue with Child 1
+    timeout: 30000
+- scrollUntilVisible:
+    element: Continue with Child 10
+    direction: DOWN
+- runFlow: ../../subflows/finish.yaml

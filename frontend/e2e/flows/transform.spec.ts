@@ -176,8 +176,20 @@ test.describe('the Start Journey popup', () => {
     await expect(d.getByRole('textbox', { name: /interested in/ })).toHaveValue(
       'Drawing, Football',
     );
+    await expect(d.getByRole('button', { name: 'Football', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await d.getByRole('button', { name: 'Football', exact: true }).click();
     await expect(d.getByRole('textbox', { name: /interested in/ })).toHaveValue('Drawing');
+    await expect(d.getByRole('button', { name: 'Football', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect(d.getByRole('button', { name: 'Drawing', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await expect(d.getByRole('button', { name: 'Continue' })).toBeEnabled();
   });
 

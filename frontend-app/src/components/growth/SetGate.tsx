@@ -1,7 +1,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { SPINNER } from '@/lib/animations';
+import { SPINNER, useEntering } from '@/lib/animations';
 import { font, rgb } from '@/theme';
 import { CTA, CTA_TEXT, PathIcon, Pill, fadeUp } from './shared';
 
@@ -30,10 +30,11 @@ export default function SetGate({
   onRetry: () => void;
   waiting: string;
 }) {
+  const enter = useEntering();
   const failed = status === 'error';
   return (
     <Animated.View
-      entering={ENTER}
+      entering={enter(ENTER)}
       accessibilityLiveRegion="polite"
       style={{
         marginTop: 30,

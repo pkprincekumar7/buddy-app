@@ -1,0 +1,52 @@
+# KID-02 / DIS-03: Discover in child view shows the seven powers, none opened yet; opening one
+# opens its game and flips it once (a second open sends nothing).
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: kidPowersFresh
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- runFlow: ../../subflows/child-view.yaml
+- tapOn:
+    id: circle-discover
+- extendedWaitUntil:
+    visible: .*You are The Thinker.*
+    timeout: 30000
+- assertVisible: 'Focus: play its game \(not opened yet\)'
+- assertVisible: 'Curiosity: play its game \(not opened yet\)'
+- assertVisible: 'Order: play its game \(not opened yet\)'
+- assertVisible: 'Imagination: play its game \(not opened yet\)'
+- assertVisible: 'Determination: play its game \(not opened yet\)'
+- assertVisible: 'Brave voice: play its game \(not opened yet\)'
+- assertVisible: 'Energy: play its game \(not opened yet\)'
+- tapOn: 'Order: play its game \(not opened yet\)'
+- extendedWaitUntil:
+    visible: Tap the stars in order, 1 to 6\.
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/kids/events
+      EXPECTED: '[{"type":"flip_power","power":2}]'
+- tapOn: Close
+- extendedWaitUntil:
+    visible: 'Order: play its game'
+    timeout: 10000
+- tapOn: 'Order: play its game'
+- extendedWaitUntil:
+    visible: Tap the stars in order, 1 to 6\.
+    timeout: 10000
+- tapOn: Close
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/kids/events
+      EXPECTED: '[{"type":"flip_power","power":2}]'
+- runFlow: ../../subflows/finish.yaml

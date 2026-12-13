@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
+  InputAccessoryView,
+  Keyboard,
+  Platform,
   Text,
   TextInput,
   View,
@@ -18,6 +21,7 @@ import { pickedImageType } from '@/api/uploads';
 import { cn } from '@/lib/utils';
 import { color, css, glow, hsl, rgb } from '@/theme';
 import { ALL_AVATARS, BOY_AVATARS, GIRL_AVATARS } from './avatars';
+import { useEntering } from '@/lib/animations';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -84,6 +88,8 @@ const NO_TRACKING = { letterSpacing: 0 };
 
 // ── Field input ───────────────────────────────────────────────────────────────
 
+const AGE_KEYBOARD_BAR = 'child-age-keyboard';
+
 function FieldInput({
   hasError,
   ...props
@@ -125,6 +131,7 @@ export default function ChildProfileStep({
   submitLabel = 'Continue →',
   onViewAnswers,
 }: Props) {
+  const enter = useEntering();
   const [form, setForm] = useState<ChildFormData>({
     name: initialData?.name ?? '',
     age: initialData?.age ?? '',
@@ -284,7 +291,7 @@ export default function ChildProfileStep({
 
   return (
     <Animated.View
-      entering={ENTER}
+      entering={enter(ENTER)}
       exiting={EXIT}
       className="w-full max-w-lg self-center"
     >
@@ -446,7 +453,7 @@ export default function ChildProfileStep({
                     {av.emoji}
                     {isSelected && (
                       <Animated.View
-                        entering={ZoomIn}
+                        entering={enter(ZoomIn)}
                         className="absolute -right-1 -top-1 h-5 w-5 items-center justify-center rounded-full bg-primary shadow-md"
                       >
                         <Check size={12} color={CHECK_ICON} />
@@ -493,6 +500,7 @@ export default function ChildProfileStep({
                 value={form.name}
                 onChangeText={v => setField('name', v)}
                 placeholder="Arjun"
+                testID="child-name"
                 accessibilityLabel="Child's name"
                 autoCapitalize="words"
                 hasError={!!errors.name}
@@ -512,9 +520,31 @@ export default function ChildProfileStep({
                 onChangeText={v => setField('age', v)}
                 placeholder="8"
                 keyboardType="number-pad"
+                testID="child-age"
                 accessibilityLabel="Age"
                 hasError={!!errors.age}
+                inputAccessoryViewID={
+                  Platform.OS === 'ios' ? AGE_KEYBOARD_BAR : undefined
+                }
               />
+              {/* iOS's number pad has no return key: a Done bar above it closes it. */}
+              {Platform.OS === 'ios' && (
+                <InputAccessoryView nativeID={AGE_KEYBOARD_BAR}>
+                  <View className="flex-row justify-end border-t border-edge-md bg-surface-input px-4 py-2">
+                    <Pressable
+                      onPress={() => Keyboard.dismiss()}
+                      accessibilityRole="button"
+                      accessibilityLabel="Done"
+                      testID="child-age-done"
+                      hitSlop={8}
+                    >
+                      <Text className="text-base font-semibold text-primary">
+                        Done
+                      </Text>
+                    </Pressable>
+                  </View>
+                </InputAccessoryView>
+              )}
               {errors.age && (
                 <Text className="text-[10px] text-error">{errors.age}</Text>
               )}
@@ -582,6 +612,7 @@ export default function ChildProfileStep({
               value={form.school}
               onChangeText={v => setField('school', v)}
               placeholder="Greenfield International"
+              testID="child-school"
               accessibilityLabel="School (optional)"
             />
           </View>

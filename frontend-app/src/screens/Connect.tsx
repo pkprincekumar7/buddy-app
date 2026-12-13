@@ -50,6 +50,7 @@ import {
   TW_RING_OVER,
   TW_SHARE_TILE_FROM,
 } from '@/components/connect/palette';
+import { useEntering } from '@/lib/animations';
 
 type ItemEdits = Partial<Record<'title' | 'caption', string>>;
 
@@ -87,6 +88,7 @@ const EDIT_INPUT_BASE = {
 } as const;
 
 export default function Connect() {
+  const enter = useEntering();
   const navigate = useNavigate();
   const { childId } = useParams();
   const { isAuthenticated, isLoadingAuth } = useAuth();
@@ -384,7 +386,10 @@ export default function Connect() {
             paddingBottom: 90,
           }}
         >
-          <Animated.View entering={FADE_UP.d0} style={{ alignItems: 'center' }}>
+          <Animated.View
+            entering={enter(FADE_UP.d0)}
+            style={{ alignItems: 'center' }}
+          >
             <Text
               accessibilityRole="header"
               style={[
@@ -417,7 +422,7 @@ export default function Connect() {
           </Animated.View>
 
           <View style={{ flexDirection: 'column', gap: 36, marginTop: 44 }}>
-            <Animated.View entering={FADE_UP.d100}>
+            <Animated.View entering={enter(FADE_UP.d100)}>
               <AccomplishmentCardPreview
                 kind={currentItem.kind}
                 title={title}
@@ -597,7 +602,7 @@ export default function Connect() {
               </View>
             </Animated.View>
 
-            <Animated.View entering={FADE_UP.d180}>
+            <Animated.View entering={enter(FADE_UP.d180)}>
               <View
                 style={{
                   flexDirection: 'row',

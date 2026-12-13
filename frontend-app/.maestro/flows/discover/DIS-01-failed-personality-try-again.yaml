@@ -1,0 +1,36 @@
+# DIS-01: a failed personality says so and starts nothing on its own; Try again generates it
+# once, and the orb opens.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: personalityFailed
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Continue Your Journey
+- extendedWaitUntil:
+    visible: We couldn’t create the personality\. Please try again\.
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/personality/generation
+      FIELD: params
+      EXPECTED: '[]'
+- tapOn: Try again
+- extendedWaitUntil:
+    visible: Tap the core to enter the zone
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/personality/generation
+      FIELD: params
+      EXPECTED: '[{"id":"c-test"}]'
+- runFlow: ../../subflows/finish.yaml

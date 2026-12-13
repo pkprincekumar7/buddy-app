@@ -6,6 +6,7 @@ import { Check, HelpCircle } from 'lucide-react-native';
 import { cn } from '@/lib/utils';
 import { color, hsl, rgb } from '@/theme';
 import { OPTION_ICONS } from './flow';
+import { useEntering } from '@/lib/animations';
 
 const easeOut = Easing.out(Easing.ease);
 
@@ -40,6 +41,7 @@ export default function MCQGrid({
   onSelect: (o: string) => void;
   stepKey: number;
 }) {
+  const enter = useEntering();
   return (
     <View className="gap-2.5">
       {options.map((option, idx) => {
@@ -48,7 +50,7 @@ export default function MCQGrid({
         return (
           <Animated.View
             key={`${stepKey}-${option}`}
-            entering={optionEntering(idx)}
+            entering={enter(optionEntering(idx))}
           >
             <Pressable
               onPress={() => onSelect(option)}
@@ -81,7 +83,7 @@ export default function MCQGrid({
               </Text>
               {isSelected && (
                 <Animated.View
-                  entering={CHECK_ENTERING}
+                  entering={enter(CHECK_ENTERING)}
                   className="ml-auto h-4 w-4 shrink-0 items-center justify-center rounded-full bg-info-medium"
                 >
                   <Check size={10} color={rgb('white')} />

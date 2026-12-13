@@ -65,6 +65,8 @@ The same Husky hook also runs `ruff check --fix` and `ruff format` on staged `ba
 
 ## Local checks (check.sh)
 
+Every option, group and variable, with examples: [check-sh.md](check-sh.md). What CI runs and when: [check-yml.md](check-yml.md).
+
 [`check.sh`](../check.sh) is a convenience script at the repo root that runs every check the CI pipeline runs, **locally**, in a single command. Several checks run once per backend service (the services are found from the tree by `backend/tools/services.py`), so the number of checks grows with the services. The script fails at the summary if any required tool is missing or any check fails, even if earlier checks passed. The backend, frontend, frontend-app and test checks run automatically after bootstrap (venv, npm, yarn) — no extra installation needed. The jwt-validator-lambda test also runs with no install, but only *fully* exercises anything if `terraform` happens to be on `PATH` — otherwise it self-skips with a message instead of failing (see footnote ⁵). Most security, image and Terraform checks require host tools to be pre-installed (except the Python security tools, which are installed into `backend/.venv-security`) — see **Required host tools** below. Nuclei (DAST) is written into the script but currently commented out — see the note after the table. **CodeQL, dependency-review, and nuclei run only in GitHub Actions CI** — nuclei needs the running compose stack and is disabled locally per company security-team policy (active scanning not permitted on company laptops); CodeQL and dependency-review require GitHub's own infrastructure. None of the three are part of `check.sh`. A colour-coded summary is printed at the end.
 
 ```bash
@@ -79,13 +81,14 @@ The same Husky hook also runs `ruff check --fix` and `ruff format` on staged `ba
 ./check.sh --parallel                               # every group at once
 ./check.sh --parallel backend-lint backend-test frontend
 ./check.sh e2e                                      # the end-to-end journeys (or RUN_E2E=1 ./check.sh)
+./check.sh maestro-android maestro-ios              # the mobile app's smoke sets on a booted emulator / simulator
 ```
 
 | Group | Runs |
 |---|---|
 | `backend-lint` | ruff, ruff format, mypy (tools, common, each service), the service tree check, import-linter, common's installs |
 | `frontend` | API clients in sync, eslint, prettier, typecheck, build, bundle size, vitest |
-| `app` | frontend-app's eslint, prettier, typecheck and jest |
+| `app` | frontend-app's eslint, prettier, typecheck, and jest with its coverage floor |
 | `backend-test` | pytest with the coverage gates for common, tools and each service (the compose `mongo` and `valkey`) |
 | `playwright` | the web app's browser tests and their coverage floor |
 | `scripts` | the edge functions' tests, every `scripts/*.test.sh`, the scheduler dispatcher, the service lists, shellcheck, actionlint, the routing and gateway sync checks |
@@ -94,8 +97,10 @@ The same Husky hook also runs `ruff check --fix` and `ruff format` on staged `ba
 | `api` | each service's OpenAPI spec up to date, spectral |
 | `terraform` | fmt, validate, terraform test (and per environment), tflint |
 | `e2e` | the end-to-end journeys against the local stack in test mode (only when named, or with `RUN_E2E=1`) |
+| `maestro-android` | the mobile app's Maestro flows on a booted Android emulator (only when named, or with `RUN_MAESTRO_ANDROID=1`; `MAESTRO_SUITE=full` for every flow) |
+| `maestro-ios` | the same on a booted iOS simulator, macOS only (`RUN_MAESTRO_IOS=1`) |
 
-- **The bootstrap runs once, first, and only for the groups chosen:** the backend venv always (it's quick and lists the services); the security venv, the retire.js database and the yarn install only for `security` (and `app` for yarn); `npm ci` only for `frontend`, `playwright`, `security` or `api`. So `./check.sh terraform scripts` never reinstalls `node_modules`.
+- **The bootstrap runs once, first, and only for the groups chosen:** the backend venv always (it's quick and lists the services); the security venv and the retire.js database only for `security`; the yarn install for `app`, `security` and the Maestro groups; `npm ci` only for `frontend`, `playwright`, `security` or `api`. So `./check.sh terraform scripts` never reinstalls `node_modules`.
 - **`--parallel`** starts every chosen group at once, each in its own process, with its output in `.check-logs/<group>.log` (gitignored, replaced each run). It reports each group as it finishes (✓ with its count, or ✗ with the checks that failed and its log), then the usual summary of every check; it exits non-zero if any check failed. Ctrl-C stops every group.
 - **What the groups share:** nothing they write (Playwright alone writes `frontend/coverage`, `images` alone builds images; in parallel `images` uses its own Trivy cache, `~/.cache/trivy-check-images` or `$TRIVY_IMAGES_CACHE_DIR`, since two Trivy processes on one cache wait on its lock). They do share the CPU, memory and Docker: `playwright`, `images` and `terraform` are the heavy ones, so run those together only on a machine with room.
 - `npm ci` replaces `frontend/node_modules`, so don't run `frontend`, `playwright`, `security` or `api` while a dev server from `frontend/` is running.
@@ -117,7 +122,7 @@ MONGODB_TEST_URI="mongodb://localhost:27017/?directConnection=true" REDIS_URL=re
 
 The end-to-end scripts (`scripts/e2e/full-journey.py`, `account-deletion.py`, `convergence.py`) are off by default; `./check.sh e2e` (or `RUN_E2E=1`) runs them against the running local stack, which must be in test mode: `docker compose --env-file .env --env-file .env.test up -d --build`. `scripts/e2e/stack.py` refuses any other stack (one on Atlas or a real bucket). They make real LLM calls with the keys in `.env`. `full-journey.py` calls every public route but Google sign-in, so a new public route gets a call there; `check()` logs each call it checks, `poll()` doesn't.
 
-The Playwright check uses Playwright's own Chromium (`cd frontend && npx playwright install chromium`) or an installed Google Chrome; with neither it is skipped with a message and counted as passed.
+The Playwright check installs Playwright's own Chromium first, with the project's own Playwright (`frontend/node_modules/.bin/playwright install chromium`), so nobody has to remember it: a no-op when it's there, a download (~290 MB) the first time and after each Playwright upgrade. If the install fails (offline), an installed Google Chrome stands in, with a warning; with neither, the check fails (it is never skipped as passed). On Linux, Chromium also needs system libraries (CI's `--with-deps`), and Playwright installs them only with apt (Ubuntu, Debian). There, when one is missing, `check.sh` installs them as root or with passwordless `sudo` (the default user on an Ubuntu EC2 image); without either it never asks for a password, it prints the command to run once, `cd frontend && sudo npx playwright install-deps chromium`. On another distro (Amazon Linux, RHEL) it lists the missing libraries, to install with that distro's package manager. Either way it checks again afterwards, and while any library is missing the Playwright check fails at once, before running the tests.
 
 **Required host tools:** `check.sh` fails if any of these are absent — install all of them before running the script. `bandit`, `pip-audit`, `semgrep`, `checkov` and `zizmor` (into `backend/.venv-security`) are installed automatically from `requirements-security.txt` and do not need a separate step. `terraform` is also used by the jwt-validator-lambda test — that one specific check self-skips with a message instead of failing if `terraform` is missing, but every other check listed below is a hard failure. `shellcheck` is optional: the ShellCheck step is skipped when it isn't installed, and `dockle` is optional inside the image scan. Node must be 22, CI's version (`node-version: "22"`), at 22.22.2 or later: jsdom, which Vitest uses, requires it.
 

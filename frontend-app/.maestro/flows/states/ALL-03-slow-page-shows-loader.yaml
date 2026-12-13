@@ -1,0 +1,28 @@
+# ALL-03: a slow page shows the loader first, then the page.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: slow
+      ROUTE: GET /children/{id}/growth-areas
+      MS: '6000'
+- tapOn:
+    id: circle-grow
+- extendedWaitUntil:
+    visible:
+      id: page-loader
+    timeout: 5000
+- assertNotVisible: Choose an area to explore
+- extendedWaitUntil:
+    visible: Choose an area to explore
+    timeout: 20000
+- assertNotVisible:
+    id: page-loader
+- runFlow: ../../subflows/finish.yaml

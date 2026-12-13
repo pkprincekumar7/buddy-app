@@ -64,13 +64,17 @@ jobs:
     name: Build iOS IPA
     needs: validate
     # iOS builds MUST run on macOS — xcodebuild and codesign are Apple-only tools.
-    # A fixed image, not macos-latest: when GitHub moves macos-latest to a new
-    # macOS, its default Xcode changes too, and the build would change with it
-    # unannounced. The build uses the image's default Xcode (no xcode-select);
-    # the DerivedData cache key below includes both, so a new image starts clean.
-    runs-on: macos-15
+    # A fixed image, not macos-latest, and a pinned Xcode (DEVELOPER_DIR), not the
+    # image's default: an image update can't change the build unannounced. Xcode
+    # 26.3, as locally and in maestro.yml: expo-modules-jsi is a Swift 6.2 package,
+    # which macos-15's default Xcode 16.4 can't build ("Could not resolve package
+    # dependencies"). The DerivedData cache key below names both, so a change
+    # starts clean.
+    runs-on: macos-26
     timeout-minutes: 90
     environment: ${{ inputs.environment }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
     steps:
       - name: Checkout
@@ -171,16 +175,14 @@ jobs:
           sed 's/=.*/=***/' .env
 
       # -------------------------------------------------------------------------
-      # CocoaPods — restore cached Pods to avoid reinstalling on every run.
-      # Cache key covers both Podfile.lock (pod versions) and yarn.lock
-      # (native modules change when JS deps change).
+      # CocoaPods — the cache saves pod install its downloads. Cache key covers
+      # both Podfile.lock (pod versions) and yarn.lock (native modules change
+      # when JS deps change), and the Xcode.
       #
-      # restore-keys is intentionally omitted: actions/cache only sets cache-hit
-      # to 'true' on an exact key match. A partial restore-keys hit returns
-      # cache-hit as '' (falsy), so pod install would still run and overwrite the
-      # partially restored Pods directory — wasting the restore step. With an
-      # exact-only key, a miss means no restore and a clean pod install, which is
-      # the correct and predictable behaviour.
+      # pod install runs every time, even on a cache hit: it's also what copies
+      # Skia's prebuilt frameworks into node_modules (react-native-skia.podspec),
+      # which a fresh yarn install doesn't have, so skipping it on a hit fails
+      # the build on missing Skia files.
       # -------------------------------------------------------------------------
       - name: Cache CocoaPods
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -189,11 +191,15 @@ jobs:
           path: |
             frontend-app/ios/Pods
             ~/Library/Caches/CocoaPods
-          key: pods-${{ runner.os }}-${{ hashFiles('frontend-app/ios/Podfile.lock', 'frontend-app/yarn.lock') }}
+          key: pods-${{ runner.os }}-xcode26.3-${{ hashFiles('frontend-app/ios/Podfile.lock', 'frontend-app/yarn.lock') }}
+          restore-keys: pods-${{ runner.os }}-xcode26.3-
 
+      # CocoaPods fails on a non-UTF-8 locale.
       - name: Install CocoaPods
         working-directory: frontend-app/ios
-        if: steps.pods-cache.outputs.cache-hit != 'true'
+        env:
+          LANG: en_US.UTF-8
+          LC_ALL: en_US.UTF-8
         run: pod install --no-repo-update
 
       - name: Cache Metro bundler

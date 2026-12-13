@@ -6,6 +6,7 @@ import Svg, { Line, Path } from 'react-native-svg';
 import { MessageSquare, Sparkles, Target } from 'lucide-react-native';
 import { Button } from '@/components/ui/button';
 import { color, glow, raw } from '@/theme';
+import { useEntering } from '@/lib/animations';
 
 const FEATURES = [
   { icon: MessageSquare, text: 'Quick chat' },
@@ -57,6 +58,7 @@ export default function WelcomePhase({
   isAuthenticated,
   user,
 }: WelcomePhaseProps) {
+  const enter = useEntering();
   const firstName = firstNameOf(user) ?? 'there';
 
   const handleGoogleLogin = () => {
@@ -65,13 +67,13 @@ export default function WelcomePhase({
 
   return (
     <Animated.View
-      entering={rise(0, 0.55, 24)}
+      entering={enter(rise(0, 0.55, 24))}
       className="w-full max-w-lg self-center"
     >
       <View className="items-center gap-6 rounded-2xl border border-edge bg-card p-8">
         {/* Buddy logo — solid teal filled circle with white sprout */}
         <Animated.View
-          entering={LOGO_ENTER}
+          entering={enter(LOGO_ENTER)}
           className="h-20 w-20 items-center justify-center rounded-full bg-primary"
           style={LOGO_STYLE}
         >
@@ -99,14 +101,14 @@ export default function WelcomePhase({
         {/* Headline */}
         <View className="w-full gap-2">
           <Animated.Text
-            entering={fade(0.35, 0.5)}
+            entering={enter(fade(0.35, 0.5))}
             className="text-center text-[11px] font-semibold uppercase text-primary"
             style={EYEBROW_STYLE}
           >
             Welcome to your growth journey
           </Animated.Text>
           <Animated.Text
-            entering={rise(0.5, 0.55, 14)}
+            entering={enter(rise(0.5, 0.55, 14))}
             accessibilityRole="header"
             className="text-center text-3xl font-bold leading-tight text-foreground"
           >
@@ -118,7 +120,7 @@ export default function WelcomePhase({
 
         {/* Subtitle */}
         <Animated.Text
-          entering={fade(0.75, 0.5)}
+          entering={enter(fade(0.75, 0.5))}
           className="max-w-sm text-center text-sm leading-relaxed text-muted-foreground"
         >
           In a few light, friendly questions I'll learn about your child — one
@@ -127,13 +129,13 @@ export default function WelcomePhase({
 
         {/* Feature chips */}
         <Animated.View
-          entering={rise(0.95, 0.5, 10)}
+          entering={enter(rise(0.95, 0.5, 10))}
           className="w-full flex-row items-center justify-center gap-3"
         >
           {FEATURES.map((f, i) => (
             <Animated.View
               key={f.text}
-              entering={chipIn(1.0 + i * 0.1)}
+              entering={enter(chipIn(1.0 + i * 0.1))}
               className="flex-1 items-center gap-2 rounded-xl border border-edge bg-surface-elevated py-4"
             >
               <f.icon size={20} color={color.primary} />
@@ -146,7 +148,7 @@ export default function WelcomePhase({
 
         {/* CTA */}
         <Animated.View
-          entering={rise(1.3, 0.45, 10)}
+          entering={enter(rise(1.3, 0.45, 10))}
           className="w-full items-center gap-2 pt-1"
         >
           {isAuthenticated ? (

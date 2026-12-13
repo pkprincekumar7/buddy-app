@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { Keyframe } from 'react-native-reanimated';
 import {
   navigationRef,
@@ -244,11 +244,10 @@ export default function Onboarding() {
   );
 
   return (
-    <KeyboardAvoidingView
-      className="flex-1 bg-background"
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <PageScroll>
+    <View className="flex-1 bg-background">
+      {/* iOS scrolls the focused field above the keyboard (padding the screen instead left the
+          fields below the avatars under it). */}
+      <PageScroll automaticallyAdjustKeyboardInsets>
         <View className="w-full max-w-3xl self-center px-4 py-8">
           {isLoadingAuth || checking ? (
             <PageLoader
@@ -281,6 +280,6 @@ export default function Onboarding() {
           )}
         </View>
       </PageScroll>
-    </KeyboardAvoidingView>
+    </View>
   );
 }

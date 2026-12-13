@@ -18,6 +18,7 @@ import { enterScale } from './animations';
 import { AVATAR_MAP } from './ProfileAvatars';
 import { TraitIcon } from './ProfileIcons';
 import { SERIF } from './styles';
+import { useEntering } from '@/lib/animations';
 
 const RING_GRADIENT = `linear-gradient(150deg, ${PP.avatarRing1}, ${PP.avatarRing2} 55%, ${PP.avatarRing3})`;
 const RING_GLOW = css(
@@ -97,6 +98,7 @@ export default function TraitDiagram({
   avatarId,
   avatarUrl,
 }: TraitDiagramProps) {
+  const enter = useEntering();
   const { width: windowW } = useWindowDimensions();
   const [diagAvailW, setDiagAvailW] = useState(() =>
     Math.min(windowW - 68, 748),
@@ -237,7 +239,7 @@ export default function TraitDiagram({
         <Animated.View
           key={i}
           onLayout={onItemLayout(i)}
-          entering={enterScale(0.25 + i * 0.1, 0.8)}
+          entering={enter(enterScale(0.25 + i * 0.1, 0.8))}
           style={[
             { position: 'absolute', alignItems: 'center', gap: traitGap },
             traitPos[i],

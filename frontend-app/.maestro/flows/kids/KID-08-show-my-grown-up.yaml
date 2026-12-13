@@ -1,0 +1,32 @@
+# KID-08: Connect: pick a win, and Show my grown-up keeps it (sent once), then says so.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- runFlow: ../../subflows/child-view.yaml
+- tapOn:
+    id: circle-connect
+- extendedWaitUntil:
+    visible: Your wins
+    timeout: 30000
+- tapOn: Discover badge unlocked.*
+- scrollUntilVisible:
+    element: Show my grown-up
+    direction: DOWN
+- tapOn: Show my grown-up
+- extendedWaitUntil:
+    visible: Your grown-up can see it
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/kids/events
+      EXPECTED: '[{"type":"show_win","key":"badge:discover","title":"Discover badge unlocked"}]'
+- runFlow: ../../subflows/finish.yaml

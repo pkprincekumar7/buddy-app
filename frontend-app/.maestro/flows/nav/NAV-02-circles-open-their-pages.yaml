@@ -1,0 +1,81 @@
+# NAV-02: each circle opens its page, which names the child opposite Back; Back returns to
+# the circles.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-grow
+- extendedWaitUntil:
+    visible: Growth Areas
+    timeout: 30000
+- assertVisible:
+    id: page-child-name
+    text: Asha
+- tapOn: Back
+- extendedWaitUntil:
+    visible:
+      id: circle-grow
+    timeout: 15000
+- waitForAnimationToEnd
+- tapOn:
+    id: circle-transform
+- extendedWaitUntil:
+    visible: Become her best version.*
+    timeout: 30000
+- assertVisible:
+    id: page-child-name
+    text: Asha
+- tapOn: Back
+- extendedWaitUntil:
+    visible:
+      id: circle-transform
+    timeout: 15000
+- waitForAnimationToEnd
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible: What we have noticed so far
+    timeout: 30000
+- assertVisible:
+    id: page-child-name
+    text: Asha
+- tapOn: Back
+- extendedWaitUntil:
+    visible:
+      id: circle-release
+    timeout: 15000
+- waitForAnimationToEnd
+- tapOn:
+    id: circle-connect
+- extendedWaitUntil:
+    visible: Share Asha.s wins
+    timeout: 30000
+- assertVisible:
+    id: page-child-name
+    text: Asha
+- tapOn: Back
+- extendedWaitUntil:
+    visible:
+      id: circle-connect
+    timeout: 15000
+- waitForAnimationToEnd
+- tapOn:
+    id: circle-discover
+- extendedWaitUntil:
+    visible: Asha the Thinker
+    timeout: 30000
+- assertVisible:
+    id: page-child-name
+    text: Asha
+- tapOn: Back
+- extendedWaitUntil:
+    visible:
+      id: circle-discover
+    timeout: 15000
+- waitForAnimationToEnd
+- runFlow: ../../subflows/finish.yaml

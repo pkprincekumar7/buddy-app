@@ -1,0 +1,18 @@
+# everythingDone: one child with every circle done, Home offers to continue and shows what the
+# child did in child view.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- scrollUntilVisible:
+    element: From Asha.s child view
+    direction: DOWN
+- runFlow: ../../subflows/finish.yaml

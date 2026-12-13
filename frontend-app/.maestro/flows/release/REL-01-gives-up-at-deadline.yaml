@@ -1,0 +1,34 @@
+# REL-01: a generation that never finishes is given up at the deadline, with Try again, and
+# nothing shown. The test build's deadline is 45 s (.env.e2e, POLL_TIMEOUT_MS), not 5 minutes:
+# Maestro has no fake clock, and the 5 minutes is pinned in Jest (pollTimeout.test.ts).
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: observationsNeverFinish
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible: Try again
+    timeout: 90000
+- assertNotVisible: Watch Settles better outdoors than indoors.*
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/observations/generation
+      FIELD: params
+      EXPECTED: '[{"id":"c-test"}]'
+# It kept polling until the deadline (2 s, then slower, up to 5 s apart: about ten polls in
+# 45 s), rather than giving up at the first "processing".
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: calls
+      ROUTE: GET /children/{id}/observations/generation/{job_id}
+- assertTrue: ${output.calls.length >= 3}
+- runFlow: ../../subflows/finish.yaml

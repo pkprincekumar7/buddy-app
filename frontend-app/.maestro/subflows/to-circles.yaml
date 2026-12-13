@@ -1,0 +1,17 @@
+# From Home with one child: Continue Your Journey → the orb → the circles.
+appId: com.superpowerapp
+---
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Continue Your Journey
+- extendedWaitUntil:
+    visible: Tap the core to enter the zone
+    timeout: 30000
+- tapOn: Tap the core to enter the zone
+# The warp runs a few seconds before the circles open.
+- extendedWaitUntil:
+    visible:
+      id: circle-grow
+    timeout: 30000
+- waitForAnimationToEnd

@@ -25,4 +25,27 @@ module.exports = {
   transformIgnorePatterns: [
     'node_modules/(?!(react-native|@react-native|@react-navigation|nativewind|react-native-css-interop|react-native-reanimated|react-native-worklets|react-native-toast-message|@shopify/react-native-skia|victory-native|@notifee|lucide-react-native|react-native-svg|react-native-safe-area-context|@react-native-async-storage|react-native-config|react-native-gesture-handler|expo|expo-.*|@expo|@mhpdev|@react-native-google-signin)/)',
   ],
+
+  // The coverage ratchet (`yarn test:coverage`; CI and check.sh run it). Every source file
+  // counts, loaded by a test or not (0% then), so the number isn't flattered. Left out: the
+  // tests, the generated API types, and screens/: a screen is navigation and wiring, which
+  // the device flows check (Maestro), not Jest. Raise a threshold when coverage rises (a
+  // ratchet only goes up); never lower one to make a change pass: add the tests it needs.
+  // Global only: Jest takes a file under a per-folder threshold out of the global number.
+  collectCoverageFrom: [
+    'src/**/*.{ts,tsx}',
+    '!src/**/*.d.ts',
+    '!src/**/*.test.{ts,tsx}',
+    '!src/__tests__/**',
+    '!src/api/generated/**',
+    '!src/screens/**',
+  ],
+  coverageReporters: ['text-summary', 'html', 'json-summary'],
+  // Measured 2026-12-11 at lines 87.1%, statements 86.0%, functions 79.7%, branches 72.8%
+  // (2026-12-10: 56.3, 55.1, 48.2, 38.3; earlier on 2026-12-11: 76.9, 75.4, 67.7, 61.1; then
+  // tests for AppHeader, the router, observations, TTS and ambient audio, voice recognition,
+  // the connect modals, life-pathway fields and 90-day section, profile sections and splash).
+  coverageThreshold: {
+    global: { lines: 87, statements: 85, functions: 79, branches: 72 },
+  },
 };

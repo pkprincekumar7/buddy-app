@@ -113,8 +113,12 @@ root, `npx` fetches the newest Playwright and the wrong Chromium build; section 
 cd frontend && npx playwright install chromium   # ~290 MB, once per Playwright upgrade
 ```
 
-Locally the tests can use the installed Google Chrome instead (`channel: 'chrome'`), so the
-download is only needed to run them as CI does (`CI=1 npm run test:e2e`).
+`./check.sh` (and `./check.sh playwright`) runs this itself before the browser tests, so it's
+only needed by hand to run them outside `check.sh`.
+
+Without it, the tests use the installed Google Chrome instead (`channel: 'chrome'`): when
+they're run by hand and it was never installed, or when `check.sh` couldn't install it
+(offline). `CI=1 npm run test:e2e` always needs it.
 
 `npm audit` after installing showed only the existing moderate `typescript-eslint`/`minimatch`
 and `fast-uri` findings; CI's audit fails only on high/critical. Runtime dependencies: 0.

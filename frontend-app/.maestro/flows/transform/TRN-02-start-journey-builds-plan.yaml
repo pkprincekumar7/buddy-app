@@ -1,0 +1,63 @@
+# TRN-02 / TRN-03: the three steps (a chip answers the ask), Start free month; the ask is
+# saved, the plan is built while Subscription active waits, then the dashboard.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: childMidway
+      WITH: transformStarts
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-transform
+- scrollUntilVisible:
+    element: .*Start Asha.s 90 days.*
+    direction: DOWN
+    # The button ends a long page, about 7 swipes down. A slow CI emulator took 30-40 s per
+    # swipe (2026-12-13), so 120 s reached only 4 of them.
+    timeout: 360000
+- tapOn: .*Start Asha.s 90 days.*
+- extendedWaitUntil:
+    visible: Step 1 of 3 · About Asha
+    timeout: 10000
+- assertVisible:
+    text: Continue
+    enabled: false
+- tapOn: Drawing
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: .*first month is on us.*
+    timeout: 10000
+- scrollUntilVisible:
+    element: Continue
+    direction: DOWN
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: Step 3 of 3 · Secure checkout
+    timeout: 10000
+- scrollUntilVisible:
+    element: Start free month
+    direction: DOWN
+- tapOn: Start free month
+- extendedWaitUntil:
+    visible: Subscription active
+    timeout: 15000
+- extendedWaitUntil:
+    visible: Asha.s ninety days
+    timeout: 30000
+# The ask is saved after its pause, then again just before the plan is asked for, so the
+# plan is built from the saved words (src/hooks/useNinetyDayPlan.ts, generatePlan).
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PATCH /children/{id}/transform
+      EXPECTED: '[{"clear_track_steps":false,"ask":"Drawing","version":1},{"clear_track_steps":false,"ask":"Drawing","version":2}]'
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/transform/generation
+      EXPECTED: '[{"kind":"plan"}]'
+- runFlow: ../../subflows/finish.yaml

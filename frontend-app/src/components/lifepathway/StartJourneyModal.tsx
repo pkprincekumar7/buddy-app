@@ -23,10 +23,12 @@ import Animated, {
 import { ChevronRight, X } from 'lucide-react-native';
 
 import { modalFade, useModalExit } from '@/lib/useModalExit';
-import { MODAL_BACKDROP, MODAL_SCALE } from '@/lib/animations';
+import { MODAL_BACKDROP, MODAL_SCALE, useEntering } from '@/lib/animations';
 import { fillTemplate } from '@/lib/growthAreaData';
 import {
   readInterest,
+  askHasChip,
+  toggleAskChip,
   getPlan,
   buildPlanMonths,
   mergeTrackSteps,
@@ -174,6 +176,7 @@ export default function StartJourneyModal({
   childGender,
   childId,
 }: StartJourneyModalProps) {
+  const enter = useEntering();
   const [step, setStep] = useState<Step>(0);
   const [busy, setBusy] = useState(false);
   const [expressMethod, setExpressMethod] = useState<string | null>(null);
@@ -288,19 +291,8 @@ export default function StartJourneyModal({
     [progress.doc?.track_steps],
   );
 
-  const toggleInterestChip = (label: string) => {
-    const prev = progress.ask;
-    const next = prev.includes(label)
-      ? prev
-          .split(label)
-          .join('')
-          .replace(/,\s*,/g, ', ')
-          .replace(/^[,\s]+|[,\s]+$/g, '')
-      : prev.trim()
-      ? `${prev.replace(/[,\s]+$/, '')}, ${label}`
-      : label;
-    progress.setAsk(next);
-  };
+  const toggleInterestChip = (label: string) =>
+    progress.setAsk(toggleAskChip(progress.ask, label));
 
   const askEcho = progress.ask.trim();
   const askOk = askEcho.length > 0;
@@ -360,7 +352,7 @@ export default function StartJourneyModal({
     >
       {modalShown ? (
         <Animated.View
-          entering={MODAL_BACKDROP.entering}
+          entering={enter(MODAL_BACKDROP.entering)}
           style={modalFade(open)}
           className="flex-1 bg-overlay"
         >
@@ -375,7 +367,7 @@ export default function StartJourneyModal({
                 onPress={onClose}
               />
               <Animated.View
-                entering={MODAL_SCALE.entering}
+                entering={enter(MODAL_SCALE.entering)}
                 accessibilityViewIsModal
                 style={{
                   width: '100%',
@@ -460,7 +452,7 @@ export default function StartJourneyModal({
                   {/* No steps until the saved plan has loaded: nothing could be saved or generated. */}
                   {/* Not while a Try again is loading: the step isn't decided yet. */}
                   {!progress.loadFailed && !progress.loadingDoc && (
-                    <Animated.View key={step} entering={STEP_ENTER}>
+                    <Animated.View key={step} entering={enter(STEP_ENTER)}>
                       {step === 0 && (
                         <View
                           style={{ paddingHorizontal: 32, paddingVertical: 32 }}
@@ -508,7 +500,7 @@ export default function StartJourneyModal({
                             }}
                           >
                             {INTEREST_CHIPS.map(label => {
-                              const on = progress.ask.includes(label);
+                              const on = askHasChip(progress.ask, label);
                               return (
                                 <Pressable
                                   key={label}

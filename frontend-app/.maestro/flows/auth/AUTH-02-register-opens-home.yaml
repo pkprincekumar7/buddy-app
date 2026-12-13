@@ -1,0 +1,23 @@
+# AUTH-02: a new account is sent as entered and opens Home, ready for a first child.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: newParent
+- runFlow:
+    file: ../../subflows/register.yaml
+    env:
+      PASSWORD: 'long enough pw'
+      CONFIRM: 'long enough pw'
+- tapOn: Register
+- extendedWaitUntil:
+    visible: Start Your Journey
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /auth/register
+      EXPECTED: '[{"email":"new@example.test","password":"long enough pw","country_code":"IN","first_name":"Test","middle_name":null,"last_name":null,"address_line_one":null,"address_line_two":null,"address_line_three":null}]'
+- runFlow: ../../subflows/finish.yaml

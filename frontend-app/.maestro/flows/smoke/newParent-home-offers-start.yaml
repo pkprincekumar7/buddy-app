@@ -1,0 +1,14 @@
+# newParent: signed in with no children, Home offers to start the journey.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: newParent
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Start Your Journey
+    timeout: 30000
+- runFlow: ../../subflows/finish.yaml

@@ -1,0 +1,29 @@
+# NAV-03: with only Discover done, Grow is open and the circles after it are locked: a tap
+# on one leaves the circles.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: childDiscovered
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- assertVisible:
+    id: circle-grow
+    enabled: true
+- assertVisible:
+    id: circle-transform
+    enabled: false
+- assertVisible:
+    id: circle-release
+    enabled: false
+- assertVisible:
+    id: circle-connect
+    enabled: false
+- tapOn:
+    id: circle-transform
+- waitForAnimationToEnd
+- assertVisible:
+    id: circle-grow
+- assertNotVisible: Become her best version.*
+- runFlow: ../../subflows/finish.yaml

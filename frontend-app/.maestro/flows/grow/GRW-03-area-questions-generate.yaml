@@ -1,0 +1,34 @@
+# GRW-03: an area with no questions yet generates them on opening, once (for that area, kind
+# parent_questions), then shows the first.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: growGenerates
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-grow
+- extendedWaitUntil:
+    visible: Choose an area to explore
+    timeout: 20000
+- tapOn: Self Care — .*
+- extendedWaitUntil:
+    visible: What does Asha do when question 1 happens\?
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/growth-areas/{area_id}/generation
+      FIELD: params
+      EXPECTED: '[{"id":"c-test","area_id":"self_care"}]'
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/growth-areas/{area_id}/generation
+      EXPECTED: '[{"kind":"parent_questions","area_name":"Self Care"}]'
+- runFlow: ../../subflows/finish.yaml

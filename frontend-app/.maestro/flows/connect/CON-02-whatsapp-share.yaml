@@ -1,0 +1,35 @@
+# CON-02: the WhatsApp share opens with the card and the join link; a second chat picked,
+# Send says it was sent, and Done closes it.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-connect
+- extendedWaitUntil:
+    visible: Share Asha.s wins
+    timeout: 20000
+- tapOn: Share on WhatsApp
+- extendedWaitUntil:
+    visible: Asha.s card, ready to go
+    timeout: 10000
+- assertVisible: .*superpower\.app/join/asha.*
+- tapOn: Grandparents, Group.*
+- scrollUntilVisible:
+    element: Send
+    direction: DOWN
+- tapOn: Send
+- extendedWaitUntil:
+    visible: Sent on WhatsApp
+    timeout: 10000
+- assertVisible: Family, Grandparents will see it in a moment\.
+- tapOn: Done
+- extendedWaitUntil:
+    notVisible: Sent on WhatsApp
+    timeout: 10000
+- assertVisible: Share Asha.s wins
+- runFlow: ../../subflows/finish.yaml

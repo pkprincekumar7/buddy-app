@@ -47,7 +47,7 @@ import {
   ROW_PRESSED,
   ROW_SELECTED,
 } from '@/components/layout/profilePalette';
-import { MODAL_BACKDROP, MODAL_SCALE } from '@/lib/animations';
+import { MODAL_BACKDROP, MODAL_SCALE, useEntering } from '@/lib/animations';
 import { color, css, font, gradient, hsl, rgb } from '@/theme';
 import { childSubtitle } from '@/lib/childPaths';
 import { appBarFade, useAppBarHidden } from '@/lib/appBar';
@@ -82,6 +82,7 @@ export default function AppHeader({
   currentPageName,
   childId,
 }: AppHeaderProps) {
+  const enter = useEntering();
   const insets = useSafeAreaInsets();
   const { user, isAuthenticated, logout } = useAuth();
   const { ttsEnabled, toggleTts } = useTts();
@@ -263,13 +264,17 @@ export default function AppHeader({
         onDismiss={showPendingDelete}
       >
         {profileShown ? (
+          // Not accessibility elements (as GameDialog's backdrop): on iOS an accessible view
+          // hides everything inside it from VoiceOver, so the menu's rows couldn't be reached.
+          // A press outside the panel still closes the menu, and the system back closes it.
           <Pressable
             className="flex-1"
+            accessible={false}
             accessibilityLabel="Close profile"
             onPress={() => setProfileOpen(false)}
           >
             <Animated.View
-              entering={MODAL_BACKDROP.entering}
+              entering={enter(MODAL_BACKDROP.entering)}
               className="absolute right-4 w-72 overflow-hidden p-2"
               style={[
                 PANEL,
@@ -278,10 +283,11 @@ export default function AppHeader({
               ]}
             >
               <Pressable
+                accessible={false}
                 accessibilityViewIsModal
                 accessibilityLabel="User profile"
               >
-                <Animated.View entering={MODAL_SCALE.entering}>
+                <Animated.View entering={enter(MODAL_SCALE.entering)}>
                   <Text className="px-2.5 pb-2 pt-1.5" style={HEADING}>
                     Signed-in profile
                   </Text>

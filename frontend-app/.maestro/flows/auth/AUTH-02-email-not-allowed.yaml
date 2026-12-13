@@ -1,0 +1,25 @@
+# AUTH-02: an email not on the allowlist is told so, and stays on Register.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: newParent
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: POST /auth/register
+      STATUS: '403'
+      DETAIL: '{"code":"registration_closed","msg":"Closed"}'
+- runFlow:
+    file: ../../subflows/register.yaml
+    env:
+      PASSWORD: 'long enough pw'
+      CONFIRM: 'long enough pw'
+- tapOn: Register
+- extendedWaitUntil:
+    visible: This email address is not authorized to register\. Please contact support\.
+    timeout: 10000
+- assertVisible: Register
+- runFlow: ../../subflows/finish.yaml

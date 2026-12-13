@@ -1,0 +1,21 @@
+# KID-01 / KID-02: the profile menu hands the device to a finished child: the child view's hub
+# shows the circles, and Discover opens the seven powers.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- runFlow: ../../subflows/child-view.yaml
+- tapOn:
+    id: circle-discover
+- extendedWaitUntil:
+    visible: 7 superpowers unlocked
+    timeout: 30000
+- runFlow: ../../subflows/finish.yaml

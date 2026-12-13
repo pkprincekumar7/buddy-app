@@ -1,0 +1,73 @@
+# ONB-01: a new parent adds a child (name, age, gender, school, an avatar); the child is saved
+# as sent and the chat opens with the child's first question.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: newParent
+      WITH: newChildStartsChat
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Start Your Journey
+    timeout: 30000
+- tapOn: Start Your Journey
+- extendedWaitUntil:
+    visible: Let's start
+    timeout: 20000
+- tapOn: Let's start
+- extendedWaitUntil:
+    visible: Tell us about your child
+    timeout: 20000
+# The return key closes the keyboard after a text field. The number pad has none: on iOS its
+# Done bar closes it; on Android a tap on a plain text does (Maestro's hideKeyboard presses
+# Back there).
+- tapOn:
+    id: child-name
+- inputText: Asha
+- pressKey: Enter
+- tapOn:
+    id: child-age
+- inputText: '9'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: child-age-done
+- runFlow:
+    when:
+      platform: Android
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: JPEG, PNG, WebP or GIF, up to 5 MB
+- tapOn: Female
+- scrollUntilVisible:
+    element:
+      id: child-school
+    direction: DOWN
+- tapOn:
+    id: child-school
+- inputText: Test School
+- pressKey: Enter
+- scrollUntilVisible:
+    element: girl avatars
+    direction: UP
+- tapOn: girl avatars
+- tapOn: Braid avatar
+- scrollUntilVisible:
+    element: Continue
+    direction: DOWN
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: .*Mention the top 3 strengths that Asha has.*
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children
+      EXPECTED: '[{"name":"Asha","age":9,"gender":"Female","school":"Test School","avatar_id":"braid-girl"}]'
+- runFlow: ../../subflows/finish.yaml

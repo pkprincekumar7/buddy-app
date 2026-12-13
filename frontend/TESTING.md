@@ -191,6 +191,9 @@ cd ~/Documents/Study/Extra/Application_Code/buddy-app/frontend-app
 | Lint | `yarn lint` |
 | Format check | `node_modules/.bin/prettier --check "src/**/*.{ts,tsx}"` |
 
+The device tests (Maestro, on an iOS simulator or Android emulator):
+[frontend-app/TESTING.md](../frontend-app/TESTING.md).
+
 ## Not covered here
 
 `scripts/e2e/` runs journeys against the real local stack (`journey.py`, `full-journey.py`,

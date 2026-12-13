@@ -1,0 +1,27 @@
+# ADM-01: Remove asks first, then deletes the email by its key, once.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: admin
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: f\*\*\*@example\.test
+    timeout: 30000
+- tapOn: Remove f\*\*\*@example\.test
+- extendedWaitUntil:
+    visible: Remove from allowlist\?
+    timeout: 10000
+- tapOn: Remove
+- extendedWaitUntil:
+    notVisible: Remove from allowlist\?
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: DELETE /auth/allowed-emails/{key}
+      FIELD: params
+      EXPECTED: '[{"key":"k-1"}]'
+- runFlow: ../../subflows/finish.yaml

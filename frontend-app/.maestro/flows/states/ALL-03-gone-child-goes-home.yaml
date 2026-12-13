@@ -1,0 +1,23 @@
+# ALL-03: a child that no longer exists (child_not_found) sends Release back Home.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: GET /children/{id}/observations
+      STATUS: '404'
+      DETAIL: '{"code":"child_not_found","msg":"Child not found"}'
+      ONCE: 'true'
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- runFlow: ../../subflows/finish.yaml

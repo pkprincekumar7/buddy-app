@@ -12,7 +12,7 @@ import Animated from 'react-native-reanimated';
 import { X } from 'lucide-react-native';
 import { cn } from '@/lib/utils';
 import { modalFade, useModalExit } from '@/lib/useModalExit';
-import { MODAL_BACKDROP, MODAL_SCALE } from '@/lib/animations';
+import { MODAL_BACKDROP, MODAL_SCALE, useEntering } from '@/lib/animations';
 import { color } from '@/theme';
 
 /**
@@ -66,6 +66,7 @@ export function DialogContent({
   dismissible = true,
   ...props
 }: DialogContentProps) {
+  const enter = useEntering();
   const { open, setOpen } = React.useContext(Ctx);
   // The Modal stays up while the content fades out (lib/useModalExit).
   const modalShown = useModalExit(open);
@@ -79,7 +80,7 @@ export function DialogContent({
     >
       {modalShown ? (
         <Animated.View
-          entering={MODAL_BACKDROP.entering}
+          entering={enter(MODAL_BACKDROP.entering)}
           style={modalFade(open)}
           className={cn(
             'flex-1 items-center justify-center bg-overlay p-4',
@@ -92,7 +93,7 @@ export function DialogContent({
             onPress={() => dismissible && setOpen(false)}
           />
           <Animated.View
-            entering={MODAL_SCALE.entering}
+            entering={enter(MODAL_SCALE.entering)}
             accessibilityViewIsModal
             className={cn(
               'max-h-[90%] w-full max-w-lg rounded-lg border border-border bg-background p-6',

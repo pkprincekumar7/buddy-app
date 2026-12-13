@@ -1,0 +1,8 @@
+# Close the keyboard by tapping a piece of text the keyboard leaves visible (input TEXT, a
+# regular expression): the page's ScrollView closes it for a tap nothing else handles. Not
+# hideKeyboard: on iOS it presses the return key (which can submit a form), and the number pad
+# has no key to close it at all.
+appId: com.superpowerapp
+---
+- tapOn: ${TEXT}
+- waitForAnimationToEnd

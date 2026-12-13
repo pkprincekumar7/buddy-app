@@ -1,0 +1,29 @@
+# ALL-03: offline, a page that can't load says so; back online, Try again loads it.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: offline
+      ON: 'true'
+- tapOn:
+    id: circle-grow
+- extendedWaitUntil:
+    visible: We could not load this page\. Please try again\.
+    timeout: 60000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: offline
+      ON: 'false'
+- tapOn: Try again
+- extendedWaitUntil:
+    visible: Choose an area to explore
+    timeout: 20000
+- runFlow: ../../subflows/finish.yaml

@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -46,6 +47,7 @@ import {
   type ConversationStep,
   type SummaryItem,
 } from './conversational/flow';
+import { useEntering } from '@/lib/animations';
 
 interface ConversationalOnboardingProps {
   user?: { profile?: Profile | null; email?: string } | null;
@@ -66,6 +68,8 @@ const IVY_MSG =
 const easeOut = Easing.out(Easing.ease);
 const flipEase = Easing.bezier(0.4, 0, 0.2, 1);
 const FLIP_MS = 2000;
+/** Android: how long an answer waits for the keyboard's close event (its animation is ~250 ms). */
+const KEYBOARD_CLOSE_MS = 600;
 
 // <AnimatePresence mode="wait">: the incoming view waits for the outgoing exit.
 function flipEntering(delayMs: number) {
@@ -144,9 +148,11 @@ function KeyboardAvoider({ children }: { children: React.ReactNode }) {
       className="min-h-0 flex-1"
       onLayout={() => ref.current?.measureInWindow((_x, y) => setOffset(y))}
     >
+      {/* Padding on Android too: with edge-to-edge on (targetSdk 35+), adjustResize no longer
+          shrinks the window, so without it the keyboard covers the input bar. */}
       <KeyboardAvoidingView
         className="flex-1"
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
         keyboardVerticalOffset={offset}
       >
         {children}
@@ -165,6 +171,7 @@ export default function ConversationalOnboarding({
   onContinueToPersonality,
   saving = false,
 }: ConversationalOnboardingProps) {
+  const enter = useEntering();
   const insets = useSafeAreaInsets();
   const [showIntro, setShowIntro] = useState(true);
   const showIntroRef = useRef(true);
@@ -197,6 +204,9 @@ export default function ConversationalOnboarding({
 
   const inputRef = useRef<TextInputInstance | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Android: an answer waiting for the keyboard to close (handleSubmit); cancelled on unmount.
+  const pendingAnswerRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => pendingAnswerRef.current?.(), []);
   const activeChildIdRef = useRef(activeChildId);
   const chatSessionStartedRef = useRef(false);
   const allowEmptySessionRecoveryRef = useRef(false);
@@ -540,8 +550,30 @@ export default function ConversationalOnboarding({
     (_e: null) => {
       if (!currentInput.trim() || !waitingForResponse) return;
       if (idleTimerRef.current !== null) clearTimeout(idleTimerRef.current);
-      processResponse(currentInput.trim());
+      const answer = currentInput.trim();
       setCurrentInput('');
+      // On Android the next step mounts at the size it has when the keyboard closes, so close
+      // it first: mid-close, the step keeps the keyboard's padding and clips the input bar.
+      // The answer goes on when the keyboard has closed, or after KEYBOARD_CLOSE_MS if no close
+      // event comes, so it's never lost.
+      if (Platform.OS === 'android' && Keyboard.isVisible()) {
+        setWaitingForResponse(false);
+        const cancel = () => {
+          sub.remove();
+          clearTimeout(timer);
+          pendingAnswerRef.current = null;
+        };
+        const proceed = () => {
+          cancel();
+          processResponse(answer);
+        };
+        const sub = Keyboard.addListener('keyboardDidHide', proceed);
+        const timer = setTimeout(proceed, KEYBOARD_CLOSE_MS);
+        pendingAnswerRef.current = cancel;
+        Keyboard.dismiss();
+        return;
+      }
+      processResponse(answer);
     },
     [currentInput, waitingForResponse, processResponse],
   );
@@ -621,7 +653,7 @@ export default function ConversationalOnboarding({
         <View className="shrink-0 items-center px-6 pb-3 pt-8">
           <AnimatedOrb />
           <Animated.Text
-            entering={GREETING_ENTERING}
+            entering={enter(GREETING_ENTERING)}
             className="mt-5 text-[22px] font-medium text-white/60"
           >
             Hello {parentName}!
@@ -633,7 +665,7 @@ export default function ConversationalOnboarding({
           {showThankYou ? (
             <Animated.View
               key="thank-you"
-              entering={thankYouEntering(enterDelay)}
+              entering={enter(thankYouEntering(enterDelay))}
               exiting={THANK_YOU_EXITING}
               className="flex-1 items-center justify-center gap-6 px-6 pb-40"
             >
@@ -662,7 +694,7 @@ export default function ConversationalOnboarding({
           ) : (
             <Animated.View
               key={`step-${currentStep}`}
-              entering={flipEntering(enterDelay)}
+              entering={enter(flipEntering(enterDelay))}
               exiting={FLIP_EXITING}
               className="flex-1 overflow-hidden"
               style={{ backfaceVisibility: 'hidden' }}
@@ -761,7 +793,7 @@ export default function ConversationalOnboarding({
                         {!!selectedChoice && (
                           <Animated.View
                             key={String(selectedChoice)}
-                            entering={SELECTED_PILL_ENTERING}
+                            entering={enter(SELECTED_PILL_ENTERING)}
                             className="rounded-xl bg-info-strong/25 px-4 py-2"
                           >
                             <Text className="text-sm font-medium text-foreground">

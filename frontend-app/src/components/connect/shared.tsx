@@ -31,6 +31,7 @@ import {
   TOAST_BG,
   TOAST_SHADOW,
 } from './palette';
+import { useEntering } from '@/lib/animations';
 
 /** Web `calc(px * var(--cx-type-scale))` — the scale is 1 at phone width. */
 export const cfs = (px: number) => px;
@@ -515,6 +516,7 @@ const TOAST_STYLE: ViewStyle = {
 
 /** Web `position: fixed; bottom: 34; left: 50%` pill — render in the screen root. */
 export function ToastBanner({ message }: { message: string }) {
+  const enter = useEntering();
   const insets = useSafeAreaInsets();
   return (
     <View
@@ -529,7 +531,7 @@ export function ToastBanner({ message }: { message: string }) {
       }}
     >
       <Animated.View
-        entering={TOAST_IN}
+        entering={enter(TOAST_IN)}
         exiting={TOAST_OUT}
         accessibilityLiveRegion="polite"
         accessibilityRole="alert"
@@ -576,11 +578,12 @@ export function ModalBackdrop({
   label: string;
   children: ReactNode;
 }) {
+  const enter = useEntering();
   const insets = useSafeAreaInsets();
   return (
     <Portal onRequestClose={onClose}>
       <Animated.View
-        entering={BACKDROP_IN}
+        entering={enter(BACKDROP_IN)}
         style={{ flex: 1, experimental_backgroundImage: gradient }}
       >
         <ScrollView
@@ -609,7 +612,7 @@ export function ModalBackdrop({
             accessibilityLabel="Close dialog"
           />
           <Animated.View
-            entering={DIALOG_IN}
+            entering={enter(DIALOG_IN)}
             accessibilityViewIsModal
             accessibilityLabel={label}
           >

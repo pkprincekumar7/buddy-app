@@ -3,7 +3,7 @@ import { Modal, Text, View } from 'react-native';
 import { Pressable } from '@/components/ui/pressable';
 import Animated from 'react-native-reanimated';
 import { modalFade, useModalExit } from '@/lib/useModalExit';
-import { MODAL_BACKDROP } from '@/lib/animations';
+import { MODAL_BACKDROP, useEntering } from '@/lib/animations';
 import { css, font, rgb } from '@/theme';
 import { ClockIcon } from './Icons';
 import PillButton from './PillButton';
@@ -36,6 +36,7 @@ export default function TrackingStartedModal({
   onClose: () => void;
   line: string;
 }) {
+  const enter = useEntering();
   // The Modal stays up while the content fades out (lib/useModalExit).
   const modalShown = useModalExit(open);
   return (
@@ -48,7 +49,7 @@ export default function TrackingStartedModal({
     >
       {modalShown ? (
         <Animated.View
-          entering={MODAL_BACKDROP.entering}
+          entering={enter(MODAL_BACKDROP.entering)}
           className="flex-1 items-center justify-center"
           style={[
             { padding: 26, experimental_backgroundImage: BACKDROP },
@@ -61,7 +62,7 @@ export default function TrackingStartedModal({
             onPress={onClose}
           />
           <Animated.View
-            entering={PANEL_ENTERING}
+            entering={enter(PANEL_ENTERING)}
             accessibilityViewIsModal
             accessibilityLabel="Tracking started"
             className="w-full items-center"

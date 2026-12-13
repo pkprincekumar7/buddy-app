@@ -1,0 +1,10 @@
+<!--
+  Only in the Maestro test build's Release variant (ENVFILE=.env.e2e, E2E=1; app/build.gradle
+  adds this folder then, and never to any other build). A Release build allows no plain HTTP,
+  but the test build talks to the stand-in API on the host over http://10.0.2.2:5299, so this
+  allows plain HTTP to the host and the emulator's own loopback, and nowhere else
+  (docs/mobile-ui-test-plan.md, section 12).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/network_security_e2e" />
+</manifest>

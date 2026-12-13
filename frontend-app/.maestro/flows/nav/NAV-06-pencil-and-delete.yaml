@@ -1,0 +1,47 @@
+# NAV-06: a child's pencil opens their profile form, filled in, with See chat answers for a
+# finished chat; their × asks first, and Cancel deletes nothing.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: twoChildren
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue with Asha
+    timeout: 30000
+- tapOn: Your profile
+- extendedWaitUntil:
+    visible: Asha, .*
+    timeout: 15000
+- tapOn: Edit Asha's profile
+- extendedWaitUntil:
+    visible: Tell us about your child
+    timeout: 20000
+- assertVisible:
+    id: child-name
+    text: Asha
+- scrollUntilVisible:
+    element: Save changes
+    direction: DOWN
+- assertVisible: See chat answers
+- tapOn: Your profile
+- extendedWaitUntil:
+    visible: Asha, .*
+    timeout: 15000
+- tapOn: Delete Asha
+- extendedWaitUntil:
+    visible: Delete Asha\?
+    timeout: 10000
+- tapOn: Cancel
+- extendedWaitUntil:
+    notVisible: Delete Asha\?
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: DELETE /children/{id}
+      FIELD: params
+      EXPECTED: '[]'
+- runFlow: ../../subflows/finish.yaml

@@ -1,0 +1,38 @@
+# ACC-01: an emptied first name says it's needed and sends nothing.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: Address line 1
+    timeout: 15000
+- tapOn:
+    text: First name
+    index: 1
+- eraseText: 20
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Profile
+- scrollUntilVisible:
+    element: Save profile
+    direction: DOWN
+- tapOn: Save profile
+- extendedWaitUntil:
+    visible: Please enter your first name\.
+    timeout: 10000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PATCH /users/{user_id}/profile
+      EXPECTED: '[]'
+- runFlow: ../../subflows/finish.yaml

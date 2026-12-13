@@ -1,0 +1,27 @@
+# ALL-03: Home's children fail to load: it says so (not Start Your Journey), and Try again
+# loads them.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: GET /children
+      STATUS: '500'
+      DETAIL: 'The children service is down.'
+      # Twice: a query retries once before it shows its error (src/lib/query-client.ts).
+      TIMES: '2'
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: We could not load your account\. Please try again\.
+    timeout: 30000
+- assertNotVisible: Start Your Journey
+- tapOn: Try again
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 20000
+- runFlow: ../../subflows/finish.yaml

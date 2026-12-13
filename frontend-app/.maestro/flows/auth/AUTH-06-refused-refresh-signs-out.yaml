@@ -1,0 +1,30 @@
+# AUTH-06: mid-use, a refresh the auth service refuses ends the session: sign in again.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: GET /children/{id}/observations
+      STATUS: '401'
+      DETAIL: 'Token expired'
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: POST /auth/refresh
+      STATUS: '401'
+      DETAIL: 'Not authenticated'
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible:
+      id: login-email
+    timeout: 30000
+- runFlow: ../../subflows/finish.yaml

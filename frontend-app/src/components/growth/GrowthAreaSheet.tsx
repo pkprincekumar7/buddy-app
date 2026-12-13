@@ -27,7 +27,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import TextareaWithVoice from '@/components/shared/TextareaWithVoice';
-import { SPINNER } from '@/lib/animations';
+import { SPINNER, useEntering } from '@/lib/animations';
 import { daysAgo, rankedGames, type WorldSummary } from '@/api/kidWorlds';
 import { fillTemplate } from '@/lib/growthAreaData';
 import type {
@@ -680,6 +680,7 @@ export default function GrowthAreaSheet({
   recommendations = [],
   onRetryRecommendations,
 }: GrowthAreaSheetProps) {
+  const enter = useEntering();
   const insets = useSafeAreaInsets();
   const {
     data: generatedQuestions,
@@ -803,7 +804,7 @@ export default function GrowthAreaSheet({
             }}
           >
             <Animated.View
-              entering={PANEL_IN}
+              entering={enter(PANEL_IN)}
               style={PANEL}
               accessibilityViewIsModal
               accessibilityLabel={`${area.name} — ${
@@ -911,7 +912,7 @@ export default function GrowthAreaSheet({
                 {/* ── Growth insights ── */}
                 {phase === 'insights' && (
                   <Animated.View
-                    entering={INSIGHTS_IN}
+                    entering={enter(INSIGHTS_IN)}
                     style={{ marginTop: 20 }}
                   >
                     <View
@@ -1214,7 +1215,7 @@ export default function GrowthAreaSheet({
                       <View style={{ marginTop: 22, minHeight: 150 }}>
                         <Animated.View
                           key={qIdx}
-                          entering={STEP_IN}
+                          entering={enter(STEP_IN)}
                           style={{ flexDirection: 'row', gap: 14 }}
                         >
                           <Text

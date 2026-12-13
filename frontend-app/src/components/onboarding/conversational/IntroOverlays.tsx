@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { env } from '@/lib/env';
 import { gradient, raw, recipe } from '@/theme';
+import { useEntering } from '@/lib/animations';
 
 const easeOut = Easing.out(Easing.ease);
 
@@ -69,6 +70,7 @@ const GREETING_ENTERING = new Keyframe({
   .delay(300);
 
 function IvyIntroScreen() {
+  const enter = useEntering();
   const { width, height } = useWindowDimensions();
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
 
@@ -104,7 +106,7 @@ function IvyIntroScreen() {
       />
       {/* Greeting text */}
       <Animated.Text
-        entering={GREETING_ENTERING}
+        entering={enter(GREETING_ENTERING)}
         className="absolute bottom-16 left-0 right-0 px-8 text-center text-xl font-bold text-white"
         style={[recipe.onboardingIntroTextShadow, { lineHeight: 20 * 1.375 }]}
       >

@@ -1,0 +1,32 @@
+# GRW-03: a failed generation of an area's questions says so; Try again runs it again, and
+# the first question shows.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: growGenerationFailsOnce
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-grow
+- extendedWaitUntil:
+    visible: Choose an area to explore
+    timeout: 20000
+- tapOn: Self Care — .*
+- extendedWaitUntil:
+    visible: We couldn’t write these questions just now\.
+    timeout: 30000
+- tapOn: Try again
+- extendedWaitUntil:
+    visible: What does Asha do when question 1 happens\?
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/growth-areas/{area_id}/generation
+      FIELD: params
+      EXPECTED: '[{"id":"c-test","area_id":"self_care"},{"id":"c-test","area_id":"self_care"}]'
+- runFlow: ../../subflows/finish.yaml
