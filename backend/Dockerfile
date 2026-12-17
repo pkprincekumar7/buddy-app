@@ -52,6 +52,8 @@ FROM python:3.13.18-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea7292
 #   openssl, libssl3t64, openssl-provider-legacy 3.5.10 (CVE-2026-107494, CVE-2026-124709;
 #   the 2026-11-24 digest still has 3.5.9)
 #   libc6, libc-bin 2.41-12+deb13u6 (CVE-2026-136270; the 2026-11-24 digest has deb13u5)
+#   passwd, login.defs 1:4.17.5-0+deb13u1 (shadow, CVE-2026-150246, DSA-6714-1; the
+#   2026-11-24 digest has 1:4.17.4-2)
 # Pinned, so builds stay the same; once a base digest ships a version or later, drop that
 # package (or the whole step) with that bump. Until then, if Debian supersedes a version (its
 # old one leaves the mirror), the build fails here: pin the new one. Only the final stage: the
@@ -64,7 +66,9 @@ RUN set -eu; \
       libssl3t64=3.5.10-1~deb13u1 \
       openssl-provider-legacy=3.5.10-1~deb13u1 \
       libc6=2.41-12+deb13u6 \
-      libc-bin=2.41-12+deb13u6; \
+      libc-bin=2.41-12+deb13u6 \
+      passwd=1:4.17.5-0+deb13u1 \
+      login.defs=1:4.17.5-0+deb13u1; \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
