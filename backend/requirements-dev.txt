@@ -3,13 +3,13 @@
 # Exactly the union of every backend/<service>/requirements.txt (without buddy-common, which runs
 # from source here via pytest's pythonpath); tools/tests/test_dev_requirements.py fails when a
 # service's pins change and this file doesn't. Each service's own file is the source of truth.
-anthropic==2.19.0
+anthropic==2.20.0
 bcrypt==5.1.0
-boto3==1.44.22
+boto3==1.44.23
 cryptography==51.0.1
 email-validator==2.4.0
-fastapi==0.166.0
-google-auth[requests]==2.63.4
+fastapi==0.167.0
+google-auth[requests]==2.63.5
 google-genai==3.9.0
 httpx==0.29.0
 jsonschema==4.26.0
@@ -25,7 +25,7 @@ opentelemetry-instrumentation-redis==0.67b1
 opentelemetry-sdk==1.46.1
 pydantic-settings==2.16.4
 PyJWT==2.15.1
-pymongo==4.20.2
+pymongo==4.20.3
 python-dotenv>=1.2.2
 python-multipart==0.0.34
 redis==8.2.0
