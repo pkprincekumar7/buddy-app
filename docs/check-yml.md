@@ -122,7 +122,7 @@ needed: the app talks only to the stand-in API on the runner.
 
 | Job | Runs on | Steps, in order |
 |---|---|---|
-| `android` | `ubuntu-latest` | checkout; Java 17, Node 22; `yarn install`; Maestro (pinned, SHA-256 checked); the Release test build (x86_64 APK, `.env.e2e`); KVM; an API 35 Pixel 7 emulator; install, start the stand-in API, run the flows one at a time; upload the report |
+| `android` | `ubuntu-latest` | checkout; Java 17, Node 22; `yarn install`; Maestro (pinned, SHA-256 checked); the Release test build (x86_64 APK, `.env.e2e`); KVM; the API 35 system image (3 tries: the emulator runner's own download doesn't retry); an API 35 Pixel 7 emulator ("isn't responding" dialogs hidden, so a stalled launcher can't cover the app); install, start the stand-in API, run the flows one at a time; upload the report |
 | `ios` | `macos-26`, Xcode 26.3 pinned (`DEVELOPER_DIR`) | checkout; Java 17, Node 22; `yarn install`; `pod install` (every time: it also copies Skia's frameworks); Maestro; boot the newest plain iPhone on the newest iOS no newer than Xcode's simulator SDK (iOS 26.2); the Release test build; the stand-in API; the flows; upload the report |
 
 | Setting | Value |

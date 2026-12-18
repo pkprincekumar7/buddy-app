@@ -117,7 +117,38 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # The runner's script runs each line on its own, so the flows are one line.
+      # The emulator runner downloads the system image once, with no retry, and a cut-short
+      # download fails the shard before any flow runs ("Error reading Zip content", run
+      # 50356780029). sdkmanager only warns about it and exits 0, so this checks the image's
+      # files, retries 3 times, and the runner then finds the image installed.
+      - name: Install the emulator system image
+        run: |
+          image='system-images;android-35;google_apis;x86_64'
+          dir="$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager=$(command -v sdkmanager) || {
+              echo "::error::sdkmanager isn't in $ANDROID_HOME/cmdline-tools/latest/bin or on PATH."
+              exit 1
+            }
+          fi
+          for attempt in 1 2 3; do
+            "$sdkmanager" --install "$image" --channel=0 > /dev/null || true
+            if [ -f "$dir/system.img" ] && [ -f "$dir/package.xml" ]; then
+              echo "Installed $image (attempt $attempt)."
+              exit 0
+            fi
+            echo "::warning::The $image download failed (attempt $attempt of 3)."
+            rm -rf "$dir" "$ANDROID_HOME/.temp"
+            sleep $((attempt * 15))
+          done
+          echo "::error::Couldn't install $image after 3 attempts."
+          exit 1
+
+      # The runner's script runs each line on its own, so the flows are one line. The first
+      # line hides Android's "isn't responding" dialogs: on a slow runner the Pixel Launcher
+      # can stall, and its dialog then covers the app for every flow left in the shard (run
+      # 50356780029, attempt 2: all 5 flows failed with Sign in under the dialog).
       - name: Maestro flows (${{ env.MAESTRO_SUITE }}, shard ${{ env.MAESTRO_SHARD }})
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -132,7 +163,9 @@ jobs:
           # Animations stay off (the action's default), which the app sees as reduced motion: CI
           # covers that path, local runs cover animations on (docs/mobile-ui-test-plan.md, 11).
           disable-animations: true
-          script: MAESTRO_APP=frontend-app/android/app/build/outputs/apk/release/app-x86_64-release.apk bash scripts/maestro.sh android
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            MAESTRO_APP=frontend-app/android/app/build/outputs/apk/release/app-x86_64-release.apk bash scripts/maestro.sh android
 
       - name: Upload the Maestro report, logs and screenshots
         if: ${{ !cancelled() }}
