@@ -97,7 +97,10 @@ export interface components {
         };
         /** Body_transcribe_api_v1_speech_transcriptions_post */
         Body_transcribe_api_v1_speech_transcriptions_post: {
-            /** Audio */
+            /**
+             * Audio
+             * Format: binary
+             */
             audio: string;
         };
         /** Build */
