@@ -186,6 +186,32 @@ if [ "$PLATFORM" = android ] && [ "$BUILD" = debug ]; then
   adb -s "$DEVICE" reverse tcp:8081 tcp:8081 >/dev/null # Metro; the API goes to 10.0.2.2
 fi
 
+# ── CI: other apps' "isn't responding" dialogs ────────────────────────────────
+# On a slow CI emulator the Pixel Launcher can hang about a minute after boot, and its dialog
+# then covers the app for every flow left in the shard (docs/mobile-ui-test-plan.md, section
+# 11). hide_error_dialogs doesn't help: Android reads it only when the device's configuration
+# changes, so set after boot it does nothing. So while the flows run this looks every 5 s for
+# another app's dialog and stops that app, which closes it (Android starts the launcher
+# again). The app's own dialog is left, so a hang of the app still fails its flow, and so is
+# Maestro's driver's (dev.mobile.maestro*), whose stop would end every flow left.
+APP_ID=com.superpowerapp
+close_other_apps_anr() {
+  local pkg
+  while sleep 5 >/dev/null 2>&1; do
+    adb -s "$DEVICE" shell dumpsys window windows </dev/null 2>/dev/null |
+      sed -n 's/.*Application Not Responding: \([A-Za-z0-9_.]*\).*/\1/p' | sort -u |
+      while IFS= read -r pkg; do
+        case "$pkg" in "$APP_ID" | dev.mobile.maestro*) continue ;; esac
+        echo "Closing $pkg's \"isn't responding\" dialog: stopping $pkg."
+        adb -s "$DEVICE" shell am force-stop "$pkg" </dev/null >/dev/null 2>&1 || true
+      done || true
+  done
+}
+if [ "$PLATFORM" = android ] && [ "${CI:-}" = true ]; then
+  close_other_apps_anr &
+  pids+=($!)
+fi
+
 # ── the flows ─────────────────────────────────────────────────────────────────
 args=(--device "$DEVICE" test --format junit --output "$OUT/report.xml" --test-output-dir "$OUT")
 cd "$APP/.maestro"
