@@ -18,6 +18,7 @@ import Svg, {
   Filter,
   Path,
 } from 'react-native-svg';
+import { REDUCED_MOTION } from '@/lib/animations';
 import { rgb } from '@/theme';
 import {
   SPOKE_DASH,
@@ -135,6 +136,9 @@ function useLineGlow(): SharedValue<number> {
   const glow = useSharedValue(-1);
   const mountedAt = useRef(Date.now());
   useEffect(() => {
+    // Under reduced motion the line stays plain (-1). An endless withRepeat keeps repeating
+    // under reduced motion (only a reversing, even one is skipped), so the screen never settles.
+    if (REDUCED_MOTION) return;
     const wait = Math.max(0, 1100 - (Date.now() - mountedAt.current));
     glow.value = withDelay(
       wait,
@@ -252,6 +256,8 @@ function TravelDot({
   const t = useSharedValue(-1);
   const end = SPOKE_END[target];
   useEffect(() => {
+    // Under reduced motion the dot stays hidden (-1), like the glow above.
+    if (REDUCED_MOTION) return;
     t.value = withDelay(
       begin * 1000,
       withSequence(

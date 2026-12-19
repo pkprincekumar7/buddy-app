@@ -36,6 +36,7 @@ BUILD="${MAESTRO_BUILD:-debug}"
 [ -n "${MAESTRO_APP:-}" ] && BUILD=release
 PORT="${STAND_IN_PORT:-5299}"
 OUT="$APP/build/maestro/$PLATFORM"
+APP_ID=com.superpowerapp # the Android package and the iOS bundle ID
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -149,6 +150,22 @@ else
   wait_for "http://127.0.0.1:8081/status" metro 60
 fi
 
+# react-native run-ios can build the app, fail to install it and still exit 0: on CI it said
+# "The specified device was not found" for the booted simulator, and every flow then failed at
+# launchApp (run 50459116260). So after the build this installs the .app the build log names
+# itself (replacing whatever copy is there, which may be an older build) and checks it's there.
+# The log's line: info Installing "<path>/Superpower.app (coloured, and with no closing quote).
+ios_install_built_app() {
+  local built
+  built=$(sed -E $'s/\033\\[[0-9;]*m//g' "$OUT/build.log" |
+    sed -nE 's/.*Installing "([^"]*\.app).*/\1/p' | tail -n1)
+  [ -n "$built" ] && [ -d "$built" ] ||
+    fail "the iOS build's log names no built .app to install (see $OUT/build.log)"
+  xcrun simctl install "$DEVICE" "$built" || fail "couldn't install $built on the simulator"
+  xcrun simctl get_app_container "$DEVICE" "$APP_ID" >/dev/null 2>&1 ||
+    fail "$APP_ID isn't on the simulator after installing $built"
+}
+
 if [ -n "${MAESTRO_APP:-}" ]; then
   [ -e "$MAESTRO_APP" ] || fail "MAESTRO_APP: no such file: $MAESTRO_APP"
   echo "Installing $MAESTRO_APP"
@@ -165,6 +182,7 @@ elif [ "$BUILD" = release ]; then
     (cd "$APP" && ENVFILE=.env.e2e node_modules/.bin/react-native run-ios --mode Release \
       --udid "$DEVICE" --no-packager) >"$OUT/build.log" 2>&1 ||
       fail "the iOS build failed (see $OUT/build.log)${SIM_NAME:+ on $SIM_NAME}"
+    ios_install_built_app
   else
     abi=$(adb -s "$DEVICE" shell getprop ro.product.cpu.abi | tr -d '\r')
     apk=$(android_release_apk "$abi")
@@ -176,6 +194,7 @@ else
     (cd "$APP" && ENVFILE=.env.e2e node_modules/.bin/react-native run-ios \
       --udid "$DEVICE" --no-packager) >"$OUT/build.log" 2>&1 ||
       fail "the iOS build failed (see $OUT/build.log)${SIM_NAME:+ on $SIM_NAME}"
+    ios_install_built_app
   else
     (cd "$APP" && ENVFILE=.env.e2e node_modules/.bin/react-native run-android \
       --deviceId "$DEVICE" --no-packager --active-arch-only) >"$OUT/build.log" 2>&1 ||
@@ -194,7 +213,6 @@ fi
 # another app's dialog and stops that app, which closes it (Android starts the launcher
 # again). The app's own dialog is left, so a hang of the app still fails its flow, and so is
 # Maestro's driver's (dev.mobile.maestro*), whose stop would end every flow left.
-APP_ID=com.superpowerapp
 close_other_apps_anr() {
   local pkg
   while sleep 5 >/dev/null 2>&1; do

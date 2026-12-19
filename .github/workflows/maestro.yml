@@ -1,4 +1,14 @@
 name: Maestro
+# The run's title in the Actions list: the device, the flows and how the run started, e.g.
+# "Maestro (android, smoke, manual)". A Monday run has no inputs: its device comes from the
+# MAESTRO_*_FULL_WEEKLY variables (none when neither is on, and the run does nothing) and its
+# flows are every flow. A check.yml call keeps check.yml's title: GitHub ignores this one there.
+run-name: >-
+  Maestro (${{ inputs.platform
+  || (vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true' && vars.MAESTRO_IOS_FULL_WEEKLY == 'true' && 'both')
+  || (vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true' && 'android')
+  || (vars.MAESTRO_IOS_FULL_WEEKLY == 'true' && 'ios')
+  || 'none' }}, ${{ inputs.suite || 'full' }}, ${{ github.event_name == 'schedule' && 'weekly' || 'manual' }})
 
 # The mobile app's device flows (docs/mobile-ui-test-plan.md, section 12.3), on an Android
 # emulator and an iOS simulator. Three ways in:
@@ -163,6 +173,18 @@ jobs:
           # covers that path, local runs cover animations on (docs/mobile-ui-test-plan.md, 11).
           disable-animations: true
           script: MAESTRO_APP=frontend-app/android/app/build/outputs/apk/release/app-x86_64-release.apk bash scripts/maestro.sh android
+
+      # An emulator that vanished partway through a shard left no message (run 50459148888,
+      # "device 'emulator-5554' not found"). This shows whether the runner ran out of memory.
+      - name: The runner's memory, after a failure
+        if: failure()
+        run: |
+          free -m
+          if ! kernel_log=$(sudo dmesg --ctime 2>&1); then
+            echo "Couldn't read the kernel log: $kernel_log"
+          elif ! grep -iE 'out of memory|oom-kill|killed process' <<<"$kernel_log"; then
+            echo "The kernel log has no out-of-memory kills."
+          fi
 
       - name: Upload the Maestro report, logs and screenshots
         if: ${{ !cancelled() }}
