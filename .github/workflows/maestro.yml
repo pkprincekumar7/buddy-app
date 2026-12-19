@@ -145,10 +145,9 @@ jobs:
           echo "::error::Couldn't install $image after 3 attempts."
           exit 1
 
-      # The runner's script runs each line on its own, so the flows are one line. The first
-      # line hides Android's "isn't responding" dialogs: on a slow runner the Pixel Launcher
-      # can stall, and its dialog then covers the app for every flow left in the shard (run
-      # 50356780029, attempt 2: all 5 flows failed with Sign in under the dialog).
+      # The runner's script runs each line on its own, so the flows are one line. On CI,
+      # scripts/maestro.sh also closes another app's "isn't responding" dialog while the flows
+      # run (a stalled Pixel Launcher's dialog covered the app in every flow of a shard).
       - name: Maestro flows (${{ env.MAESTRO_SUITE }}, shard ${{ env.MAESTRO_SHARD }})
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -163,9 +162,7 @@ jobs:
           # Animations stay off (the action's default), which the app sees as reduced motion: CI
           # covers that path, local runs cover animations on (docs/mobile-ui-test-plan.md, 11).
           disable-animations: true
-          script: |
-            adb shell settings put global hide_error_dialogs 1
-            MAESTRO_APP=frontend-app/android/app/build/outputs/apk/release/app-x86_64-release.apk bash scripts/maestro.sh android
+          script: MAESTRO_APP=frontend-app/android/app/build/outputs/apk/release/app-x86_64-release.apk bash scripts/maestro.sh android
 
       - name: Upload the Maestro report, logs and screenshots
         if: ${{ !cancelled() }}
