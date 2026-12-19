@@ -174,9 +174,11 @@ jobs:
           disable-animations: true
           script: MAESTRO_APP=frontend-app/android/app/build/outputs/apk/release/app-x86_64-release.apk bash scripts/maestro.sh android
 
-      # An emulator that vanished partway through a shard left no message (run 50459148888,
-      # "device 'emulator-5554' not found"). This shows whether the runner ran out of memory.
-      - name: The runner's memory, after a failure
+      # An emulator that vanished partway through a shard left no message (runs 50459148888 and
+      # 50520012016, "device 'emulator-5554' not found"), and the runner had memory to spare.
+      # This shows the runner's memory and adds the emulator's own crash reports, which it
+      # keeps in /tmp/android-runner, to the uploaded report (emulator-crash/).
+      - name: The runner's memory and the emulator's crash reports, after a failure
         if: failure()
         run: |
           free -m
@@ -184,6 +186,14 @@ jobs:
             echo "Couldn't read the kernel log: $kernel_log"
           elif ! grep -iE 'out of memory|oom-kill|killed process' <<<"$kernel_log"; then
             echo "The kernel log has no out-of-memory kills."
+          fi
+          crash_dir=/tmp/android-runner
+          if [ -d "$crash_dir" ]; then
+            find "$crash_dir" -type f -printf '%TT %10s %p\n' | sort | tail -n 30
+            mkdir -p frontend-app/build/maestro/android/emulator-crash
+            cp -R "$crash_dir"/. frontend-app/build/maestro/android/emulator-crash/
+          else
+            echo "The emulator left no crash reports ($crash_dir doesn't exist)."
           fi
 
       - name: Upload the Maestro report, logs and screenshots

@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Portal } from '@/components/ui/portal';
 import Animated from 'react-native-reanimated';
+import { REDUCED_MOTION } from '@/lib/animations';
 import { css, rgb } from '@/theme';
 import WarpStreaks from './WarpStreaks';
 import { NEBULA_DRIFT, VOID_VEIL } from './animations';
@@ -17,6 +18,12 @@ const NEBULA_BG = css(
  * hyperspace-streak canvas. A Portal keeps them above the header
  * and above the DimensionCircles screen that is pushed mid-warp, exactly like
  * the web where they outlive the route change. Mount it only while warping.
+ *
+ * Under reduced motion only the veil is drawn: it still fades in to cover the switch to the
+ * circles and out again. The nebula (growing and turning) and the streaks (a full-screen Skia
+ * canvas redrawn every frame) are left out. On Android CI's software-drawn emulator, 4 of 6
+ * emulator crashes came within a minute of the tap that starts the warp (runs 50459148888 and
+ * 50520012016; docs/mobile-ui-test-plan.md, section 11).
  */
 export default function WarpOverlay() {
   const { width, height } = useWindowDimensions();
@@ -28,20 +35,22 @@ export default function WarpOverlay() {
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Animated.View
-          style={[
-            {
-              position: 'absolute',
-              left: width / 2 - NEBULA / 2,
-              top: height / 2 - NEBULA / 2,
-              width: NEBULA,
-              height: NEBULA,
-              borderRadius: NEBULA / 2,
-              experimental_backgroundImage: NEBULA_BG,
-            },
-            NEBULA_DRIFT,
-          ]}
-        />
+        {!REDUCED_MOTION && (
+          <Animated.View
+            style={[
+              {
+                position: 'absolute',
+                left: width / 2 - NEBULA / 2,
+                top: height / 2 - NEBULA / 2,
+                width: NEBULA,
+                height: NEBULA,
+                borderRadius: NEBULA / 2,
+                experimental_backgroundImage: NEBULA_BG,
+              },
+              NEBULA_DRIFT,
+            ]}
+          />
+        )}
         <Animated.View
           style={[
             StyleSheet.absoluteFill,
@@ -49,7 +58,7 @@ export default function WarpOverlay() {
             VOID_VEIL,
           ]}
         />
-        <WarpStreaks width={width} height={height} />
+        {!REDUCED_MOTION && <WarpStreaks width={width} height={height} />}
       </View>
     </Portal>
   );
