@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { css, gradient, recipe, rgb } from '@/theme';
+import { LOOP } from '@/lib/animations';
 
 /**
  * Web `AnimatedOrb`. `--orb-size` is the single knob (120px at phone width):
@@ -47,7 +48,7 @@ export default function AnimatedOrb() {
           experimental_backgroundImage: gradient.orbAmbient,
           animationName: AMBIENT_PULSE,
           animationDuration: '4s',
-          animationIterationCount: 'infinite',
+          ...LOOP,
           animationTimingFunction: 'ease-in-out',
         }}
       />

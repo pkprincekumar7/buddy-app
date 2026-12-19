@@ -16,7 +16,40 @@
  * e.g. the SPINNER style below.
  */
 import { useCallback } from 'react';
-import { Easing, Keyframe, useReducedMotion } from 'react-native-reanimated';
+import {
+  Easing,
+  Keyframe,
+  useReducedMotion,
+  // Not a hook: Reanimated reads the setting once, as the app starts, and the hook only
+  // returns that value. Renamed so it can be read where the presets are defined.
+  useReducedMotion as reducedMotionAtStart,
+} from 'react-native-reanimated';
+
+/**
+ * Reduced motion as the app started: the value useReducedMotion gives every component.
+ * Reanimated reads it once, so changing the setting takes effect at the next app start.
+ */
+export const REDUCED_MOTION = reducedMotionAtStart();
+
+/**
+ * The iteration settings for a decorative looping CSS animation: `{...LOOP}` in place of
+ * `animationIterationCount: 'infinite'`, after the animation's duration and delay. Under reduced
+ * motion it jumps straight to the last frame and holds it, its resting look, so a loop must end
+ * where it starts or faded out. Only playing it once wasn't enough: the orb's rings spin for
+ * 18 and 26 s, so they still moved through Maestro's next steps. Reanimated 4.7's
+ * CSS animations don't follow the setting themselves, and on Android CI's emulator (which runs
+ * with animations off) a screen that never stops moving made each Maestro step wait up to
+ * 2.5 minutes for it to settle (run 50459148888; docs/mobile-ui-test-plan.md, section 11).
+ * Loading spinners and placeholders keep `'infinite'`: they show that something is busy.
+ */
+export const LOOP = REDUCED_MOTION
+  ? ({
+      animationDuration: '1ms',
+      animationDelay: '0s',
+      animationIterationCount: 1,
+      animationFillMode: 'forwards',
+    } as const)
+  : ({ animationIterationCount: 'infinite' } as const);
 
 const easeOut = Easing.out(Easing.ease);
 
