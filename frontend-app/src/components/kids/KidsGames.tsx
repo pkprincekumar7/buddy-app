@@ -723,6 +723,10 @@ function VoiceGame({ onWin }: GameProps) {
 }
 
 function EnergyGame({ onWin }: GameProps) {
+  // No glow under reduced motion: the game redraws every ENERGY_TICK_MS with up to seven
+  // blurred shadows, and the CI emulator (software-drawn, reduced motion on) died as this
+  // game opened in three runs in a row (50459148888, 50520012016, 50561177263).
+  const reduced = useReducedMotion();
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const [popped, setPopped] = useState(0);
   const [bursts, setBursts] = useState<Burst[]>([]);
@@ -756,7 +760,11 @@ function EnergyGame({ onWin }: GameProps) {
               onPressIn={() => pop(b)}
               accessibilityRole="button"
               accessibilityLabel="A bubble"
-              style={[game.bubble, BUBBLE_GLOW, at(size, b.x, b.y, b.size)]}
+              style={[
+                game.bubble,
+                !reduced && BUBBLE_GLOW,
+                at(size, b.x, b.y, b.size),
+              ]}
             />
           ))}
           <Caption>
