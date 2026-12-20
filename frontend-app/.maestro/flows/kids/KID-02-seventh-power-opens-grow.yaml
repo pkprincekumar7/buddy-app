@@ -17,17 +17,18 @@ appId: com.superpowerapp
     enabled: false
 - tapOn:
     id: circle-discover
+# The one left unopened is Order, not Energy (kidPowersSixOpened says why).
 - extendedWaitUntil:
-    visible: 'Energy: play its game \(not opened yet\)'
+    visible: 'Order: play its game \(not opened yet\)'
     timeout: 30000
-- tapOn: 'Energy: play its game \(not opened yet\)'
+- tapOn: 'Order: play its game \(not opened yet\)'
 - waitForAnimationToEnd
 - runScript:
     file: ../../scripts/stand-in.js
     env:
       ACTION: sent
       ROUTE: POST /children/{id}/kids/events
-      EXPECTED: '[{"type":"flip_power","power":6}]'
+      EXPECTED: '[{"type":"flip_power","power":2}]'
 - tapOn: Close
 - tapOn: Back to home
 - extendedWaitUntil:

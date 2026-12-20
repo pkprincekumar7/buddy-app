@@ -169,7 +169,7 @@ month: 5 shards of about 70 min), and keep the rest of the Monday run: its secur
 | Job | Where to look |
 |---|---|
 | Any | the job's log in the run (Actions → the run → the job) |
-| Maestro | the job's artifact (`maestro-android-<shard>`, `maestro-ios` for the iOS smoke set, `maestro-ios-<shard>`): `build.log` for a build failure, `report.xml` and the screenshots for a failed flow, `stand-in.log` for what the app asked the stand-in |
+| Maestro | the job's artifact (`maestro-android-<shard>`, `maestro-ios` for the iOS smoke set, `maestro-ios-<shard>`): `build.log` for a build failure, `report.xml` and the screenshots for a failed flow (`report-first.xml` too when Android flows were run again after Maestro's driver died), `stand-in.log` for what the app asked the stand-in |
 | Playwright | `playwright-results-<shard>` (traces, screenshots), `playwright-coverage` |
 | Security | `sarif-reports`, and the repository's Security → Code scanning tab |
 
