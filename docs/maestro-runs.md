@@ -140,14 +140,21 @@ phone makers' changes. A real phone over USB comes closest, but it can't reach t
 
 ## 3. iOS, locally
 
-Already close to CI: CI boots an iPhone 17 on iOS 26.3 with Xcode 26.3, as the Mac has. Only
-the build differs.
+Already close to CI: CI boots an iPhone 17 on iOS 26.3 with Xcode 26.3, as the Mac has. Two
+things differ: the build, and CI's Reduce Motion, which step 1 turns on as CI does.
 
 1. Shut every simulator down, then boot the iPhone 17: the script runs on whichever one is
    booted (or the one `MAESTRO_DEVICE` names), and stops if none is.
 
    ```bash
    xcrun simctl shutdown all && xcrun simctl boot "iPhone 17" && open -a Simulator
+   ```
+
+   Then turn Reduce Motion on, as CI does (it stays on for that simulator until you turn it
+   off again: the same command with `false`, or Settings → Accessibility → Motion):
+
+   ```bash
+   xcrun simctl spawn booted defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
    ```
 
 2. Run every flow on the Release build:
@@ -185,15 +192,16 @@ progress.
 
 ### iOS full
 
-- 3 shards on macOS runners at once, 24–25 flows each. Not run on CI yet.
-- Each shard builds the app (about 50 min), then runs its flows: about 1¾–2 h a shard
-  (estimate). Limit: 240 min (GitHub's maximum is 360).
+- 3 shards on macOS runners at once, 24–25 flows each.
+- Each shard builds the app (about 50 min), then runs its flows. The first run (50586964726)
+  took 99–151 min a shard, with Reduce Motion still off; 70 of 73 passed. Limit: 240 min
+  (GitHub's maximum is 360).
+- The simulator's Reduce Motion is turned on after it boots, as the Android job turns
+  animations off: the app's decorative loops stay still and the warp shows only its veil.
 - No retry: if Maestro's driver on the simulator dies, that shard fails.
 - macOS runners can be slow to start, and the run takes 3 of the 5 macOS runners at a time.
 - Free while the repository is public; in a private one macOS minutes count about 10 times
   Linux's (about 3,600–4,000 counted minutes for one full iOS run).
-- The first run is the most likely to find something new: 58 of the 73 flows have never run on
-  a Release build.
 
 ### After a run
 
