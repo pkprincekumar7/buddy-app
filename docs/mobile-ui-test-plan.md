@@ -503,6 +503,9 @@ native modules of its own.
 `maestro-ios` groups, and in CI four repository variables, the smoke set and the weekly full run
 per platform (12.3). All of them are off until set, so CI runs on a device only what's chosen.
 
+To run every flow locally on an Android emulator set up like CI's, or to start the full runs
+on CI, follow [maestro-runs.md](maestro-runs.md).
+
 ### 12.1 Two choices: which tests, which device
 
 | Choice | Options |

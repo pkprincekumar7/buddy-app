@@ -34,8 +34,8 @@ pre-commit run --all-files
 | `ruff-format` | `backend/` | Python formatting — black-compatible, line-length 100 |
 | `trailing-whitespace` | all files | Trailing whitespace |
 | `end-of-file-fixer` | all files | Missing/extra trailing newline |
-| `check-yaml` | all files | YAML syntax validity |
-| `check-json` | all files | JSON syntax validity |
+| `check-yaml` | all files | YAML syntax validity (several documents in one file allowed, as the Maestro flows have) |
+| `check-json` | all files except `tsconfig*.json` | JSON syntax validity (TypeScript configs may have comments) |
 | `check-merge-conflict` | all files | Leftover `<<<<<<<` / `=======` / `>>>>>>>` markers |
 | `check-added-large-files` | all files | Blocks new files over 500 KB |
 | `mixed-line-ending` | all files | Normalizes to LF line endings |
@@ -148,8 +148,8 @@ brew install actionlint
 
 | Check | Tool | Scope |
 |---|---|---|
-| `ruff check` | ruff 0.17.6 | `backend/` — linting (unused imports, bugbear, naming, …) |
-| `ruff format` | ruff 0.17.6 | `backend/` — formatting (black-compatible, line-length 100) |
+| `ruff check` | ruff 0.17.7 | `backend/` — linting (unused imports, bugbear, naming, …) |
+| `ruff format` | ruff 0.17.7 | `backend/` — formatting (black-compatible, line-length 100) |
 | `mypy` | mypy 2.4.1 | `backend/tools/` + `backend/common/` — static type checking (Python 3.13) |
 | service tree valid | `tools/services.py --check` | Every `backend/` directory with a `requirements.txt` is a well-formed service; no orphaned spec in `backend/openapi/` |
 | `mypy (<service>)` | mypy 2.4.1 | Per service — `backend/<service>/` |
