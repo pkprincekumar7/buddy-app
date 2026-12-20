@@ -74,6 +74,20 @@ const CASES: DialogCase[] = [
     dialog: (p) => p.getByRole('dialog'),
   })),
   {
+    name: 'Tracking started',
+    path: `/Observations/${C}`,
+    opener: (p) => p.getByRole('button', { name: 'Start tracking' }),
+    open: async (p) => {
+      await p
+        .getByRole('checkbox', { name: /^Watch / })
+        .first()
+        .click();
+      await p.getByRole('button', { name: 'Start tracking' }).focus();
+      await p.keyboard.press('Enter');
+    },
+    dialog: (p) => p.getByRole('dialog', { name: 'Tracking started' }),
+  },
+  {
     name: 'Sign out of all devices',
     path: '/AccountSettings',
     opener: (p) => p.getByRole('button', { name: 'Sign out of all devices' }),

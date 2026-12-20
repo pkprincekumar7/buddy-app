@@ -68,8 +68,9 @@ Phase 2. Not tagged `smoke`: `MAESTRO_SUITE=full` runs them.
 Not device flows (the web suite or Jest covers them): NAV-08 (the header during the warp and
 videos), NAV-09 and NAV-10 (web URLs; the app has no deep links), KID-09 (Read to me: speech is
 stubbed on the web; on a device it would speak), KID-10 (entry videos: `lib/intros.ts`, unit
-tested). Each Discover and Grow game to its end (KID-03 to KID-05) stays with the web suite: the
-games share their code, and Focus's moving light is too quick for Maestro's find-then-tap.
+tested). Discover's other games to their end (KID-03 beyond Order, above) and each Grow game
+(KID-04, KID-05) stay with the web suite: the games share their code, and Focus's moving light
+is too quick for Maestro's find-then-tap.
 
 ## Writes (full suite)
 

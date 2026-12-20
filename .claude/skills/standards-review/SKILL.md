@@ -34,7 +34,7 @@ tooling and CI already enforce (lint, types, tests, coverage) is recorded in
 The full checklists live in separate reference files — load only the one(s) matching scope, so a
 backend-only run doesn't pull frontend items (or vice versa) into context:
 
-- Backend (FastAPI / MongoDB / Redis), 16 items: `references/backend-checklist.md`
+- Backend (FastAPI / MongoDB / Valkey), 20 items: `references/backend-checklist.md`
 - Frontend (React / TypeScript / Tailwind), 23 items: `references/frontend-checklist.md`
 - Frontend-app (React Native / NativeWind), 22 items: `references/frontend-app-checklist.md` —
   item 21 reuses specific items from `frontend-checklist.md`, so `frontend-app` scope loads both

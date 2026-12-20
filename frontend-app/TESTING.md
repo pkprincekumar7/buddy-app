@@ -61,6 +61,23 @@ Times are on an Apple silicon Mac, the build already done once (a first Android 
 | `MAESTRO_APP=<path>` | install this Release test build (`.apk`, or a simulator `.app`) |
 | `MAESTRO_DEVICE=<id>` | the simulator UDID or emulator serial (default: the booted one) |
 
+### As CI: reduced motion
+
+CI runs the flows with the app's decorative animations off: Android with animations disabled,
+iOS with Reduce Motion on. `scripts/maestro.sh` changes neither, so a local run animates (and is
+slower) unless you set them first, on the booted device, before the app starts (it reads the
+setting once at launch):
+
+```bash
+xcrun simctl spawn booted defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+```
+
+```bash
+for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global "$s" 0; done
+```
+
+Afterwards, `-bool false` on iOS and `1` on Android put them back.
+
 The test build shares the app's bundle ID, so it replaces your own build on that device:
 `yarn ios` or `yarn android` builds yours again afterwards.
 

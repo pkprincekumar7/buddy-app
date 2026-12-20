@@ -48,6 +48,7 @@ npm run test:watch          # the same, re-run on every save
 npm run test:e2e            # browser tests (Playwright): the real app in Chrome at phone width
 npm run test:e2e -- --ui    # the same, in Playwright's UI: watch, step through, rewind
 npm run test:e2e:coverage   # with coverage of src/ → coverage/index.html
+npm run test:e2e:ci         # as CI: full speed, with coverage, then the 92% floor check
 ```
 
 - **Component tests** sit next to their code as `*.test.ts(x)` under `src/`. Use them for what one component shows and does with some data; jsdom has no layout.
@@ -57,11 +58,13 @@ npm run test:e2e:coverage   # with coverage of src/ → coverage/index.html
 
 ## Tech stack
 
-- **React 18** + **TypeScript 5** (strict mode)
-- **Vite 6** (build + dev server)
-- **Tailwind CSS 3** + **shadcn/ui**
+- **React 19** + **TypeScript 5** (strict mode)
+- **Vite 8** (build + dev server)
+- **Tailwind CSS 3** + **shadcn/ui** (Radix UI primitives)
 - **TanStack Query 5** (server state)
-- **React Hook Form 7** + **Zod 3** (form validation)
-- **React Router 6** (client-side routing)
+- **React Router 8** (client-side routing)
+- **Framer Motion 11** (animation), **next-themes** (dark only), **Sonner** (toasts)
+- Forms are hand-rolled, with no form library; **Zod 4** checks the build's environment
+  (`src/lib/env.ts`)
 - **ESLint 9** flat config + **Prettier 3**
 - **Husky** + **lint-staged** (pre-commit hooks)

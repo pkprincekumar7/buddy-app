@@ -19,7 +19,8 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
    drift) — it breaks re-copying future web changes with a diff. Pure data files with no platform
    imports (e.g. `startJourneyPlans.ts`) should come out identical. `diff -rq ../frontend/src/lib
    src/lib` lists the candidates; files present on only one side (web-only `NavigationTracker.tsx`,
-   `seenThisSession.ts`; app-only `classNames.ts`, `router.tsx`, `toast.tsx`, `scrollLock.ts`…)
+   `seenThisSession.ts`, `authPaths.ts`, `theme.tsx`…; app-only `classNames.ts`, `router.tsx`,
+   `toast.tsx`, `scrollLock.ts`…)
    are expected.
 3. **Routes match web page names** — new screens are registered in `navigation/index.tsx` under
    the web route name, and code navigates through `@/lib/router` (`useNavigate`, `useParams`,
@@ -62,8 +63,8 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
     `accessibilityLabel` (icon-only buttons especially; a selected option in a set sets
     `accessibilityState={{ selected }}`, as the web sets `aria-pressed`); headings are
     `<Text accessibilityRole="header">`; `<Image>` has `accessibilityLabel`; every `TextInput` has
-    `accessibilityLabel`; animations respect `useReducedMotion()` where the web honours
-    `prefers-reduced-motion`; new color pairings meet WCAG AA contrast.
+    `accessibilityLabel`; animations respect reduced motion where the web honours
+    `prefers-reduced-motion` (item 17); new color pairings meet WCAG AA contrast.
 12. **Single-line `TextInput` sizing** — font-size-only class (`text-[16px]`), never `text-base`
     or `leading-*` (any lineHeight shifts the iOS baseline and clips descenders).
 13. **Screens scroll themselves** — normal pages render inside `<PageScroll>`; full-viewport
@@ -86,7 +87,14 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
     `rgb('x')` with no alpha is fine.
 17. **Animation API** — framer-motion ports use Reanimated 4 and the `@/lib/animations` presets
     (`MODAL_BACKDROP`, `MODAL_SCALE`, `SPINNER`) via `entering`/`exiting`; CSS
-    keyframes become Reanimated CSS animations. Hoist `css('…')` gradient/shadow strings to
+    keyframes become Reanimated CSS animations. Under reduced motion an `entering` animation
+    leaves the view at opacity 0, so `entering` goes through `useEntering()`
+    (`const enter = useEntering(); … entering={enter(MODAL_SCALE.entering)}`); a decorative loop
+    spreads `...LOOP`, never `animationIterationCount: 'infinite'` (loaders excepted;
+    `src/__tests__/loop.test.ts` enforces both lists, and only `Spokes.tsx` uses `withRepeat`);
+    `REDUCED_MOTION` / `useReducedMotion()` are read once at launch, and the kids
+    `enter()`/`loop()` (`components/kids/enter.ts`) return nothing under it. Hoist `css('…')`
+    gradient/shadow strings to
     module-level constants, not inline in render.
 
 ## Lifecycle, state & platform
@@ -117,4 +125,8 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
 22. **Test coverage** — Jest + React Native Testing Library (`yarn test`, run in CI), tests in
     `src/__tests__/`. Flag missing tests on new critical-path code (auth, forms writing user data,
     routing/stack behaviour, intros) as a real finding, and a web test whose mobile counterpart
-    wasn't ported. `jest.mock` factories refer only to outer variables prefixed `mock`.
+    wasn't ported. `jest.mock` factories refer only to outer variables prefixed `mock`. The
+    coverage floor (`coverageThreshold` in `jest.config.js`) is never lowered
+    (`git diff jest.config.js`). A change to the Maestro flows (`.maestro/`) updates
+    `.maestro/FLOWS.md` in the same change; a renamed testID or label that a flow finds by is
+    a finding unless the flows were updated too (`grep -rn "<old name>" .maestro`).

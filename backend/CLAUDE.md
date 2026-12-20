@@ -99,7 +99,10 @@ on-demand audit that checks a file against this same list. The design behind the
   response is filtered and the committed spec is accurate.
 - Errors are `HTTPException(status_code, detail={"code": "<snake_case>", "msg": "..."})`,
   through the service's `error(...)`/`_error(...)` helper. The apps read `detail.code`
-  (`ApiError.code`), so a code is part of the contract: don't rename one casually.
+  (`ApiError.code`), so a code is part of the contract: don't rename one casually. Two errors
+  carry a plain string instead and have no code: the rate limiter's 429 (`"Too many requests"`,
+  `common/limiter.py`) and each service's 503 from `runtime_ready` when it runs without
+  configuration (e.g. `"onboarding isn't configured"`). Don't copy that shape for new errors.
 - Request models reject unknown fields (`ConfigDict(extra="forbid")`) and bound every string,
   list and number (`Field(max_length=..., ge=..., le=...)`).
 - Request bodies are capped before the app reads them (`common/body_limit.py`, 1 MiB unless the
@@ -124,8 +127,8 @@ A new public route is done only when all of these are:
   runs it with `--check`);
 - `docs/api.md` describes it, with its limit and its error codes;
 - `scripts/e2e/full-journey.py` calls it with `check(...)`, which logs the request; `poll(...)`
-  doesn't, so a route reached only through `poll` needs one `check` as well. The walk covers
-  every public route except Google sign-in.
+  doesn't (both are in `scripts/e2e/stack.py`), so a route reached only through `poll` needs one
+  `check` as well. The walk covers every public route except Google sign-in.
 
 ## Events (section 7)
 
@@ -215,8 +218,9 @@ A new public route is done only when all of these are:
 - Log ids, never people: personal keys in `extra={...}` are dropped and emails in messages are
   masked, but don't rely on that — never log names, emails, prompts or LLM answers.
 - Put queryable facts in `extra={...}` fields rather than in the message text.
-- Every request gets one access line from `RequestIdMiddleware` (`common.access`: method,
-  path, route, status, `latency_ms`, a hash of the user, `request_id`); don't add your own.
+- Every request gets one access line from `RequestIdMiddleware` (`common/logging.py`, logger
+  `common.access`: method, path, route, status, `latency_ms`, a hash of the user, `request_id`);
+  don't add your own.
   The request id follows the work: internal calls send it, a job a request starts keeps it
   (`start_job`, made current again by `claim_next`), and an event carries it as an attribute
   (`Event.new`, made current by the consumer). For an audit record, use

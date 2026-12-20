@@ -166,20 +166,33 @@ splash ends: keep components whose hooks do work on mount (`StartJourneyModal`,
 
 - framer-motion → Reanimated 4. The presets in `@/lib/animations` mirror the web's
   (`MODAL_BACKDROP`, `MODAL_SCALE`, `SPINNER`) and spread onto `Animated.View`
-  (`entering`/`exiting`; no `AnimatePresence` needed — `exiting` plays on unmount). Add a preset
-  only when both apps use it.
+  (`entering`/`exiting`; no `AnimatePresence` needed — `exiting` plays on unmount). Add a shared
+  preset only when both apps use it (the reduced-motion helpers below are the app's own).
+- Gate every `entering` with `useEntering()`: `const enter = useEntering();` then
+  `{...MODAL_SCALE} entering={enter(MODAL_SCALE.entering)}`. Under reduced motion it gives
+  `undefined`, so the view just appears: Reanimated 4.7 otherwise leaves an entering animation at
+  its first frame, opacity 0 — a blank screen on Android. `exiting` needs no gate.
 - `animate={{...}}` driven by state → Reanimated CSS transitions on the style
   (`transitionProperty`, `transitionDuration`) or `useSharedValue` + `withTiming`.
 - CSS `@keyframes` / `animate-spin` / `animate-pulse` → Reanimated CSS animations
-  (`animationName`, `animationDuration`, `animationIterationCount: 'infinite'`).
-- Respect reduced motion (`useReducedMotion()`) where the web honours `prefers-reduced-motion`.
+  (`animationName`, `animationDuration`). A decorative loop spreads `...LOOP` after its duration
+  and delay, never `animationIterationCount: 'infinite'`: under reduced motion `LOOP` jumps to
+  the last frame and holds it, so the loop must end where it starts or faded out. Only loaders
+  (spinners, shimmers, the typing dots, the recording wave) stay `'infinite'`;
+  `src/__tests__/loop.test.ts` fails on any other, and on a `withRepeat` that doesn't check
+  `REDUCED_MOTION` itself (only `Spokes.tsx` does).
+- Reduced motion: `REDUCED_MOTION` (`@/lib/animations`) and `useReducedMotion()` are the value
+  Reanimated read once, as the app started, so changing the setting takes effect at the next
+  launch. Android CI runs with animations off and iOS CI with Reduce Motion on, so the Maestro
+  flows see the reduced-motion app. The kids pages' `enter(kind, delay, reduced)` and
+  `loop(...)` (`components/kids/enter.ts`) return nothing under reduced motion.
 
 ## Platform services
 
 - Toasts: `import { toast } from '@/lib/toast'` — same API as `sonner`.
 - TTS: `speakText(text, { onDone })` / `stopSpeech()` from `@/lib/tts` (web `speechSynthesis`).
   Only speak when `useTts().ttsEnabled`.
-- Voice input: `VoiceInput`, `InputWithVoice`, `TextareaWithVoice`, `ChatInputBar` or
+- Voice input: `VoiceInput`, `TextareaWithVoice`, `ChatInputBar` or
   `useVoiceRecognition()`. Ambient bed: `useAmbientAudio()`. Sounds/videos: `expo-video`.
 - Images/videos served from `/app-assets/*` on the web → `${env.CDN_BASE_URL}/app-assets/*`.
 - File/photo pickers (web `<input type="file">`) → `expo-image-picker`; uploads take a local URI
@@ -199,7 +212,19 @@ splash ends: keep components whose hooks do work on mount (`StartJourneyModal`,
   check). The floor only goes up: when a change raises coverage, raise it; never lower it to
   make a change pass. The floor holds for the full run only: `yarn test:coverage <one test>`
   fails it; measure one file with `npx jest <test> --coverage --collectCoverageFrom=<file>`.
-  `docs/mobile-ui-test-plan.md` (section 10) is the plan behind them.
+  `docs/mobile-ui-test-plan.md` (at the repo root, section 10) is the plan behind them.
+- The device flows are Maestro's, in `.maestro/`: `flows/<area>/` (each file named with the web
+  suite's flow ID, `KID-03-order-game-won.yaml`), `subflows/` (start, sign-in, register,
+  hide-keyboard, type-answer…) and `scripts/stand-in.js`. They run against the stand-in API in
+  `e2e-stand-in/` (the web suite's scenario data, port 5299; the test build's `.env.e2e`
+  points there), all through `bash scripts/maestro.sh android|ios` from the repo root, or
+  `./check.sh maestro-android` / `maestro-ios`. `.maestro/FLOWS.md` is the inventory: update it
+  in the same change as the flows. The plan's sections 7, 11 and 12 (conventions, pitfalls,
+  commands) and `docs/maestro-runs.md` (running them like CI) are at the repo root.
+- The flows find elements by visible text and accessibility labels first, and by testID only
+  where there's nothing to read (`login-email`, `reg-*`, `circle-<area>`, `chat-input`,
+  `kids-orbit`…): renaming a label, changing copy or removing a testID can break a flow, so
+  search `.maestro/` for it first.
 - A `jest.mock(...)` factory may only refer to outer variables whose names start with `mock`
   (`let mockRouteState`); babel-jest hoists the call above the imports and rejects any other.
 - When a web change adds or changes a unit test, port the test with the code.
