@@ -21,6 +21,13 @@ appId: com.superpowerapp
     visible: Tap the stars in order, 1 to 6\.
     timeout: 10000
 - tapOn: Star 1
+# A pause, so the round is always slower than the saved best (7 s): Maestro alone can tap
+# the six stars in 6 s on a fast machine, and that's a new best (a local run: 6.2 s). The
+# text never shows, so this waits the whole 8 s and goes on.
+- extendedWaitUntil:
+    visible: KID-03 pause, never shown
+    timeout: 8000
+    optional: true
 - tapOn: Star 2
 - tapOn: Star 3
 - tapOn: Star 4
@@ -31,6 +38,17 @@ appId: com.superpowerapp
     timeout: 10000
 - assertVisible: 'BEST: 7.0S'
 - tapOn: Done
+# Once more if it's still open: on CI's iOS simulator the app got the tap on Done but the
+# game didn't close, twice (runs 50586964726, 50614258329), while locally Done closes it
+# every time, by Maestro or by hand.
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: You did it!
+    commands:
+      - tapOn:
+          text: Done
+          optional: true
 - extendedWaitUntil:
     notVisible: You did it!
     timeout: 10000

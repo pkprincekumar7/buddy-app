@@ -30,12 +30,20 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible: Select your country…
     timeout: 10000
-# The list is A to Z, about 15 screens: India is a third of the way down.
+# The list is A to Z, about 15 screens: India is a third of the way down. Centred, as a
+# scroll can stop with it on the screen's bottom edge, where iOS keeps the tap for its
+# home-indicator gesture (run 50614258329: India at y 827-872 of 874, no country chosen).
 - scrollUntilVisible:
     element: India
     direction: DOWN
     timeout: 90000
+    centerElement: true
 - tapOn: India
+# The list closed and the field shows India: the list's title and the field's empty label
+# are both "Select your country…".
+- extendedWaitUntil:
+    notVisible: Select your country…
+    timeout: 10000
 - scrollUntilVisible:
     element: Confirm password
     direction: DOWN

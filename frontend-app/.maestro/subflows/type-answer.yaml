@@ -1,0 +1,16 @@
+# Types an answer (input TEXT) into the focused reflection box, and types it again once if it
+# didn't arrive whole: Maestro types faster than a person, and iOS can move the cursor or
+# drop letters in a box whose text the app keeps in its state (run 50614258329: "Answer 3"
+# was saved as "Aner 3s"). The box's text is its element's text on both platforms.
+# TEXT is typed as it is but checked as a regular expression of the box's whole text, so
+# keep it plain: no . ? * + ( ) [ ] { } | ^ $ or \.
+appId: com.superpowerapp
+---
+- inputText: ${TEXT}
+- runFlow:
+    when:
+      notVisible: ${TEXT}
+    commands:
+      - eraseText: 30
+      - inputText: ${TEXT}
+- assertVisible: ${TEXT}

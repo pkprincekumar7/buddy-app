@@ -194,7 +194,8 @@ progress.
 
 - 3 shards on macOS runners at once, 24–25 flows each.
 - Each shard builds the app (about 50 min), then runs its flows. The first run (50586964726)
-  took 99–151 min a shard, with Reduce Motion still off; 70 of 73 passed. Limit: 240 min
+  took 99–151 min a shard, with Reduce Motion still off; 70 of 73 passed. With it on
+  (50614258329), 75–85 min a shard and 1–2 min a flow; 70 of 73 passed. Limit: 240 min
   (GitHub's maximum is 360).
 - The simulator's Reduce Motion is turned on after it boots, as the Android job turns
   animations off: the app's decorative loops stay still and the warp shows only its veil.
