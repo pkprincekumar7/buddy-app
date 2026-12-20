@@ -232,10 +232,67 @@ fi
 
 # ── the flows ─────────────────────────────────────────────────────────────────
 args=(--device "$DEVICE" test --format junit --output "$OUT/report.xml" --test-output-dir "$OUT")
+
+# The flows in the report that failed because Maestro's driver on the device died
+# (DeviceServerDiedException), one per line; the first line says whether any flow failed for
+# another reason ("other") or not ("only").
+driver_deaths() {
+  python3 - "$OUT/report.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+other, died = False, []
+for case in ET.parse(sys.argv[1]).iter("testcase"):
+    failure = case.find("failure")
+    if failure is None:
+        failure = case.find("error")
+    if failure is None:
+        continue
+    if "DeviceServerDiedException" in (failure.text or ""):
+        died.append(case.get("file") or "")
+    else:
+        other = True
+print("other" if other else "only")
+print("\n".join(d for d in died if d))
+PY
+}
+
+# Runs the flows given. CI, Android: if Maestro's driver on the device died while the emulator
+# is still there, the flows it took down run once more. On a busy emulator just after boot the
+# driver died 5 s in and Maestro doesn't start it again, so every flow in the shard failed in
+# under a second (run 50575566509, shard 3). An emulator that's gone isn't retried: nothing
+# would run. The first attempt's report is kept as report-first.xml.
+run_flows() {
+  local status=0 deaths first retry=()
+  maestro "${args[@]}" "$@" || status=$?
+  if ((status == 0)) || [ "$PLATFORM" != android ] || [ "${CI:-}" != true ] ||
+    [ ! -f "$OUT/report.xml" ]; then
+    return "$status"
+  fi
+  deaths=$(driver_deaths) || return "$status"
+  first=${deaths%%$'\n'*}
+  while IFS= read -r flow; do
+    [ -n "$flow" ] && retry+=("$flow")
+  done < <(tail -n +2 <<<"$deaths")
+  ((${#retry[@]})) || return "$status"
+  if [ "$(adb -s "$DEVICE" get-state 2>/dev/null)" != device ]; then
+    echo "Maestro's driver died and the emulator is gone: not retrying."
+    return "$status"
+  fi
+  echo "Maestro's driver on the device died: running its ${#retry[@]} flows once more, in 30 s."
+  sleep 30 # let a busy emulator settle first
+  mv "$OUT/report.xml" "$OUT/report-first.xml"
+  status=0
+  maestro "${args[@]}" "${retry[@]}" || status=$?
+  if [ "$first" = other ]; then
+    echo "Flows that failed for other reasons on the first attempt: see report-first.xml."
+    return 1
+  fi
+  return "$status"
+}
 cd "$APP/.maestro"
 if [ -n "${MAESTRO_FLOWS:-}" ]; then
   read -r -a flows <<<"$MAESTRO_FLOWS"
-  maestro "${args[@]}" "${flows[@]}"
+  run_flows "${flows[@]}"
 elif [ -n "$SHARD" ]; then
   # Every flow config.yaml runs (flows/**), or the smoke set's (tag `smoke` in the header,
   # before `---`), sorted the same way on every machine. Maestro still applies the tag too.
@@ -252,8 +309,8 @@ elif [ -n "$SHARD" ]; then
   done < <(find flows -name '*.yaml' | LC_ALL=C sort)
   ((${#flows[@]})) || fail "shard $SHARD has no flows"
   echo "Shard $SHARD: ${#flows[@]} flows"
-  maestro "${args[@]}" "${flows[@]}"
+  run_flows "${flows[@]}"
 else
   [ "$SUITE" = smoke ] && args+=(--include-tags smoke)
-  maestro "${args[@]}" .
+  run_flows .
 fi
