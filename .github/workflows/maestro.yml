@@ -311,6 +311,17 @@ jobs:
           xcrun simctl list devices available | grep -F "$udid"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid"
+          # Reduce Motion on, as the Android job's disable-animations: the app's decorative
+          # loops then stay still and the warp shows only its veil. With them running, Maestro
+          # waited so long to read each screen that flows ran out of time with the element on
+          # screen (run 50586964726: KID-03, KID-08, DIS-02). The app reads it at launch, and
+          # Maestro launches it after this step.
+          xcrun simctl spawn "$udid" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+          [ "$(xcrun simctl spawn "$udid" defaults read com.apple.Accessibility ReduceMotionEnabled)" = 1 ] || {
+            echo "::error::Couldn't turn Reduce Motion on in the simulator."
+            exit 1
+          }
+          echo "Reduce Motion: on"
 
       - name: Maestro flows (${{ env.MAESTRO_SUITE }}${{ matrix.shard != 'all' && format(', shard {0}', env.MAESTRO_SHARD) || '' }})
         env:

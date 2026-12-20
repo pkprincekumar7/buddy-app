@@ -8,7 +8,11 @@ repos:
       - id: trailing-whitespace
       - id: end-of-file-fixer
       - id: check-yaml
+        # The Maestro flows and subflows have a header and their steps as two documents.
+        args: [--allow-multiple-documents]
       - id: check-json
+        # TypeScript configs may have comments, which plain JSON doesn't allow.
+        exclude: (^|/)tsconfig(\.[^/]*)?\.json$
       - id: check-merge-conflict
       - id: check-added-large-files
         args: ["--maxkb=500"]
@@ -16,10 +20,10 @@ repos:
         args: ["--fix=lf"]
 
   # --------------------------------------------------------------------------
-  # Backend — Python (ruff: lint + format, mypy: types)
+  # Backend — Python (ruff: lint + format; mypy runs in check.sh and CI, not here)
   # --------------------------------------------------------------------------
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6  # = backend/requirements-lint.txt's ruff, which CI runs
+    rev: v0.17.7  # = backend/requirements-lint.txt's ruff, which CI runs
     hooks:
       - id: ruff-check
         args: [--fix]
@@ -28,6 +32,7 @@ repos:
         files: ^backend/
 
   # --------------------------------------------------------------------------
-  # Frontend — ESLint + Prettier are handled by Husky + lint-staged.
-  # Run `npm install` inside frontend/ to install the git hooks.
+  # Web frontend (frontend/src) — ESLint + Prettier run from Husky + lint-staged on commit.
+  # Run `npm install` inside frontend/ to install the git hooks. The mobile app
+  # (frontend-app/) has no commit-time checks: check.sh and CI lint and test it.
   # --------------------------------------------------------------------------
