@@ -11,7 +11,7 @@ stg and prod are **served from ap-south-1 (Mumbai) only** (`shared/routing.json`
 DEC-01): every user, whatever their country, is handled there, and each environment has **one
 Atlas M10 cluster in ap-south-1**, reached privately (PrivateLink, DEC-02). So every user's data
 is stored in India. Each account still records its own `location` (`in`, `apac`, `me`, `eu`,
-`us`, `br`), so the data can move to per-location storage later without a rewrite. dev and sbx
+`us`, `br`), and every document carries it, ready for per-location storage. dev and sbx
 run in three regions, each against its own Atlas M0 cluster in ap-south-1, with test data only.
 
 ## The matrix (stg and prod)
@@ -19,7 +19,7 @@ run in three regions, each against its own Atlas M0 cluster in ap-south-1, with 
 | Data | Where it's stored | Region | Also processed by | Notes |
 |---|---|---|---|---|
 | Parent account: email, password hash (bcrypt), role, country, `location`, sessions | Atlas M10, `auth` database | ap-south-1 | — | The email is stored in `auth` only; other services hold an HMAC of it (`email_index`) |
-| Parent profile: first, middle and last name, address lines, preferences | Atlas M10, `users` database | ap-south-1 | — | Exported and deleted with the account; never logged |
+| Parent profile: first, middle and last name, address lines, preferences | Atlas M10, `users` database | ap-south-1 | — | Deleted with the account; never logged. No account export exists yet: it is planned in [cognito-auth-plan.md](cognito-auth-plan.md), 4.6 |
 | Child profile: name, age, gender, school, emoji avatar, progress | Atlas M10, `children` database | ap-south-1 | — | |
 | Child photos (avatar, 90-day plan photos) | S3 uploads bucket | ap-south-1 | — | Read through short-lived presigned URLs only; HTTPS-only bucket policy (TF-05) |
 | Onboarding answers (the seven questions about the child) | Atlas M10, `onboarding`, plus local copies in the circles that use them | ap-south-1 | LLM provider (below) | |
@@ -54,8 +54,9 @@ Everything else stays in ap-south-1.
 
 When users outside India are served from their own regions (DB-01 Stage 2: an Atlas Global
 Cluster sharded by `location`, or separate clusters per region with the shared auth collections
-redesigned), remove stg and prod from `served_from` and apply their other regions. Each user's
-rows then live in their location's region, because every row already carries `location`. Prompts
+redesigned), remove stg and prod from `served_from` and apply their other regions. The Global
+Cluster is a new database: each user's rows are written to their location's zone from the start,
+because every row carries `location`. Prompts
 and recordings still go to the providers unless each location gets a provider with in-region
 processing (for example Azure OpenAI or Amazon Bedrock in that region), chosen per location.
 
