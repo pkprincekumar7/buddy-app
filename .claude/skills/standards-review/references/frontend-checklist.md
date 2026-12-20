@@ -7,7 +7,10 @@
    standalone `data:image/svg+xml` document (`lib/avatarUtils.ts`) that has no access to the parent
    page's CSS custom properties; each growth area's `hue` in `lib/growthAreaData.ts` stays raw
    because it's parsed numerically by `hueToHex()` (`lib/lifePathwayData.ts`) and spliced into `rgba(${hue},N)` template
-   strings, not read as a CSS value. Both have an explanatory comment at their definition.
+   strings, not read as a CSS value. Both have an explanatory comment at their definition. The
+   card-brand colours in `lifepathway/StartJourneyModal.tsx` (a third party's own colours) are
+   the third. Older literals elsewhere (most in `PersonalityProfile.tsx`, `LifePathway.tsx`,
+   `InstagramModal.tsx`) are known debt: report them, but a new literal is the finding to lead with.
 3. **Tailwind arbitrary-value spaces escaped as `_`** — a literal space inside `[...]` silently
    breaks the utility with no build or type error. Grep for this specifically:
    `grep -rnoE 'className="[^"]*-\[[^]"]* [^]"]*\][^"]*"' src` and confirm any hit is intentional
@@ -37,7 +40,11 @@
 12. **Logic extracted into hooks** — data fetching/timers/refs/cancellation flags inside a large
     component moved into a dedicated custom hook.
 13. **No silently swallowed errors** — failed writes/mutations never end in an empty
-    `.catch(() => {})`; surface via toast and log.
+    `.catch(() => {})`; surface via toast and log. Known break: the clipboard copy in
+    `pages/Connect.tsx` ("Join link copied" even when it failed). Fine: empty catches on
+    `audio.play()`, the best-effort logout in `api/account.ts`, and the guard on `onComplete` in
+    `components/onboarding/ConversationalOnboarding.tsx` (the page's `save` shows its own error
+    and never rejects).
 14. **Inert-but-real future-feature scaffolding** — if a feature (e.g. light mode) isn't ready,
     its plumbing can exist in code but must stay hidden from users: no visible toggle, no
     incomplete override block for values that don't exist yet.
@@ -45,9 +52,13 @@
     `onKeyDown`, or use `<button>`; every icon-only control has an `aria-label`, and a selected
     toggle in a set has `aria-pressed`; new modals build on `ui/dialog.tsx` or, for a
     confirmation, `ui/alert-dialog.tsx` (Radix) rather than a hand-rolled `role="dialog"` div with
-    no focus trap/restore; images keep meaningful `alt` text; every form input has a programmatically-associated label (`htmlFor`/`aria-label`/
-    `aria-labelledby`), not just a placeholder; new color pairings meet WCAG AA contrast; heading
-    levels stay in document order rather than being picked for font size.
+    no focus trap/restore; an overlay not built on those wrappers renders `<ReturnFocus />`
+    (`shared/ReturnFocus.tsx`) so focus goes back to its opener (or, when the opener was disabled
+    while the dialog opened, focuses it on close itself, as `pages/Observations.tsx` does); images
+    keep meaningful `alt` text; every form input has a programmatically-associated label
+    (`htmlFor`/`aria-label`/`aria-labelledby`), not just a placeholder; new color pairings meet
+    WCAG AA contrast; heading levels stay in document order rather than being picked for font
+    size.
 16. **Test coverage** — flag missing tests on new critical-path code (auth, forms writing user
     data) as a real finding, same as backend. Unit tests are Vitest (`src/**/*.test.{ts,tsx}`);
     browser tests are Playwright in `e2e/`. A change to the browser tests updates `e2e/FLOWS.md`

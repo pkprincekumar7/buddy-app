@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useMediaQuery } from '@/hooks/use-mobile';
 import { toast } from 'sonner';
 
 // Web app only — the React Native app (frontend-app/) has its own update flow.
@@ -88,11 +89,12 @@ export default function Home() {
   // "Continue Your Journey" fades the page out before the journey lands (index.css
   // .page-leaving), rather than cutting to it; at once under reduced motion.
   const [leaving, setLeaving] = useState(false);
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
   const leaveTo = (path: string) => {
     if (leaving) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (reducedMotion) {
       void navigate(path);
       return;
     }

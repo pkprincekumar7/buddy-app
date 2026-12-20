@@ -642,45 +642,47 @@ run "checkov (Terraform IaC)" \
 run "zizmor (GitHub Actions security)" \
     bash -c "cd '$ROOT' && '$ZIZMOR' --offline --no-progress .github/"
 
+# Trivy reads .trivyignore from the directory it starts in: from the root, as CI's steps do,
+# so the root .trivyignore applies wherever check.sh was started from.
 if require_tool trivy TRIVY "brew install aquasecurity/trivy/trivy"; then
   run "trivy (backend CVE scan)" \
-      bash -c "'$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln '$BACKEND/'"
+      bash -c "cd '$ROOT' && '$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln '$BACKEND/'"
   run "trivy (frontend CVE scan)" \
-      bash -c "'$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln '$FRONTEND/'"
+      bash -c "cd '$ROOT' && '$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln '$FRONTEND/'"
 
   run "trivy (backend license scan)" \
-      bash -c "'$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners license '$BACKEND/'"
+      bash -c "cd '$ROOT' && '$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners license '$BACKEND/'"
   run "trivy (frontend license scan)" \
-      bash -c "'$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners license '$FRONTEND/'"
+      bash -c "cd '$ROOT' && '$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners license '$FRONTEND/'"
 
   run "trivy (frontend SBOM)" \
-      bash -c "'$TRIVY' fs --format cyclonedx --output '$ROOT/sbom-frontend.cyclonedx.json' '$FRONTEND/' \
+      bash -c "cd '$ROOT' && '$TRIVY' fs --format cyclonedx --output '$ROOT/sbom-frontend.cyclonedx.json' '$FRONTEND/' \
         && echo 'Frontend SBOM → sbom-frontend.cyclonedx.json'"
 
   # --ignorefile: dev-tooling CVEs with no fix or no forceable one (brace-expansion,
   # braces, node-forge, picomatch, zod via @expo/cli), none in the APK or IPA; frontend-app/.trivyignore
   # has the rationale, and the yarn audit IGNORED_IDS list above the same exceptions.
   run "trivy (frontend-app CVE scan)" \
-      bash -c "'$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln \
+      bash -c "cd '$ROOT' && '$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln \
         --ignorefile '$FRONTEND_APP/.trivyignore' '$FRONTEND_APP/'"
 
   run "trivy (frontend-app license scan)" \
-      bash -c "'$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners license '$FRONTEND_APP/'"
+      bash -c "cd '$ROOT' && '$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners license '$FRONTEND_APP/'"
 
   run "trivy (frontend-app SBOM)" \
-      bash -c "'$TRIVY' fs --format cyclonedx --output '$ROOT/sbom-frontend-app.cyclonedx.json' '$FRONTEND_APP/' \
+      bash -c "cd '$ROOT' && '$TRIVY' fs --format cyclonedx --output '$ROOT/sbom-frontend-app.cyclonedx.json' '$FRONTEND_APP/' \
         && echo 'frontend-app SBOM → sbom-frontend-app.cyclonedx.json'"
 
   run "trivy config (infra-live-backend)" \
-      bash -c "'$TRIVY' config '$ROOT/infra-live-backend/terraform' --exit-code 1 --severity HIGH,CRITICAL"
+      bash -c "cd '$ROOT' && '$TRIVY' config '$ROOT/infra-live-backend/terraform' --exit-code 1 --severity HIGH,CRITICAL"
   run "trivy config (infra-live-edge)" \
-      bash -c "'$TRIVY' config '$ROOT/infra-live-edge/terraform' --exit-code 1 --severity HIGH,CRITICAL"
+      bash -c "cd '$ROOT' && '$TRIVY' config '$ROOT/infra-live-edge/terraform' --exit-code 1 --severity HIGH,CRITICAL"
   run "trivy config (infra-live-frontend)" \
-      bash -c "'$TRIVY' config '$ROOT/infra-live-frontend/terraform' --exit-code 1 --severity HIGH,CRITICAL"
+      bash -c "cd '$ROOT' && '$TRIVY' config '$ROOT/infra-live-frontend/terraform' --exit-code 1 --severity HIGH,CRITICAL"
   run "trivy config (infra-live-scheduler)" \
-      bash -c "'$TRIVY' config '$ROOT/infra-live-scheduler/terraform' --exit-code 1 --severity HIGH,CRITICAL"
+      bash -c "cd '$ROOT' && '$TRIVY' config '$ROOT/infra-live-scheduler/terraform' --exit-code 1 --severity HIGH,CRITICAL"
   run "trivy config (modules)" \
-      bash -c "'$TRIVY' config '$ROOT/modules' --exit-code 1 --severity HIGH,CRITICAL"
+      bash -c "cd '$ROOT' && '$TRIVY' config '$ROOT/modules' --exit-code 1 --severity HIGH,CRITICAL"
 
 fi
 }
@@ -706,9 +708,10 @@ if require_tool trivy TRIVY "brew install aquasecurity/trivy/trivy" \
     "$DOCKER" build --build-arg SERVICE="$svc" --build-arg GIT_SHA="local-scan" \
       -t "$image" -f "$BACKEND/Dockerfile" "$ROOT" || return 1
     local status=0
-    "$TRIVY" image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln --ignore-unfixed "$image" \
+    # From the root, so the root .trivyignore applies, as in CI's image-scan job.
+    (cd "$ROOT" && "$TRIVY" image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln --ignore-unfixed "$image") \
       || status=1
-    "$TRIVY" image --format cyclonedx --output "$ROOT/sbom-backend-$svc.cyclonedx.json" "$image" \
+    (cd "$ROOT" && "$TRIVY" image --format cyclonedx --output "$ROOT/sbom-backend-$svc.cyclonedx.json" "$image") \
       && echo "$svc SBOM → sbom-backend-$svc.cyclonedx.json" || status=1
     if [ -n "$DOCKLE" ]; then
       "$DOCKLE" -af settings.py --ignore DKL-DI-0005 "$image" || status=1

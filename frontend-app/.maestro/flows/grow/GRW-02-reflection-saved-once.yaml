@@ -20,7 +20,10 @@ appId: com.superpowerapp
     timeout: 10000
 - tapOn: .*Type your thoughts.*
 - waitForAnimationToEnd
-- inputText: Answer 1
+- runFlow:
+    file: ../../subflows/type-answer.yaml
+    env:
+      TEXT: Answer 1
 - runFlow:
     file: ../../subflows/hide-keyboard.yaml
     env:
@@ -31,7 +34,10 @@ appId: com.superpowerapp
     timeout: 10000
 - tapOn: .*Type your thoughts.*
 - waitForAnimationToEnd
-- inputText: Answer 2
+- runFlow:
+    file: ../../subflows/type-answer.yaml
+    env:
+      TEXT: Answer 2
 - runFlow:
     file: ../../subflows/hide-keyboard.yaml
     env:
@@ -42,7 +48,10 @@ appId: com.superpowerapp
     timeout: 10000
 - tapOn: .*Type your thoughts.*
 - waitForAnimationToEnd
-- inputText: Answer 3
+- runFlow:
+    file: ../../subflows/type-answer.yaml
+    env:
+      TEXT: Answer 3
 - runFlow:
     file: ../../subflows/hide-keyboard.yaml
     env:
@@ -53,7 +62,10 @@ appId: com.superpowerapp
     timeout: 10000
 - tapOn: .*Type your thoughts.*
 - waitForAnimationToEnd
-- inputText: Answer 4
+- runFlow:
+    file: ../../subflows/type-answer.yaml
+    env:
+      TEXT: Answer 4
 - runFlow:
     file: ../../subflows/hide-keyboard.yaml
     env:
@@ -64,7 +76,10 @@ appId: com.superpowerapp
     timeout: 10000
 - tapOn: .*Type your thoughts.*
 - waitForAnimationToEnd
-- inputText: Answer 5
+- runFlow:
+    file: ../../subflows/type-answer.yaml
+    env:
+      TEXT: Answer 5
 - runFlow:
     file: ../../subflows/hide-keyboard.yaml
     env:

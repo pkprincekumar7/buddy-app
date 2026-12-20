@@ -2,7 +2,7 @@
 
 A child development app for parents. Stack: **React 19 + TypeScript (Vite)** web app, a **React Native** phone app (`frontend-app/`, a port of the web app), a **FastAPI** backend split into services (auth, users, children, onboarding, discover, grow, transform, release and shared, each with its own worker and, except shared, its own **MongoDB** database; PyMongo async driver), events over SNS/SQS, **Valkey** (rate limits, the authorization cache), optional LLM providers (**OpenAI**, **Anthropic**, **Gemini**) and **OpenAI Whisper** for audio transcription. Deployed to AWS (multi-region ECS behind CloudFront) with Terraform. Run everything locally with **Docker Compose**, API through the gateway on port 8088, in manual mode against your own Atlas cluster and S3 bucket (`docker compose up -d --build`) or test mode on local stand-ins (`docker compose --env-file .env --env-file .env.test up -d --build`, see [Manual and test modes](docs/getting-started.md#manual-and-test-modes)); the frontends' dev servers run against it.
 
-Web frontend: **Tailwind CSS v3** + **shadcn/ui** (Radix UI primitives), **TanStack React Query v5**, **Framer Motion v11**, **React Router v8**, **next-themes**, **Sonner**. Phone app: **React Native 0.85** + **NativeWind v4**, **React Navigation 7**, **Reanimated 4** (see [frontend-app/README.md](frontend-app/README.md)).
+Web frontend: **Tailwind CSS v3** + **shadcn/ui** (Radix UI primitives), **TanStack React Query v5**, **Framer Motion v11**, **React Router v8**, **next-themes**, **Sonner**. Phone app: **React Native 0.88** + **Expo 58**, **NativeWind v4**, **React Navigation 7**, **Reanimated 4.7** (see [frontend-app/README.md](frontend-app/README.md)).
 
 ## Documentation
 
@@ -20,6 +20,12 @@ Web frontend: **Tailwind CSS v3** + **shadcn/ui** (Radix UI primitives), **TanSt
 | First stg apply and deploy, and the checks that need a running environment | [docs/stg-first-deploy.md](docs/stg-first-deploy.md) |
 | Where personal data is stored and which processors receive it (residency matrix) | [docs/data-residency.md](docs/data-residency.md) |
 | Running tests and coverage | [docs/tests.md](docs/tests.md) |
+| Every command to run the web app's and the phone app's tests | [frontend/TESTING.md](frontend/TESTING.md), [frontend-app/TESTING.md](frontend-app/TESTING.md) |
+| The browser tests' plan: layout, stubbed API, conventions, pitfalls | [docs/web-ui-test-plan.md](docs/web-ui-test-plan.md) |
+| The device tests' plan (Maestro) and their CI run times | [docs/mobile-ui-test-plan.md](docs/mobile-ui-test-plan.md), [docs/maestro-runs.md](docs/maestro-runs.md) |
+| What the tooling and CI enforce today, and the open gaps | [CODE_QUALITY_STANDARDS.md](CODE_QUALITY_STANDARDS.md) |
+| Production readiness review of the Terraform and GitHub Actions | [docs/production-readiness-review.md](docs/production-readiness-review.md) |
+| JWT signing keys, and the GitHub Actions secrets and variables inventory | [docs/jwt-keys.md](docs/jwt-keys.md) |
 | Infrastructure architecture (multi-region backend, edge routing, deployment sequence) | [docs/infra-architecture-multi-region.md](docs/infra-architecture-multi-region.md) |
 | Per-service AWS cost breakdown and hourly rates | [docs/aws-cost-estimate.md](docs/aws-cost-estimate.md) |
 | AWS resource inventory (all Terraform-managed resources) | [docs/aws-resources.md](docs/aws-resources.md) |
