@@ -1,16 +1,24 @@
-# Types an answer (input TEXT) into the focused reflection box, and types it again once if it
-# didn't arrive whole: Maestro types faster than a person, and iOS can move the cursor or
-# drop letters in a box whose text the app keeps in its state (run 50614258329: "Answer 3"
-# was saved as "Aner 3s"). The box's text is its element's text on both platforms.
+# Types an answer (input TEXT) into the focused reflection box, then clears it and types it
+# again, up to three more times, while it hasn't arrived whole: Maestro types faster than a
+# person, and on a slow CI simulator iOS drops or moves letters in a box whose text the app
+# keeps in its state (run 50614258329: "Answer 3" saved as "Aner 3s"; run 50639149663:
+# Answer 2 needed one retry and Answer 3 came out "Anwer 3" twice, the box holding
+# "Anwer 3 "). The box's text is its element's text on both platforms.
+# eraseText deletes only what is before the cursor, and iOS can leave the cursor short of the
+# end, so each retry first taps the box (id reflection-answer, three rows tall) at its centre,
+# below the one line of text, which puts the cursor at the end.
 # TEXT is typed as it is but checked as a regular expression of the box's whole text, so
 # keep it plain: no . ? * + ( ) [ ] { } | ^ $ or \.
 appId: com.superpowerapp
 ---
 - inputText: ${TEXT}
-- runFlow:
-    when:
+- repeat:
+    while:
       notVisible: ${TEXT}
+    times: 3
     commands:
+      - tapOn:
+          id: reflection-answer
       - eraseText: 30
       - inputText: ${TEXT}
 - assertVisible: ${TEXT}
