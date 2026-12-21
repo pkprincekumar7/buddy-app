@@ -1,0 +1,7 @@
+# actionlint 1.7.12 predates GitHub's xcode-27 hosted runner image (Xcode 27, used by the iOS
+# jobs in maestro.yml and build-ios-ipa.yml), so it reports the label as unknown. It is a
+# GitHub-hosted label, not a self-hosted one: https://github.com/actions/runner-images
+# Remove this file once actionlint knows the label.
+self-hosted-runner:
+  labels:
+    - xcode-27

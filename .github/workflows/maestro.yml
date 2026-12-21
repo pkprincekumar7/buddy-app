@@ -215,10 +215,12 @@ jobs:
     # skips the other platform's job, so an expression here shows up unexpanded.
     name: Mobile App on iOS (Maestro)
     if: inputs.platform == 'ios' || inputs.platform == 'both' || (!inputs.platform && vars.MAESTRO_IOS_FULL_WEEKLY == 'true')
-    # Xcode 26.3, as locally: expo-modules-jsi is a Swift 6.2 package (swift-tools-version 6.2),
-    # which Xcode 16 can't build ("Could not resolve package dependencies"). Pinned rather than
-    # the image's default, so an image update can't change the build unannounced.
-    runs-on: macos-26
+    # Xcode 27.3 (build 27C47), as locally: Expo SDK 59's generated ExpoModulesProvider.swift
+    # names each module with a Swift 6.3 module selector (ExpoFont::FontLoaderModule), so it
+    # needs Xcode 26.4 or newer; 26.3 fails on it. 27.3 is on the xcode-27 image, and is the
+    # build the Mac uses. Pinned rather than the image's default, so an image update can't
+    # change the build unannounced.
+    runs-on: xcode-27
     # A full-suite shard: about 2¼ h (the build, then a third of the flows). The smoke set took
     # 97½ min on 2026-12-13 (a 50-min build), so 150 leaves room for a slower runner.
     timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 240 || 150 }}
@@ -231,7 +233,7 @@ jobs:
       group: maestro-ios-${{ inputs.suite || 'full' }}-${{ matrix.shard }}-${{ github.ref }}
       cancel-in-progress: ${{ (inputs.suite || 'full') == 'smoke' }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       MAESTRO_SUITE: ${{ inputs.suite || 'full' }}
       # Empty for the smoke set: scripts/maestro.sh then runs every flow it picks.
       MAESTRO_SHARD: ${{ matrix.shard != 'all' && format('{0}/{1}', matrix.shard, strategy.job-total) || '' }}
@@ -274,8 +276,8 @@ jobs:
           path: |
             frontend-app/ios/Pods
             ~/Library/Caches/CocoaPods
-          key: pods-${{ runner.os }}-xcode26.3-${{ hashFiles('frontend-app/ios/Podfile.lock', 'frontend-app/yarn.lock') }}
-          restore-keys: pods-${{ runner.os }}-xcode26.3-
+          key: pods-${{ runner.os }}-xcode27.3-${{ hashFiles('frontend-app/ios/Podfile.lock', 'frontend-app/yarn.lock') }}
+          restore-keys: pods-${{ runner.os }}-xcode27.3-
 
       # CocoaPods fails on a non-UTF-8 locale.
       # The restore key can bring back an older Pods folder, from before a React Native upgrade,

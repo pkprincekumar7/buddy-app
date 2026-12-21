@@ -66,15 +66,16 @@ jobs:
     # iOS builds MUST run on macOS — xcodebuild and codesign are Apple-only tools.
     # A fixed image, not macos-latest, and a pinned Xcode (DEVELOPER_DIR), not the
     # image's default: an image update can't change the build unannounced. Xcode
-    # 26.3, as locally and in maestro.yml: expo-modules-jsi is a Swift 6.2 package,
-    # which macos-15's default Xcode 16.4 can't build ("Could not resolve package
-    # dependencies"). The DerivedData cache key below names both, so a change
-    # starts clean.
-    runs-on: macos-26
+    # 27.3 (build 27C47), as locally and in maestro.yml: Expo SDK 59's generated
+    # ExpoModulesProvider.swift uses Swift 6.3 module selectors
+    # (ExpoFont::FontLoaderModule), so it needs Xcode 26.4 or newer (26.3 fails on it);
+    # 27.3 is on the xcode-27 image, and is the build the Mac uses. The DerivedData
+    # cache key below names both, so a change starts clean.
+    runs-on: xcode-27
     timeout-minutes: 90
     environment: ${{ inputs.environment }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 
     steps:
       - name: Checkout
@@ -191,8 +192,8 @@ jobs:
           path: |
             frontend-app/ios/Pods
             ~/Library/Caches/CocoaPods
-          key: pods-${{ runner.os }}-xcode26.3-${{ hashFiles('frontend-app/ios/Podfile.lock', 'frontend-app/yarn.lock') }}
-          restore-keys: pods-${{ runner.os }}-xcode26.3-
+          key: pods-${{ runner.os }}-xcode27.3-${{ hashFiles('frontend-app/ios/Podfile.lock', 'frontend-app/yarn.lock') }}
+          restore-keys: pods-${{ runner.os }}-xcode27.3-
 
       # CocoaPods fails on a non-UTF-8 locale.
       # The restore key can bring back an older Pods folder, from before a React Native upgrade,
