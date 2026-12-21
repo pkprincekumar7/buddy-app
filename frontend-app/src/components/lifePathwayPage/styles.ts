@@ -13,6 +13,7 @@ import type {
   CSSAnimationProperties,
 } from 'react-native-reanimated';
 import { css, font } from '@/theme';
+import { LOOP } from '@/lib/animations';
 
 export const GOLD = css('rgb(var(--constellation-gold-rgb))');
 export const CYAN = css('rgb(var(--constellation-cyan-rgb))');
@@ -148,5 +149,5 @@ export const GLOW_TEXT: CSSAnimationProperties = {
   animationName: LP_GLOW_TEXT,
   animationDuration: '4s',
   animationTimingFunction: 'ease-in-out',
-  animationIterationCount: 'infinite',
+  ...LOOP,
 };

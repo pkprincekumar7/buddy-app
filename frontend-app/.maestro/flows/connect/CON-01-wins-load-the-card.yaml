@@ -17,7 +17,11 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: Super strong in Life Ambition\..*
     direction: DOWN
-- assertVisible: Played the Self Care world\..*
+# Scroll to it rather than assert it: it's below Super strong, which the scroll above can
+# leave at the bottom edge (runs before 50561177263 failed here).
+- scrollUntilVisible:
+    element: Played the Self Care world\..*
+    direction: DOWN
 - scrollUntilVisible:
     element: Discover badge unlocked.*
     direction: DOWN
@@ -25,8 +29,10 @@ appId: com.superpowerapp
     element: Super strong in Life Ambition\..*
     direction: UP
 - tapOn: Super strong in Life Ambition\..*
+# Scroll to the heading, not to Customise card: the scroll stops as soon as the button shows,
+# which can leave the card above it off screen (run 50561177263).
 - scrollUntilVisible:
-    element: Customise card
+    element: Share Asha.s wins
     direction: UP
 # The card (above Customise card) now shows that win, not the latest quest.
 - assertVisible:

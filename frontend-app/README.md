@@ -1,6 +1,6 @@
 # Superpower — React Native Frontend
 
-React Native 0.85.3 mobile app (Android & iOS).
+React Native 0.88.1 / Expo 58 mobile app (Android & iOS), with Reanimated 4.7.
 
 > **Working directory convention:** Every terminal command in this file assumes your current directory is the repo root (`buddy-app/`). If you just cloned the repo, run `cd buddy-app` first and stay there.
 
@@ -12,7 +12,9 @@ The app is a phone-width port of the web app in `frontend/` — same pages, flow
 - `src/screens/<Page>.tsx` mirrors `frontend/src/pages/<Page>.tsx`; routes are the web page names
   (`src/navigation/index.tsx`), and `src/lib/router.tsx` provides react-router's API
   (`useNavigate('/GrowthAreas/:id')`, `useParams`, …) on top of React Navigation.
-- `src/lib/**` and `src/hooks/**` are copied verbatim from the web.
+- The data, prompt and hook files in `src/lib/**` and `src/hooks/**` are copies of the web's,
+  with only platform edits; some files are the app's own (`router.tsx`, `toast.tsx`,
+  `scrollLock.ts`…).
 - Colors are generated from the web's `frontend/src/index.css`:
   `cd frontend-app && yarn theme:sync` rewrites `src/theme/tokens.generated.js`, which feeds both
   `tailwind.config.js` (NativeWind classes with the web's names) and `src/theme/index.ts`
@@ -40,13 +42,14 @@ The app is a phone-width port of the web app in `frontend/` — same pages, flow
 - [CI / CD (GitHub Actions)](#ci--cd-github-actions)
   - [Overview](#overview)
   - [GitHub Environment Setup](#github-environment-setup)
-  - [Shared Secrets](#shared-secrets-both-android-and-ios)
+  - [Shared Variables](#shared-variables-both-android-and-ios)
   - [Android-Specific Secrets](#android-specific-secrets)
   - [Apple Developer Account](#apple-developer-account)
   - [iOS-Specific Settings](#ios-specific-settings)
   - [Running a Build](#running-a-build)
   - [Retrieving Build Artifacts](#retrieving-build-artifacts)
   - [AWS OIDC Setup](#aws-oidc-setup-one-time-per-aws-account)
+- [Testing](#testing)
 - [Environment Variables](#environment-variables)
 - [Google Sign-In Setup](#google-sign-in-setup)
 - [Troubleshooting](#troubleshooting)
@@ -64,8 +67,8 @@ The app is a phone-width port of the web app in `frontend/` — same pages, flow
 | Java JDK       | 17 (LTS)                    | `java -version`       |
 | Homebrew       | any (macOS only)            | `brew --version`      |
 | Android Studio | Hedgehog (2023.1) or newer  | —                     |
-| Xcode          | 15 or newer (macOS only)    | `xcodebuild -version` |
-| CocoaPods      | 1.14 or higher (macOS only) | `pod --version`       |
+| Xcode          | 26.3 or newer (macOS only)  | `xcodebuild -version` |
+| CocoaPods      | 1.16.x (macOS only, see Gemfile) | `pod --version`  |
 
 ---
 
@@ -86,7 +89,7 @@ cd frontend-app
 yarn install
 ```
 
-Create the `.env` file at `frontend-app/.env`:
+Create the `.env` file at `frontend-app/.env` (`cp frontend-app/.env.example frontend-app/.env`, then fill it in):
 
 ```
 API_URL=http://localhost:8088
@@ -112,7 +115,7 @@ yarn works on Windows. All commands in this README work in **PowerShell** or **G
 
 | Tool           | Install                                                                |
 | -------------- | ---------------------------------------------------------------------- |
-| Node.js 18+    | [nodejs.org](https://nodejs.org) or `winget install OpenJS.NodeJS.LTS` |
+| Node.js 22.13+ | [nodejs.org](https://nodejs.org) or `winget install OpenJS.NodeJS.LTS` |
 | yarn           | `npm install -g yarn`                                                  |
 | Java JDK 17    | `winget install EclipseAdoptium.Temurin.17.JDK`                        |
 | Android Studio | [developer.android.com/studio](https://developer.android.com/studio)   |
@@ -181,11 +184,11 @@ Open Android Studio → **Tools → SDK Manager** and install:
 
 **SDK Platforms tab:**
 
-- Android 14.0 (API Level 34) or higher
+- Android API Level 37 (the app compiles against it; it targets 36)
 
 **SDK Tools tab** (enable _Show Package Details_ to see version numbers):
 
-- Android SDK Build-Tools **36.x**
+- Android SDK Build-Tools **37.x**
 - NDK (Side by side) → **27.1.12297006** (exact version required)
 - Android Emulator
 - Android SDK Platform-Tools
@@ -372,8 +375,10 @@ APK location:
 
 ```
 frontend-app/android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk   ← Apple Silicon Mac emulator + any physical ARM64 Android device
-frontend-app/android/app/build/outputs/apk/debug/app-x86_64-debug.apk      ← Intel Mac emulator only
 ```
+
+It builds only arm64-v8a. For an Intel Mac's x86_64 emulator, build that one instead:
+`./gradlew assembleDebug -PsplitAbis=x86_64`, which gives `app-x86_64-debug.apk`.
 
 Install on a connected device or emulator:
 
@@ -383,7 +388,7 @@ cd frontend-app/android
 # Apple Silicon Mac (M1/M2/M3/M4) — emulator OR physical Android device
 adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 
-# Intel Mac — emulator only
+# Intel Mac — emulator only (after assembleDebug -PsplitAbis=x86_64)
 adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
 ```
 
@@ -430,8 +435,9 @@ signingConfigs {
 buildTypes {
     release {
         signingConfig signingConfigs.release
-        minifyEnabled true
-        proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+        minifyEnabled enableProguardInReleaseBuilds
+        shrinkResources enableProguardInReleaseBuilds
+        proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
     }
 }
 ```
@@ -459,7 +465,7 @@ frontend-app/android/app/build/outputs/apk/release/app-release.apk
 
 #### Step 1 — Install Xcode
 
-Install Xcode 15 or newer from the Mac App Store, then:
+Install Xcode 26.3 or newer from the Mac App Store (CI uses 26.3; 16.x can't build the app's Swift 6.2 packages), then:
 
 ```bash
 sudo xcodebuild -license accept
@@ -470,7 +476,7 @@ xcode-select --install
 
 After installing Xcode, you need to download at least one iOS simulator runtime — Xcode does **not** include one by default.
 
-**Xcode 15+:**
+**Xcode 26+:**
 
 ```
 Xcode → Settings (⌘,) → Platforms → click + → iOS → Download
@@ -482,7 +488,7 @@ Xcode → Settings (⌘,) → Platforms → click + → iOS → Download
 Xcode → Preferences (⌘,) → Components → download iOS simulator
 ```
 
-Download **iOS 17** (or the latest available, ~7 GB). Wait for the download to complete before running the app.
+Download **iOS 26.3** (or the latest available, ~7 GB). Wait for the download to complete before running the app.
 
 Verify a simulator is available:
 
@@ -490,7 +496,7 @@ Verify a simulator is available:
 xcrun simctl list devices available
 ```
 
-You should see entries like `iPhone 15 Pro (... Booted)` or similar. If the list is empty, the simulator runtime did not finish downloading — go back to Xcode and wait.
+You should see entries like `iPhone 17 (... Booted)` or similar. If the list is empty, the simulator runtime did not finish downloading — go back to Xcode and wait.
 
 > **Tip:** If you don't see a `+` button in Xcode → Settings → Platforms, go to **Xcode → Settings → Accounts** and sign in with your Apple ID first, then come back to Platforms.
 
@@ -512,7 +518,7 @@ Verify:
 
 ```bash
 ruby --version   # must print 3.3.0 — if it prints an older version, the PATH export is missing
-pod --version    # should print 1.14.x or higher
+pod --version    # should print 1.16.x
 ```
 
 > **If `ruby --version` still shows the old version after reloading**, the rbenv shims are not first in your PATH. Confirm both lines are in `~/.zshrc` and run `source ~/.zshrc` again.
@@ -557,7 +563,7 @@ yarn ios
 To target a specific simulator:
 
 ```bash
-yarn ios --simulator="iPhone 15 Pro"
+yarn ios --simulator="iPhone 17"
 ```
 
 List available simulators if unsure of the name:
@@ -600,7 +606,7 @@ Or open a specific simulator:
 
 ```bash
 cd frontend-app
-yarn ios --simulator="iPhone 15 Pro"
+yarn ios --simulator="iPhone 17"
 ```
 
 **Step 4 — Make changes**
@@ -710,17 +716,17 @@ Both are triggered manually from **GitHub → Actions → select workflow → Ru
 
 ### GitHub Environment Setup
 
-Before running either workflow, configure secrets in each GitHub environment. Go to **GitHub repository → Settings → Environments → select environment → Add secret**.
+Before running either workflow, configure variables (and, for iOS, secrets) in each GitHub environment. Go to **GitHub repository → Settings → Environments → select environment → Add variable** (or **Add secret**).
 
-Environments used: `dev`, `stg`, `prod`. Each environment needs its own copy of the secrets below.
+Environments used: `dev`, `stg`, `prod`. Each environment needs its own copy of the values below.
 
 ---
 
-### Shared Secrets (both Android and iOS)
+### Shared Variables (both Android and iOS)
 
-Add these to **every** environment that will run CI builds.
+Add these as **variables** (the workflows read `vars.*`; none is a credential) to **every** environment that will run CI builds.
 
-| Secret               | Description                                     | Example                                               |
+| Variable             | Description                                     | Example                                               |
 | -------------------- | ----------------------------------------------- | ----------------------------------------------------- |
 | `SUBDOMAIN`          | CloudFront subdomain prefix                     | `superpower`                                          |
 | `DOMAIN_NAME`        | Root domain                                     | `learning-dev.com`                                    |
@@ -914,7 +920,7 @@ aws s3 cp s3://superpower-assets-dev/app-assets/applications/ios/Superpower-2026
 
 ### AWS OIDC Setup (one-time, per AWS account)
 
-The `ROLE_ARN` secret assumes an IAM role configured for GitHub OIDC. This is a one-time setup per AWS account. If it hasn't been done yet:
+The `ROLE_ARN` variable names an IAM role configured for GitHub OIDC. This is a one-time setup per AWS account. If it hasn't been done yet:
 
 **1 — Add the GitHub OIDC provider in IAM**
 
@@ -973,6 +979,15 @@ Copy the Role ARN (format: `arn:aws:iam::123456789012:role/role-name`) and add i
 
 ---
 
+## Testing
+
+From `frontend-app/`: `yarn test` (Jest), `yarn test:coverage` (with the coverage floor, as CI),
+`yarn lint`, `yarn typecheck`. The device flows (Maestro, on a simulator or emulator, against a
+stand-in API) run from the repo root with `./check.sh maestro-android` / `maestro-ios`. Every
+command, setting and the CI setup: [TESTING.md](TESTING.md).
+
+---
+
 ## Environment Variables
 
 Managed by `react-native-config`. File location: `frontend-app/.env`
@@ -983,6 +998,8 @@ Managed by `react-native-config`. File location: `frontend-app/.env`
 | `CDN_BASE_URL`     | CDN base URL for static assets            | unset (Vite dev server, port 5173) |
 | `GOOGLE_CLIENT_ID` | Google Web OAuth 2.0 Client ID            | from Google Cloud Console |
 | `IOS_CLIENT_ID`    | Google iOS OAuth 2.0 Client ID (iOS only) | from Google Cloud Console |
+| `E2E`              | Maestro test build only (`.env.e2e`, via `ENVFILE=.env.e2e`) | unset |
+| `POLL_TIMEOUT_MS`  | Maestro test build only: a shorter generation deadline (default 5 minutes) | unset |
 
 **Important rules:**
 
@@ -1002,7 +1019,7 @@ Google Sign-In works on both Android and iOS via `@react-native-google-signin/go
 - The app is configured with a **Web OAuth Client ID** (`GOOGLE_CLIENT_ID` in `.env`), used by both platforms so the backend can verify the `idToken` server-side.
 - **Android** additionally requires an **Android OAuth Client ID** registered for each signing certificate's SHA-1 fingerprint. Google uses this to authorise the APK at runtime — you do not reference it in code.
 - **iOS** additionally requires an **iOS OAuth Client ID** (`IOS_CLIENT_ID` in `.env`) registered for the app's Bundle ID. This is passed as `iosClientId` in `GoogleSignin.configure()` at app startup. There's no built-in fallback ID: without `IOS_CLIENT_ID`, `App.tsx` skips `configure()` on iOS (the Sign-In button is hidden there), so set it to use Google Sign-In on iOS.
-- On sign-in, the native sheet returns an `idToken` which is sent to the backend's `/auth/google` endpoint for verification.
+- On sign-in, the native sheet returns an `idToken` which is sent to the backend's `/api/v1/auth/google` endpoint for verification.
 
 ---
 
@@ -1212,7 +1229,7 @@ adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 adb shell am start -n com.superpowerapp/.MainActivity
 ```
 
-On Intel Mac with the default x86_64 emulator:
+On Intel Mac with the default x86_64 emulator (build it with `./gradlew assembleDebug -PsplitAbis=x86_64`):
 
 ```bash
 cd frontend-app/android
@@ -1283,11 +1300,11 @@ adb shell am start -n com.superpowerapp/.MainActivity
 
 ### `react-native-worklets library not found`
 
-Install the package:
+Reinstall the packages (`react-native-worklets` is pinned in `package.json`, 0.13.0):
 
 ```bash
 cd frontend-app
-yarn add react-native-worklets@0.8
+yarn install
 ```
 
 Then rebuild the APK (native package change requires a full rebuild):

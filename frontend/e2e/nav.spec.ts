@@ -33,6 +33,26 @@ async function holdVideos(page: Page): Promise<{ release: () => Promise<void>; u
 }
 
 test.describe('the journey', () => {
+  test('NAV-01 under reduced motion, Continue Your Journey goes straight on, with no fade', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const start = page.getByRole('button', { name: 'Continue Your Journey' });
+    await expect(start).toBeVisible();
+    // Turned on after the page loaded: Home follows the setting while it's open.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => {
+      const w = window as Window & { faded?: boolean };
+      w.faded = false;
+      new MutationObserver(() => {
+        if (document.querySelector('.page-leaving')) w.faded = true;
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    });
+    await start.click();
+    await expect(page).toHaveURL(`/PersonalityJourney/${CHILD_ID}`);
+    expect(await page.evaluate(() => (window as Window & { faded?: boolean }).faded)).toBe(false);
+  });
+
   test('NAV-01 Home → Continue Your Journey → the orb → the seven circles', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Continue Your Journey' }).click();

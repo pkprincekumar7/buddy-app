@@ -505,12 +505,15 @@ const BEHAVIOURS = {
   kidPowersFresh: (s: StandIn): void => {
     setAll(s, new KidServer(aKidActivity()).stubs());
   },
-  /** KID-02: six powers opened (six stars); the seventh earns the badge and opens Grow. */
+  /** KID-02: six powers opened (six stars); the seventh earns the badge and opens Grow. The
+   * one left is Order (2), not Energy (6): on CI the Android emulator died at the tap that
+   * opens the Energy game in four runs in a row (50459148888 to 50575566509), while Order's
+   * opens fine (KID-02-power-flips-once). */
   kidPowersSixOpened: (s: StandIn): void => {
     setAll(
       s,
       new KidServer(
-        aKidActivity({ stars: 6, flipped_powers: [0, 1, 2, 3, 4, 5] }),
+        aKidActivity({ stars: 6, flipped_powers: [0, 1, 3, 4, 5, 6] }),
       ).stubs(),
     );
   },

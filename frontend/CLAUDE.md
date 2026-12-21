@@ -5,8 +5,8 @@ React 19 + Vite + TypeScript + Tailwind CSS 3 + shadcn/radix-ui + `@tanstack/rea
 port of this app, kept feature-for-feature in sync: a change here is carried over there (see
 `../frontend-app/CLAUDE.md`). These are the standards to follow when writing or editing code in
 this directory. They were distilled from an explicit best-practices review of this codebase; see
-`.claude/skills/standards-review/SKILL.md` for the on-demand audit that checks a file against
-this same list.
+`.claude/skills/standards-review/SKILL.md` (at the repo root) for the on-demand audit that checks
+a file against this same list.
 
 ## Tailwind & styling
 
@@ -14,7 +14,11 @@ this same list.
   template-literal concatenation (`` `foo ${bar ? 'a' : 'b'}` ``).
 - Never hardcode raw color values (hex, `rgba(...)`) inline. Use the centralized CSS
   custom-property tokens declared in `src/index.css` (e.g. `rgb(var(--constellation-gold-rgb))`)
-  so a future palette or theme change is a one-file edit, not a repo-wide search.
+  so a future palette or theme change is a one-file edit, not a repo-wide search. Older files
+  still hold literals (most in `PersonalityProfile.tsx`, `LifePathway.tsx` and
+  `InstagramModal.tsx`): that's debt, not a pattern to copy. The exceptions are the third-party
+  card-brand colours in `lifepathway/StartJourneyModal.tsx`, and the two the standards-review
+  checklist documents (`AVATAR_TEXT_COLOR`, each growth area's `hue`).
 - Tailwind arbitrary-value brackets (`className="border-[...]"`) **cannot contain a literal
   space** — escape it as `_` (e.g. `border-[rgb(var(--x-rgb)_/_.2)]`). A raw space silently
   splits the class into invalid tokens with no build-time or type-time error — this has caused a
@@ -58,7 +62,11 @@ this same list.
 - Business/data logic embedded in a large component (data fetching, timers, refs, cancellation
   flags) should be extracted into a dedicated custom hook.
 - Never silently swallow a failed write/mutation with an empty `.catch(() => {})` — surface it to
-  the user (toast) and log it.
+  the user (toast) and log it. One still breaks this and is debt, not an example: the clipboard
+  copy in `pages/Connect.tsx`, which says "Join link copied" even when the copy failed. Empty
+  catches that are fine: on `audio.play()`, the best-effort logout in `api/account.ts`, and the
+  guard on `onComplete` in `components/onboarding/ConversationalOnboarding.tsx` (the page's
+  `save` shows its own error and never rejects).
 
 ## API clients
 
@@ -70,6 +78,14 @@ this same list.
 - Service calls are wrapped per area in `src/api/<area>.ts` (`children`, `grow`, `transform`…),
   which pages and hooks import; an error response becomes an `ApiError` (`src/api/errors.ts`)
   whose `code` is the service's `detail.code`.
+
+## Routing
+
+`src/pages.config.ts`'s `PAGES` map gives each main page its route (`/<Name>`, lazy-loaded) inside
+the layout. Everything else is declared by hand in `src/App.tsx`: `/Kids/:childId/:area` (the
+lazy `KidsMode`), `/GrowthAreas/:childId` and the redirects from its old `Activity`, `Game` and
+`GreatInsights` sub-routes, the `/Admin` tree, and `/Login` and `/Register`. Look in both places
+before adding or renaming a route.
 
 ## Stage splashes and intros
 
@@ -117,11 +133,19 @@ this same list.
 - Prefer the existing Radix wrappers for any new modal/dialog — `src/components/ui/dialog.tsx`
   (used by `AdminAllowedEmails.tsx`, `lifepathway/StartJourneyModal.tsx`, `connect/shared.tsx`)
   or, for a confirmation, `ui/alert-dialog.tsx` (used by `ConfirmModal` in
-  `shared/StartOverButton.tsx` and by `AccountSettings.tsx`). They give Escape, focus trap and
-  focus return for free. The remaining overlays (`GrowthAreaSheet.tsx`, `kids/GameDialog.tsx`,
-  `Layout.tsx`'s profile panel) are hand-rolled with a manual `keydown` listener for Escape and
-  no focus trap. Don't add another hand-rolled modal — build new ones on the Radix wrappers
-  instead of copying the hand-rolled pattern.
+  `shared/StartOverButton.tsx`, by `AccountSettings.tsx` and by `AdminAllowedEmails.tsx`). They
+  give Escape, focus trap and focus return for free. The remaining overlays (`GrowthAreaSheet.tsx`,
+  `kids/GameDialog.tsx`, `Layout.tsx`'s profile panel) are hand-rolled with a manual `keydown`
+  listener for Escape and no focus trap, as is Observations' "Tracking started" overlay
+  (`pages/Observations.tsx`). Don't add another hand-rolled modal — build new ones on the Radix
+  wrappers instead of copying the hand-rolled pattern.
+- Focus goes back to the opener when a dialog closes through `shared/ReturnFocus.tsx`, which
+  `ui/dialog.tsx` and `ui/alert-dialog.tsx` already render (Radix only does it for its own
+  Trigger, and most dialogs here open from state). An overlay that isn't built on those wrappers
+  renders `<ReturnFocus />` inside itself, as `GrowthAreaSheet`, `GameDialog`, `Layout` and
+  `connect/shared.tsx` do. When the opener can't hold focus while the dialog opens (a button
+  disabled while it saves), give focus back to it on close yourself, as Observations does with
+  Start tracking.
 - Every icon-only control needs an accessible name: `aria-label` on the `<button>` (the
   dashboard's minus button, "Remove one from {label}", as on mobile; the Instagram backdrop swatches, "Backdrop N").
   A toggle in a set also says which one is selected with `aria-pressed`.
@@ -142,7 +166,8 @@ this same list.
 
 ## Testing
 
-`TESTING.md` explains how to run everything; `docs/web-ui-test-plan.md` is the plan behind it.
+`TESTING.md` explains how to run everything; `docs/web-ui-test-plan.md` (at the repo root) is
+the plan behind it.
 
 - **Unit and component tests**: Vitest + Testing Library in jsdom (`vitest.config.ts`, setup in
   `src/test/setup.ts`), files next to the code as `src/**/*.test.{ts,tsx}`. No server, no API.
@@ -181,7 +206,8 @@ this same list.
 - A top-level class-based Error Boundary in `src/App.tsx` wraps `<AppShell />` and renders a
   friendly fallback with a retry button on any render-time throw. A throw outside that boundary
   (in `AppThemeProvider`, `QueryClientProvider`, `Router`, `AuthProvider`, `ViewModeProvider`,
-  `TtsProvider`, `AmbientAudioProvider`, `NavigationTracker` or the toaster in `App.tsx`) is
+  `TtsProvider`, `AmbientAudioProvider`, `NavigationTracker`, `ScrollToTop` or the toaster in
+  `App.tsx`) is
   **not** caught and will hard-crash the whole app. Be aware of this boundary when
   adding new top-level providers or setup code — don't assume everything above `<AppShell />` is
   protected.
@@ -216,11 +242,17 @@ this same list.
 
 ```
 npm run dev                 # vite
-npm run lint                # eslint
-npm run typecheck           # tsc for the app, vite/node config and e2e
-npm test                    # vitest
+npm run lint                # eslint (lint:fix to fix)
+npm run typecheck           # tsc: app, vite/node config, e2e, ../frontend-app/e2e-stand-in
+npm test                    # vitest (test:watch to watch)
 SLOWMO=0 npm run test:e2e   # playwright, full speed
 npm run test:e2e:ci         # playwright with coverage, then the floor check (as CI)
-npm run build
+npm run test:e2e:shard      # one CI shard's raw coverage; test:e2e:merge joins the shards
+npm run build               # then npm run preview to serve the build
 node ../scripts/sync-api-clients.mjs   # regenerate src/api/generated in both apps
 ```
+
+The repo's pre-commit hook (`frontend/.husky/pre-commit`, installed by `npm install`) runs
+lint-staged when anything under `frontend/src/` is staged: `eslint --fix --max-warnings 0`, then
+`prettier --write`, on `.ts`/`.tsx`, and `prettier --write` on `.css`. A warning blocks the commit,
+so fix it rather than skipping the hook. (The same hook runs ruff on staged backend files.)

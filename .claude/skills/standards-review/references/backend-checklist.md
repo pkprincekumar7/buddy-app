@@ -59,7 +59,9 @@
 11. **Consistent error handling** — errors are
     `HTTPException(status_code, detail={"code": "<snake_case>", "msg": "..."})` through the
     service's `error(...)`/`_error(...)` helper; the apps read `detail.code`, so a code is part of
-    the contract and isn't renamed casually. Cross-module errors that don't need FastAPI use a
+    the contract and isn't renamed casually. Two existing errors are plain strings with no code,
+    by design and not to be copied: the rate limiter's 429 (`common/limiter.py`) and each
+    service's 503 from `runtime_ready`. Cross-module errors that don't need FastAPI use a
     plain exception class, converted to `HTTPException` only at the route boundary.
 12. **Mongo id/index/schema discipline** — no `ObjectId` introduced (string UUIDs only); each
     collection's `$jsonSchema` validator and indexes live in its `ensure_*` function in the
@@ -100,7 +102,7 @@
     (the `api_routes(main.app)` set), `backend/openapi/<service>.json` is regenerated
     (`tools/export-openapi.py`) and both apps' clients synced (`scripts/sync-api-clients.mjs`),
     `docs/api.md` describes it, and `scripts/e2e/full-journey.py` calls it through `check(...)`
-    (`poll(...)` doesn't log the request).
+    (`poll(...)` doesn't log the request; both are in `scripts/e2e/stack.py`).
 20. **Workers stay observable** — a worker's loops run alongside
     `common.heartbeat.heartbeat(stop)`, which the compose and ECS health checks read; a new
     loop doesn't replace it.

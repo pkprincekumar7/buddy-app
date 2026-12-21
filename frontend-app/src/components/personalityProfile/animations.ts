@@ -13,6 +13,7 @@ import {
   cubicBezier,
   type CSSAnimationKeyframes,
 } from 'react-native-reanimated';
+import { LOOP } from '@/lib/animations';
 
 /** Width of the badge sweep band — translateX(-120%/220%) resolved against it. */
 export const SWEEP_W = 70;
@@ -86,7 +87,7 @@ export const BADGE_SWEEP = {
   animationDuration: '2.4s',
   animationDelay: '1.4s',
   animationTimingFunction: 'ease-in-out',
-  animationIterationCount: 'infinite',
+  ...LOOP,
 } as const;
 
 /** web `animation: ppPageIn .7s ease-out both`. */
@@ -104,7 +105,7 @@ export function ringOut(delay: number) {
     animationDuration: '2.6s',
     animationDelay: `${delay}s`,
     animationTimingFunction: 'ease-out',
-    animationIterationCount: 'infinite',
+    ...LOOP,
   } as const;
 }
 
@@ -115,7 +116,7 @@ export function sparkFall(duration: `${number}s`, delay: `${number}s`) {
     animationDuration: duration,
     animationDelay: delay,
     animationTimingFunction: 'linear',
-    animationIterationCount: 'infinite',
+    ...LOOP,
   } as const;
 }
 

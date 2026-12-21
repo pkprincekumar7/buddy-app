@@ -6,7 +6,7 @@ Actions CI/CD.
 
 This document is a **code-quality analysis**: what the repo enforces today, and the verified
 gaps against the target standard, each with how to close it. Status was checked against the code
-on **2026-11-30** — re-verify before acting on an item, and update the status when one is closed.
+on **2026-12-20** (the mypy and Ruff counts on 2026-11-30) — re-verify before acting on an item, and update the status when one is closed.
 
 Status legend: ✅ in place · ⚠️ partial · ❌ missing
 
@@ -43,7 +43,7 @@ Status legend: ✅ in place · ⚠️ partial · ❌ missing
 | Backend tests | pytest, **99% line + branch coverage gate** on `common` and on each service, real Mongo/Valkey integration tests in CI | `check.yml` → `backend-test`, `backend-service` |
 | Frontend lint / types / build | ESLint, Prettier check, `tsc`, build, bundle-size budget (≤ 1.4 MB), both apps' generated API clients in sync | `check.yml` → `frontend-lint` |
 | Frontend (web) tests | Vitest component tests; Playwright against a stubbed API, sharded, with a line-coverage floor (92%, a ratchet) | `check.yml` → `frontend-test`, `frontend-e2e-shard`, `frontend-e2e` |
-| React Native app | ESLint, Prettier check, `tsc`, Jest unit tests, Maestro flows on a device | `check.yml` → `frontend-app-lint`, `frontend-app-test`, `maestro` (smoke sets, one call to `maestro.yml`, each platform behind `MAESTRO_ANDROID_SMOKE` / `MAESTRO_IOS_SMOKE`); every flow in `maestro.yml` by hand or weekly |
+| React Native app | ESLint, Prettier check, `tsc`, Jest unit tests with a coverage floor (a ratchet), Maestro flows on a device | `check.yml` → `frontend-app-lint`, `frontend-app-test`, `maestro` (smoke sets, one call to `maestro.yml`, each platform behind `MAESTRO_ANDROID_SMOKE` / `MAESTRO_IOS_SMOKE`); every flow in `maestro.yml` by hand or weekly, the weekly full run taking the smoke set's place where `MAESTRO_ANDROID_FULL_WEEKLY` / `MAESTRO_IOS_FULL_WEEKLY` is `true` |
 | Edge, scripts, scheduler | edge function tests, every `scripts/*.test.sh`, the scheduler dispatcher's tests, ShellCheck, actionlint, the `shared/routing.json` and `shared/service-routes.json` sync checks | `check.yml` → `lambda-edge-test` |
 | Terraform | `terraform fmt -check`, `terraform validate`, tflint with `.tflint.hcl` (AWS ruleset) on all 4 stacks and each shared module, `terraform test` (mock providers, and each stack once per environment) | `check.yml` → `terraform-lint`, `terraform-test` |
 | End to end | `scripts/e2e/` journeys (every public route but Google sign-in) against the compose stack in test mode | `check.yml` → `e2e` |
@@ -63,7 +63,7 @@ Status legend: ✅ in place · ⚠️ partial · ❌ missing
 
 | # | Gap | Current state | Target | Section |
 |---|---|---|---|---|
-| 1 | Unit-test coverage thresholds (web, app) | Vitest (8 test files) and Jest (58) run with no coverage threshold; only Playwright has a floor | A `--coverage` threshold for each, once a baseline exists | [8](#8-testing) |
+| 1 | Unit-test coverage threshold (web) | Vitest (9 test files) runs with no coverage threshold; Playwright and the app's Jest have floors | A `--coverage` threshold, once a baseline exists | [8](#8-testing) |
 | 2 | mypy strict | `strict = false` — **572 errors** on `tools/ common/` and **702** across the nine services under `--strict` | `strict = true` | [4](#4-backend--python--fastapi) |
 | 3 | Ruff `S` + `ANN` rules | Not selected — **139 findings** outside the tests | Selected, findings fixed | [4](#4-backend--python--fastapi) |
 | 4 | Readiness endpoint | Only each service's `/health` (liveness) and shared's `/api/health` (build info) | `/health/ready` checking Mongo + Valkey | [4](#4-backend--python--fastapi) |
@@ -213,6 +213,8 @@ cross-cutting reviewer checklist.
 - [ ] DB-touching behaviour also covered by a `live_service` test (real MongoDB, not mocked)
 - [ ] A web change has its Playwright tests and its `frontend/e2e/FLOWS.md` row in the same change;
       the coverage floor still passes (raise it when coverage rises, never lower it)
+- [ ] An app change has its Maestro flow and its `frontend-app/.maestro/FLOWS.md` row in the same
+      change, and the Jest coverage floor still passes (raise it when coverage rises, never lower it)
 - [ ] Test doubles behave like the real service (the Playwright stubs in `frontend/e2e/data/`, Jest
       mocks): a mock that differs lets a test pass against behaviour the service doesn't have
 - [ ] No unused exports or unreachable branches left behind (e.g. an empty config table with code
@@ -434,7 +436,7 @@ CycloneDX SBOMs.
 ### Base image digest pinning ✅
 
 Every image is pinned as `tag@sha256:<index digest>`: `python:3.13.18-slim-trixie` (backend,
-both stages, with no `apt-get upgrade`), `node:22.23.5-alpine3.24` and `nginx:1.31.9-alpine`
+both stages, with no `apt-get upgrade`), `node:22.24.0-alpine3.24` and `nginx:1.31.10-alpine`
 (frontend), docker-compose's `mongo`, `valkey`, `moto` and gateway `nginx`, CI's `mongo` and
 `valkey`, and the ECS collector image (`otel_collector_image`). To read a digest:
 
@@ -481,15 +483,17 @@ def test_name_validator_never_raises_unexpectedly(name: str) -> None:
     ...
 ```
 
-### React Native app — Jest ⚠️
+### React Native app — Jest ✅
 
-Jest with React Native Testing Library runs in CI (`frontend-app-test`): 58 test files, from
-library units to screen-level flows, but no coverage threshold. Add a `--coverage` threshold once
-a baseline exists.
+Jest with React Native Testing Library runs in CI (`frontend-app-test`, `yarn test:coverage --ci`):
+88 test files, from library units to screen-level flows. `coverageThreshold` in
+`frontend-app/jest.config.js` is a ratchet: raise it when coverage rises, never lower it to make a
+change pass. The screens are left to the Maestro flows on a device (`frontend-app/.maestro/`, plan
+in `docs/mobile-ui-test-plan.md`).
 
 ### Frontend (web) — Vitest ⚠️
 
-Vitest (jsdom) runs in CI (`frontend-test`, `npm test`): 8 test files for components and
+Vitest (jsdom) runs in CI (`frontend-test`, `npm test`): 9 test files for components and
 library code, no coverage threshold. Most of the web app's behaviour is covered by Playwright
 instead (below). Add a threshold once a baseline exists.
 
@@ -519,7 +523,9 @@ Not covered: the real backend (that is `scripts/e2e/`) and staging; a run agains
 
 Current state: FastAPI's own handlers in every service — `{"detail": ...}` for `HTTPException`
 and validation errors (422), with a machine-readable `detail.code` on the errors the apps tell
-apart; an unhandled exception is a bare 500, and no stack traces leak.
+apart; an unhandled exception is a bare 500, and no stack traces leak. Two errors carry a plain
+string with no code: the rate limiter's 429 (`"Too many requests"`, `backend/common/limiter.py`)
+and a service's 503 from `runtime_ready` when it runs without configuration.
 
 Target: [RFC 7807 Problem Details](https://datatracker.ietf.org/doc/html/rfc7807)
 (`type`, `title`, `status`, `detail`, `instance`; media type `application/problem+json`).
@@ -631,7 +637,7 @@ Dependabot's `github-actions` ecosystem keeps the SHAs and comments current. To 
 grep -nE 'uses: [^.][^@ ]*@' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40}([[:space:]]|$)'
 ```
 
-Every binary `check.yml` downloads (gitleaks, actionlint, Dockle, Nuclei) is checked against a pinned SHA-256 before it runs: bump a version and its digest together. The Android build's Gradle wrapper pins `distributionSha256Sum` too.
+Every binary CI downloads (gitleaks, actionlint, Dockle, Nuclei and its templates in `check.yml`; the Maestro CLI in `scripts/ci-install-maestro.sh`) is checked against a pinned SHA-256 before it runs: bump a version and its digest together. The Android build's Gradle wrapper pins `distributionSha256Sum` too.
 
 ### Gitleaks configuration ✅
 
@@ -803,7 +809,8 @@ CVEs), and on manual dispatch. Jobs: `backend-lint`, `backend-test`, `backend-se
 `backend-service` (one per service, found from the tree), `backend-services` (the stable gate),
 `frontend-lint`, `frontend-test`, `frontend-e2e-shard`, `frontend-e2e`, `frontend-app-lint`,
 `frontend-app-test`, `maestro` (one call to `maestro.yml`, for each platform whose
-`MAESTRO_*_SMOKE` variable is `true`), `lambda-edge-test`, `terraform-lint`, `terraform-test`, `security-scan`,
+`MAESTRO_*_SMOKE` variable is `true`, except on the weekly run where its `MAESTRO_*_FULL_WEEKLY`
+is `true`: `maestro.yml`'s own weekly schedule runs every flow then), `lambda-edge-test`, `terraform-lint`, `terraform-test`, `security-scan`,
 `image-scan`, `dast`, `e2e`, `codeql`, `code-scanning`, `dependency-review`. pip, npm and yarn
 caching is configured through the `setup-*` actions. Node is 22 everywhere (`node-version: "22"`;
 jsdom needs `^22.22.2`), Python 3.13.

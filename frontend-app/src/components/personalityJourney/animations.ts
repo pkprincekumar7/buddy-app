@@ -9,6 +9,7 @@ import {
   type CSSAnimationProperties,
   type CSSAnimationTimingFunction,
 } from 'react-native-reanimated';
+import { LOOP } from '@/lib/animations';
 
 // ─── Rotations (buddySpin / buddySpinRev) ───────────────────────────────────
 
@@ -27,7 +28,7 @@ export function spin(seconds: number, reverse = false): CSSAnimationProperties {
     animationName: reverse ? SPIN_CCW : SPIN_CW,
     animationDuration: `${seconds}s`,
     animationTimingFunction: 'linear',
-    animationIterationCount: 'infinite',
+    ...LOOP,
   };
 }
 
@@ -42,7 +43,7 @@ function loop(
     animationDuration: `${seconds}s`,
     animationDelay: `${delay}s`,
     animationTimingFunction: easing,
-    animationIterationCount: 'infinite',
+    ...LOOP,
   } satisfies CSSAnimationProperties;
 }
 

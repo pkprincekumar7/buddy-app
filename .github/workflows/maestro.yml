@@ -1,4 +1,14 @@
 name: Maestro
+# The run's title in the Actions list: the device, the flows and how the run started, e.g.
+# "Maestro (android, smoke, manual)". A Monday run has no inputs: its device comes from the
+# MAESTRO_*_FULL_WEEKLY variables (none when neither is on, and the run does nothing) and its
+# flows are every flow. A check.yml call keeps check.yml's title: GitHub ignores this one there.
+run-name: >-
+  Maestro (${{ inputs.platform
+  || (vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true' && vars.MAESTRO_IOS_FULL_WEEKLY == 'true' && 'both')
+  || (vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true' && 'android')
+  || (vars.MAESTRO_IOS_FULL_WEEKLY == 'true' && 'ios')
+  || 'none' }}, ${{ inputs.suite || 'full' }}, ${{ github.event_name == 'schedule' && 'weekly' || 'manual' }})
 
 # The mobile app's device flows (docs/mobile-ui-test-plan.md, section 12.3), on an Android
 # emulator and an iOS simulator. Three ways in:
@@ -117,7 +127,37 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # The runner's script runs each line on its own, so the flows are one line.
+      # The emulator runner downloads the system image once, with no retry, and a cut-short
+      # download fails the shard before any flow runs ("Error reading Zip content", run
+      # 50356780029). sdkmanager only warns about it and exits 0, so this checks the image's
+      # files, retries 3 times, and the runner then finds the image installed.
+      - name: Install the emulator system image
+        run: |
+          image='system-images;android-35;google_apis;x86_64'
+          dir="$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager=$(command -v sdkmanager) || {
+              echo "::error::sdkmanager isn't in $ANDROID_HOME/cmdline-tools/latest/bin or on PATH."
+              exit 1
+            }
+          fi
+          for attempt in 1 2 3; do
+            "$sdkmanager" --install "$image" --channel=0 > /dev/null || true
+            if [ -f "$dir/system.img" ] && [ -f "$dir/package.xml" ]; then
+              echo "Installed $image (attempt $attempt)."
+              exit 0
+            fi
+            echo "::warning::The $image download failed (attempt $attempt of 3)."
+            rm -rf "$dir" "$ANDROID_HOME/.temp"
+            sleep $((attempt * 15))
+          done
+          echo "::error::Couldn't install $image after 3 attempts."
+          exit 1
+
+      # The runner's script runs each line on its own, so the flows are one line. On CI,
+      # scripts/maestro.sh also closes another app's "isn't responding" dialog while the flows
+      # run (a stalled Pixel Launcher's dialog covered the app in every flow of a shard).
       - name: Maestro flows (${{ env.MAESTRO_SUITE }}, shard ${{ env.MAESTRO_SHARD }})
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -133,6 +173,28 @@ jobs:
           # covers that path, local runs cover animations on (docs/mobile-ui-test-plan.md, 11).
           disable-animations: true
           script: MAESTRO_APP=frontend-app/android/app/build/outputs/apk/release/app-x86_64-release.apk bash scripts/maestro.sh android
+
+      # An emulator that vanished partway through a shard left no message (runs 50459148888 and
+      # 50520012016, "device 'emulator-5554' not found"), and the runner had memory to spare.
+      # This shows the runner's memory and adds the emulator's own crash reports, which it
+      # keeps in /tmp/android-runner, to the uploaded report (emulator-crash/).
+      - name: The runner's memory and the emulator's crash reports, after a failure
+        if: failure()
+        run: |
+          free -m
+          if ! kernel_log=$(sudo dmesg --ctime 2>&1); then
+            echo "Couldn't read the kernel log: $kernel_log"
+          elif ! grep -iE 'out of memory|oom-kill|killed process' <<<"$kernel_log"; then
+            echo "The kernel log has no out-of-memory kills."
+          fi
+          crash_dir=/tmp/android-runner
+          if [ -d "$crash_dir" ]; then
+            find "$crash_dir" -type f -printf '%TT %10s %p\n' | sort | tail -n 30
+            mkdir -p frontend-app/build/maestro/android/emulator-crash
+            cp -R "$crash_dir"/. frontend-app/build/maestro/android/emulator-crash/
+          else
+            echo "The emulator left no crash reports ($crash_dir doesn't exist)."
+          fi
 
       - name: Upload the Maestro report, logs and screenshots
         if: ${{ !cancelled() }}
@@ -249,6 +311,17 @@ jobs:
           xcrun simctl list devices available | grep -F "$udid"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid"
+          # Reduce Motion on, as the Android job's disable-animations: the app's decorative
+          # loops then stay still and the warp shows only its veil. With them running, Maestro
+          # waited so long to read each screen that flows ran out of time with the element on
+          # screen (run 50586964726: KID-03, KID-08, DIS-02). The app reads it at launch, and
+          # Maestro launches it after this step.
+          xcrun simctl spawn "$udid" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+          [ "$(xcrun simctl spawn "$udid" defaults read com.apple.Accessibility ReduceMotionEnabled)" = 1 ] || {
+            echo "::error::Couldn't turn Reduce Motion on in the simulator."
+            exit 1
+          }
+          echo "Reduce Motion: on"
 
       - name: Maestro flows (${{ env.MAESTRO_SUITE }}${{ matrix.shard != 'all' && format(', shard {0}', env.MAESTRO_SHARD) || '' }})
         env:

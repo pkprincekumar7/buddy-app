@@ -2,7 +2,7 @@
 
 ## Working directory
 
-Always make changes directly in this repository (`/Users/VKum985/Documents/Study/Extra/Application_Code/buddy-app`).
+Always make changes directly in this repository's checkout.
 Do **not** use git worktree isolation (`isolation: "worktree"`) — edits must land here, not in a throwaway worktree.
 
 ## Project structure
@@ -22,7 +22,10 @@ Do **not** use git worktree isolation (`isolation: "worktree"`) — edits must l
   non-prod environments (by dispatching the Full Stack workflow); `modules/` holds the modules
   the stacks share
 - `scripts/` — the deploy, drift and smoke helpers the workflows source (each with a
-  `*.test.sh`), the sync scripts and the end-to-end runs (`scripts/e2e/`)
+  `*.test.sh`), the sync scripts, the end-to-end runs (`scripts/e2e/`), the mobile app's Maestro
+  runner (`maestro.sh`), the CI helpers (`ci-start-mongo.sh`, `ci-wait-stack.sh`,
+  `ci-install-maestro.sh`, `install-backend-service.sh`, `audit-backend-services.sh`) and the
+  local stack's setup and checks (`local-keys.py`, `local-aws-setup.py`, `check-local-stack.py`)
 
 ## Coding standards
 
@@ -70,14 +73,30 @@ Frontend (run from `frontend/`):
 npm run dev         # Vite dev server
 npm run build       # production build
 npm run lint        # eslint (lint:fix to auto-fix)
-npm run typecheck   # tsc --noEmit, app, node and e2e configs
+npm run typecheck   # tsc --noEmit: app, node and e2e configs, and frontend-app/e2e-stand-in
 npm test            # vitest
 npm run test:e2e    # Playwright against a stubbed API (frontend/e2e/FLOWS.md, coverage floor)
 ```
 
-Every check CI runs, locally: `./check.sh <group>...` (`./check.sh --list` names the groups; the
-`e2e` group runs only when named or with `RUN_E2E=1`). The full run is slow; run the groups a
-change touches. Details in `docs/code-quality.md`.
+Mobile app (run from `frontend-app/`; its commands and conventions are in
+`frontend-app/CLAUDE.md`). Its Maestro flows run from the repo root on a booted emulator or
+simulator, against the stand-in API (`frontend-app/e2e-stand-in/`), which `maestro.sh` starts:
+
+```
+bash scripts/maestro.sh android|ios        # the smoke set, on a debug build (Metro)
+MAESTRO_SUITE=full bash scripts/maestro.sh ios               # every flow
+MAESTRO_BUILD=release bash scripts/maestro.sh android        # a Release test build, as CI
+MAESTRO_FLOWS="flows/kids/KID-03-order-game-won.yaml" bash scripts/maestro.sh ios   # only these
+```
+
+The flows and pitfalls are in `docs/mobile-ui-test-plan.md`; running them like CI, locally and on
+CI, in `docs/maestro-runs.md`.
+
+Every check CI runs, locally: `./check.sh <group>...` (`./check.sh --list` names the groups;
+`--parallel` runs them side by side, each into `.check-logs/<group>.log`). The `e2e` group runs
+only when named or with `RUN_E2E=1`, and `maestro-android` / `maestro-ios` only when named or with
+`RUN_MAESTRO_ANDROID=1` / `RUN_MAESTRO_IOS=1`. The full run is slow; run the groups a change
+touches. Details in `docs/code-quality.md`.
 
 Full stack, from the repo root (no profiles: Moto starts with the rest), in one of two modes
 (`docs/getting-started.md`, "Manual and test modes"): `docker compose up -d --build` is the manual
@@ -96,7 +115,9 @@ Country/region routing data: edit only `shared/routing.json`, then run
   Tests don't read it: they use `MONGODB_TEST_URI`/`REDIS_URL`.
 - Host ports: gateway (the API, `http://localhost:8088/api/v1/...`) `8088`, frontend (Vite dev
   server, or nginx behind the Compose `frontend` service) `5173`, MongoDB `27017`, Valkey `6379`,
-  Moto `5050`. The services' own ports (8000 public, 8001 internal) stay inside the containers.
+  Moto `5050`: the defaults, each changed in `.env` with `GATEWAY_PORT`, `FRONTEND_PORT`,
+  `MONGO_PORT`, `VALKEY_PORT` or `MOTO_PORT` (`check.sh` follows the Mongo and Valkey ones). The
+  services' own ports (8000 public, 8001 internal) stay inside the containers.
 - `docker-compose.yml` (project `superpower`) starts `mongo` (single-node replica set), `valkey`,
   `local-keys` (one-shot: service-token keys and `JWT_PUBLIC_KEYS` from `JWT_PRIVATE_KEY`), each
   service and its worker (with the heartbeat health check ECS uses, the `x-worker-healthcheck`

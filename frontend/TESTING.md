@@ -6,10 +6,10 @@ tests answer every API call themselves (`e2e/fixtures.ts`). How the tests are bu
 [docs/web-ui-test-plan.md](../docs/web-ui-test-plan.md); every flow and its tests:
 [e2e/FLOWS.md](e2e/FLOWS.md).
 
-Run the web commands from `frontend/`:
+Run the web commands from `frontend/` (from the repository root):
 
 ```bash
-cd ~/Documents/Study/Extra/Application_Code/buddy-app/frontend
+cd frontend
 ```
 
 ## Before the first run
@@ -27,12 +27,12 @@ Playwright version.
 
 | What | Command | Time |
 |---|---|---|
-| Every browser test (~475), with the pause | `npm run test:e2e` | ~6 min |
+| Every browser test (~520), with the pause | `npm run test:e2e` | ~6 min |
 | Every browser test, full speed | `SLOWMO=0 npm run test:e2e` | ~5 min |
 | The same as CI: full speed, with coverage, then the floor check (92% of lines) | `npm run test:e2e:ci` | ~7–9 min |
 | With coverage, no floor check | `npm run test:e2e:coverage` | ~6 min |
 | Component and logic tests (Vitest, jsdom) | `npm test` | seconds |
-| Both kinds | `npm test && npm run test:e2e:ci` | ~5 min |
+| Both kinds | `npm test && npm run test:e2e:ci` | ~7–9 min |
 
 After a coverage run, open `coverage/index.html` (by file and line) or
 `test-results/report.html` (by test).
@@ -178,16 +178,16 @@ runs all of this, plus the backend's and the mobile app's checks (several minute
 ## The mobile app (`frontend-app/`)
 
 ```bash
-cd ~/Documents/Study/Extra/Application_Code/buddy-app/frontend-app
+cd frontend-app                     # from the repository root
 ```
 
 | What | Command |
 |---|---|
-| Every test (Jest), as CI | `CI=true yarn test --ci` |
+| Every test (Jest), with the coverage floor, as CI | `CI=true yarn test:coverage --ci` |
 | One test file | `yarn test src/__tests__/connectItems.test.ts` |
 | Tests by name | `yarn test -t "Connect"` |
 | Re-run on every save | `yarn test --watch` |
-| Typecheck | `node_modules/.bin/tsc --noEmit` |
+| Typecheck | `yarn typecheck` |
 | Lint | `yarn lint` |
 | Format check | `node_modules/.bin/prettier --check "src/**/*.{ts,tsx}"` |
 

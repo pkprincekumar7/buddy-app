@@ -1256,6 +1256,9 @@ export default function GrowthAreaSheet({
                             </Text>
                             <TextareaWithVoice
                               ref={textareaRef}
+                              // The Maestro flow GRW-02 taps the box by this id: its label is
+                              // the question, which the heading above also carries.
+                              testID="reflection-answer"
                               value={answers[currentQuestion.id] ?? ''}
                               onChange={e =>
                                 setAnswers(prev => ({

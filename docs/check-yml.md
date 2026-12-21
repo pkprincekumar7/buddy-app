@@ -122,7 +122,7 @@ needed: the app talks only to the stand-in API on the runner.
 
 | Job | Runs on | Steps, in order |
 |---|---|---|
-| `android` | `ubuntu-latest` | checkout; Java 17, Node 22; `yarn install`; Maestro (pinned, SHA-256 checked); the Release test build (x86_64 APK, `.env.e2e`); KVM; an API 35 Pixel 7 emulator; install, start the stand-in API, run the flows one at a time; upload the report |
+| `android` | `ubuntu-latest` | checkout; Java 17, Node 22; `yarn install`; Maestro (pinned, SHA-256 checked); the Release test build (x86_64 APK, `.env.e2e`); KVM; the API 35 system image (3 tries: the emulator runner's own download doesn't retry); an API 35 Pixel 7 emulator; install, start the stand-in API, run the flows one at a time, closing any other app's "isn't responding" dialog; after a failure, the runner's memory, any out-of-memory kills and the emulator's crash reports; upload the report |
 | `ios` | `macos-26`, Xcode 26.3 pinned (`DEVELOPER_DIR`) | checkout; Java 17, Node 22; `yarn install`; `pod install` (every time: it also copies Skia's frameworks); Maestro; boot the newest plain iPhone on the newest iOS no newer than Xcode's simulator SDK (iOS 26.2); the Release test build; the stand-in API; the flows; upload the report |
 
 | Setting | Value |
@@ -169,7 +169,7 @@ month: 5 shards of about 70 min), and keep the rest of the Monday run: its secur
 | Job | Where to look |
 |---|---|
 | Any | the job's log in the run (Actions → the run → the job) |
-| Maestro | the job's artifact (`maestro-android-<shard>`, `maestro-ios` for the iOS smoke set, `maestro-ios-<shard>`): `build.log` for a build failure, `report.xml` and the screenshots for a failed flow, `stand-in.log` for what the app asked the stand-in |
+| Maestro | the job's artifact (`maestro-android-<shard>`, `maestro-ios` for the iOS smoke set, `maestro-ios-<shard>`): `build.log` for a build failure, `report.xml` and the screenshots for a failed flow (`report-first.xml` too when Android flows were run again after Maestro's driver died), `stand-in.log` for what the app asked the stand-in |
 | Playwright | `playwright-results-<shard>` (traces, screenshots), `playwright-coverage` |
 | Security | `sarif-reports`, and the repository's Security → Code scanning tab |
 

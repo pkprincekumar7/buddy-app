@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -456,6 +456,25 @@ export default function Observations() {
       setIsSaving(false);
     }
   }, [childId, tracked, activeSpan.label]);
+
+  // The "Tracking started" dialog: focus moves to Done, Escape closes it, and closing gives
+  // focus back to Start tracking. ReturnFocus can't: the button is disabled while it saves,
+  // so focus has already left it when the dialog opens.
+  const startRef = useRef<HTMLButtonElement>(null);
+  const doneRef = useRef<HTMLButtonElement>(null);
+  const closeStarted = useCallback(() => {
+    setStarted(false);
+    requestAnimationFrame(() => startRef.current?.focus());
+  }, []);
+  useEffect(() => {
+    if (!started) return;
+    doneRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeStarted();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [started, closeStarted]);
 
   const generationFailed = genError !== null;
   const progressMessage = jobProgressMessage(elapsedMs, 'observations');
@@ -1173,6 +1192,7 @@ export default function Observations() {
                   )}
                 </div>
                 <button
+                  ref={startRef}
                   type="button"
                   onClick={() => void handleStartTracking()}
                   disabled={tracked.length === 0 || isSaving}
@@ -1285,7 +1305,7 @@ export default function Observations() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.3 }}
             role="presentation"
-            onClick={() => setStarted(false)}
+            onClick={closeStarted}
             style={{
               position: 'fixed',
               inset: 0,
@@ -1358,8 +1378,9 @@ export default function Observations() {
                 {startedLine}
               </div>
               <button
+                ref={doneRef}
                 type="button"
-                onClick={() => setStarted(false)}
+                onClick={closeStarted}
                 style={{
                   cursor: 'pointer',
                   marginTop: 22,
