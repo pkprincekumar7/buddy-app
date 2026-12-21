@@ -18,6 +18,7 @@ buildscript {
     }
 }
 
+apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
 
 // Force all subprojects (including third-party libraries) to target JVM 17
@@ -27,4 +28,3 @@ subprojects {
         kotlinOptions { jvmTarget = "17" }
     }
 }
-apply plugin: "expo-root-project"
