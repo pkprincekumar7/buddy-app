@@ -17,8 +17,10 @@ detail, is in [ci-cd.md](ci-cd.md).
 | Monday 03:23 UTC (`check.yml`) / 04:00 UTC (`maestro.yml`) | yes, on `main` | every flow, per platform, when its `FULL_WEEKLY` variable is on |
 | Manual (Actions → workflow → Run workflow) | yes, any branch | yes: pick `platform` (both, android, ios) and `suite` (full, smoke) |
 
-- **A new push cancels the older run.** `check.yml`'s concurrency group is the workflow and the
-  branch, with `cancel-in-progress`.
+- **A newer run cancels an older one of the same kind.** `check.yml`'s concurrency group is the
+  workflow, the event and the pull request number (the branch for a push, scheduled or manual
+  run), with `cancel-in-progress`. A pull request never cancels `main`'s push run, even when its
+  source branch is `main`.
 - **The default branch decides** what can be started by hand and what runs on a schedule:
   GitHub offers Run workflow, and runs a schedule, only for workflows in `main`, and a scheduled
   run uses `main`'s code. A pull request runs its own copy of both files, so a change to them is
