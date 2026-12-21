@@ -1,8 +1,8 @@
 # frontend-app — Coding Standards (React Native)
 
-React Native 0.88 (new architecture) + Expo SDK 58 modules (`expo-video`, `expo-font`,
+React Native 0.89 (new architecture) + Expo SDK 59 modules (`expo-video`, `expo-font`,
 `expo-speech-recognition`, `expo-image-picker`, `expo-secure-store`; `expo` and every `expo-*`
-package stay on 58.x together) + NativeWind v4 + React Navigation 7 (stack) + Reanimated 4 +
+package stay on 59.x together) + NativeWind v4 + React Navigation 7 (stack) + Reanimated 4 +
 `@tanstack/react-query`, on Node 22 (`engines`: `>= 22.13.0`). This app is a **phone-width port
 of the web app in `../frontend`** — same pages, same flows, same copy, same colors. When a web
 page changes, port the change here; when in doubt about behaviour or styling, the web file is
