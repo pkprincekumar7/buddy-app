@@ -226,7 +226,8 @@ to get round the invitation.
 2. For email sign-up, a verification code sent by the pool's regional SES. Google has already
    verified a Google user's email.
 3. Optional: set up TOTP, email-code MFA or a passkey.
-4. Redirect back to the app with an authorization code; the app exchanges it for tokens with PKCE.
+4. Redirect back with an authorization code; the edge token handler (web, 5.1) or Amplify (mobile,
+   4.3) exchanges it for tokens with PKCE.
 
 On Plus, compromised-credential detection blocks a sign-up with a known-leaked password.
 
@@ -815,14 +816,14 @@ controls AWS assumes each customer runs. Map each one to a row in 14.2; any with
 
 | Tool | What it does | Setup |
 |---|---|---|
-| **AWS Security Hub** | Automatic checks against the AWS Foundational Security Best Practices standard (Cognito, KMS, IAM, S3, ECS and more) | Every account and backend region, in Terraform |
+| **AWS Security Hub** | Automatic checks against the AWS Foundational Security Best Practices standard (Cognito, KMS, IAM, S3, ECS and more) | Every account, in every region the app uses (replica regions included), in Terraform |
 | **AWS Config** | Records configuration and runs the rules behind Security Hub's checks | Enabled with Security Hub |
 | **AWS Audit Manager** | Prebuilt SOC 2, GDPR and ISO 27001 frameworks; evidence from CloudTrail, Config and Security Hub | Per region. Its SOC 2 framework automates 15 of 61 controls; the other 46 need uploaded evidence |
 | AWS Artifact | AWS's reports and agreements (the GDPR data processing addendum) | Download yearly, or when an auditor asks |
 | Optional: Vanta or Drata | Evidence collection, policies, audit workflow | Paid; worth it once an audit is booked |
 
-All three AWS tools charge by usage; add their lines to `aws-cost-estimate.md` before enabling them
-in prod.
+Security Hub, Config and Audit Manager charge by usage; add their lines to `aws-cost-estimate.md`
+before enabling them in prod. Artifact is free.
 
 **Security Hub check Cognito.1** requires threat protection in full-function enforcement mode.
 

@@ -14,8 +14,11 @@ on:
     - cron: "23 3 * * 1"
   workflow_dispatch:
 
+# One group per event and per pull request (or per branch for push, schedule and manual runs):
+# a new push to a pull request cancels its older run, but a pull request never cancels main's
+# push run, even when its source branch is main (the main -> develop sync pull requests).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
