@@ -195,12 +195,17 @@ jobs:
           restore-keys: pods-${{ runner.os }}-xcode26.3-
 
       # CocoaPods fails on a non-UTF-8 locale.
+      # The restore key can bring back an older Pods folder, from before a React Native upgrade,
+      # whose "Local Podspecs" still name the old versions (pod install then stops on hermes-engine).
+      # pod install writes them again from node_modules, so deleting them keeps the downloads.
       - name: Install CocoaPods
         working-directory: frontend-app/ios
         env:
           LANG: en_US.UTF-8
           LC_ALL: en_US.UTF-8
-        run: pod install --no-repo-update
+        run: |
+          rm -rf "Pods/Local Podspecs"
+          pod install --no-repo-update
 
       - name: Cache Metro bundler
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
