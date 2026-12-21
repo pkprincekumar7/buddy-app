@@ -189,7 +189,7 @@ Open Android Studio → **Tools → SDK Manager** and install:
 **SDK Tools tab** (enable _Show Package Details_ to see version numbers):
 
 - Android SDK Build-Tools **37.x**
-- NDK (Side by side) → **27.1.12297006** (exact version required)
+- NDK (Side by side) → **28.2.13676358** (exact version required)
 - Android Emulator
 - Android SDK Platform-Tools
 
@@ -1271,10 +1271,10 @@ Android Studio → Device Manager → click the **▼** arrow next to your AVD �
 NDK folder exists but was never properly downloaded. Delete it first:
 
 ```bash
-rm -rf ~/Library/Android/sdk/ndk/27.1.12297006
+rm -rf ~/Library/Android/sdk/ndk/28.2.13676358
 ```
 
-Then reinstall via Android Studio → **Tools → SDK Manager → SDK Tools tab** → enable _Show Package Details_ → **NDK (Side by side) → 27.1.12297006** → Apply.
+Then reinstall via Android Studio → **Tools → SDK Manager → SDK Tools tab** → enable _Show Package Details_ → **NDK (Side by side) → 28.2.13676358** → Apply.
 
 ### CMake prefab ordering error after a clean
 
