@@ -69,7 +69,7 @@ export default function PageNotFound() {
               onClick={() => {
                 void navigate('/');
               }}
-              className="inline-flex items-center rounded-lg bg-surface-elevated px-4 py-2 text-sm font-medium text-foreground transition-colors duration-200 border-edge hover:bg-subtle hover:border-edge-strong focus:ring-2 focus:ring-white/[0.20] focus:ring-offset-2 focus:outline-hidden"
+              className="inline-flex items-center rounded-lg bg-surface-elevated px-4 py-2 text-sm font-medium text-foreground transition-colors duration-200 border-edge hover:bg-subtle-tint hover:border-edge-strong focus:ring-2 focus:ring-white/[0.20] focus:ring-offset-2 focus:outline-hidden"
             >
               <svg className="mr-2 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path

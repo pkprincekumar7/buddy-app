@@ -1,6 +1,6 @@
 # Superpower — React Native Frontend
 
-React Native 0.88.1 / Expo 58 mobile app (Android & iOS), with Reanimated 4.7.
+React Native 0.89.1 / Expo 59 mobile app (Android & iOS), with Reanimated 4.8.
 
 > **Working directory convention:** Every terminal command in this file assumes your current directory is the repo root (`buddy-app/`). If you just cloned the repo, run `cd buddy-app` first and stay there.
 

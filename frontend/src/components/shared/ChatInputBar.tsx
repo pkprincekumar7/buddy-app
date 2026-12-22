@@ -88,7 +88,7 @@ export default function ChatInputBar({
             <button
               type="submit"
               disabled={disabled || !value.trim()}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-info-medium text-white transition-all hover:bg-info active:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-info-medium text-white transition-all hover:bg-info disabled:cursor-not-allowed disabled:opacity-30"
             >
               <Send className="h-4 w-4" />
             </button>

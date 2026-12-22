@@ -25,7 +25,11 @@ a file against this same list.
   real, hard-to-spot bug here before.
 - When the same combination of Tailwind classes (or the same block of markup) repeats across a
   file or multiple files, extract it into a shared `@layer components` class (see `.card-surface`
-  in `index.css`) or a shared component — don't copy-paste it.
+  in `index.css`) or a shared component — don't copy-paste it. Tailwind 4 caveats: an
+  `@layer components` class can't be used in `@apply` or with variants (`hover:`, `md:`) — make
+  it an `@utility` for that — and any utility on the same element beats it whatever the
+  specificity (utilities outrank the components layer), so add the state's utility too (e.g.
+  `focus:border-…` next to `.form-input` on a shadcn `<Input>`).
 - A value that belongs in Tailwind's theme (a font family, etc.) is registered once in
   `tailwind.config.ts`'s `theme.extend` and applied via `className`, not repeated as a raw inline
   `style={{...}}` value at every call site. `fontFamily: 'Orbitron, sans-serif'` /

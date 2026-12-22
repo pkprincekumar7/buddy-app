@@ -124,7 +124,7 @@ own, every update waiting out a 7-day cooldown (security updates don't wait):
 
 `frontend-app/`'s React Native and Expo packages move as one platform: their patches come in
 `mobile-platform-patches`, anything bigger in `mobile-platform`, to upgrade with native builds and
-a device test. The Expo SDK 58 pins (`react`, `react-native`, `react-native-gesture-handler`,
+a device test. The Expo SDK 59 pins (`react`, `react-native`, `react-native-gesture-handler`,
 `react-native-reanimated`/`react-native-worklets`, `react-test-renderer`) are held with
 `@dependabot ignore` comments on their PRs, not in `dependabot.yml`, until an Expo SDK upgrade.
 Python and Node take no new major (Python no new minor), nor do the local `mongo` and `valkey`,

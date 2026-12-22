@@ -56,8 +56,8 @@ from the repository root, which writes both apps (CI checks it with `--check`).
 - Web utility classes that are NOT plain Tailwind on RN:
   - `.border-edge*` → `border border-edge*` (RN needs the explicit `border` width class).
     `.border-b-edge` → `border-b border-edge`, etc.
-  - `.bg-ghost*` → `bg-ghost*` (same names). `.bg-subtle` → **`bg-subtle-tint`** (`bg-subtle` is
-    the subtle-foreground *text* color). `.bg-na-dim` → `bg-na-dim`. `.bg-overlay` → `bg-overlay`.
+  - `.bg-ghost*` → `bg-ghost*` (same names). `.bg-subtle-tint` → `bg-subtle-tint` (same name:
+    `bg-subtle` is the subtle-foreground *text* color in both apps). `.bg-na-dim` → `bg-na-dim`. `.bg-overlay` → `bg-overlay`.
   - `.card-surface` → `rounded-2xl border border-edge bg-card p-6`.
   - `.form-input` → `w-full rounded-lg border border-edge-md bg-surface-input px-3 py-2 text-foreground`.
   - `.btn-primary`, `.btn-secondary`, `.chat-input-bar`, `.onboarding-input-pill`,
@@ -170,7 +170,7 @@ splash ends: keep components whose hooks do work on mount (`StartJourneyModal`,
   preset only when both apps use it (the reduced-motion helpers below are the app's own).
 - Gate every `entering` with `useEntering()`: `const enter = useEntering();` then
   `{...MODAL_SCALE} entering={enter(MODAL_SCALE.entering)}`. Under reduced motion it gives
-  `undefined`, so the view just appears: Reanimated 4.7 otherwise leaves an entering animation at
+  `undefined`, so the view just appears: Reanimated 4 (seen on 4.7) otherwise leaves an entering animation at
   its first frame, opacity 0 — a blank screen on Android. `exiting` needs no gate.
 - `animate={{...}}` driven by state → Reanimated CSS transitions on the style
   (`transitionProperty`, `transitionDuration`) or `useSharedValue` + `withTiming`.

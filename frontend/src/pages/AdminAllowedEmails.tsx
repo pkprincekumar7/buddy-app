@@ -318,7 +318,9 @@ export default function AdminAllowedEmails() {
             <CardContent>
               <div className="flex gap-2">
                 <Input
-                  className="form-input flex-1"
+                  // focus:border-…: the Input's own border-input utility beats .form-input:focus
+                  // (utilities outrank the components layer); here and in the two inputs below.
+                  className="form-input flex-1 focus:border-primary-medium/50"
                   aria-label="Email to look up"
                   placeholder="user@example.com"
                   value={searchEmail}
@@ -468,7 +470,7 @@ export default function AdminAllowedEmails() {
             <CardContent>
               <div className="flex gap-2">
                 <Input
-                  className="form-input flex-1"
+                  className="form-input flex-1 focus:border-primary-medium/50"
                   aria-label="User email to look up"
                   placeholder="user@example.com"
                   value={userSearchEmail}
@@ -590,7 +592,7 @@ export default function AdminAllowedEmails() {
             <DialogTitle className="text-foreground">Add email to allowlist</DialogTitle>
           </DialogHeader>
           <Input
-            className="form-input"
+            className="form-input focus:border-primary-medium/50"
             aria-label="Email to allow"
             placeholder="user@example.com"
             value={addEmail}

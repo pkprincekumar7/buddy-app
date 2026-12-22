@@ -179,7 +179,7 @@ export default function Register() {
             </p>
           </div>
           <fieldset className="space-y-2">
-            <legend className="mb-1 text-sm text-foreground">
+            <legend className="mb-3 text-sm text-foreground">
               Address <span className="text-muted-foreground">(optional)</span>
             </legend>
             {address.map((line, index) => (

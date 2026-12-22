@@ -443,7 +443,7 @@ function Recommendation({
   const tag = rec.source ? TAGS[rec.source] : null;
   return (
     <div
-      className="grid items-start transition-[border-color,transform] duration-200 hover:translate-x-0.5 hover:[border-color:rgb(var(--constellation-gold-rgb)_/_.5)]"
+      className="grid items-start transition-[border-color,translate] duration-200 hover:translate-x-0.5 hover:[border-color:rgb(var(--constellation-gold-rgb)_/_.5)]"
       style={{
         ...CARD,
         gridTemplateColumns: '26px 1fr',

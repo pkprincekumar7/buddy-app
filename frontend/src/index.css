@@ -86,7 +86,7 @@
  *  border-border                        — default border
  *  border-edge / border-edge-*          — theme-aware semi-transparent borders
  *  bg-ghost / bg-ghost-*               — semi-transparent surface tints
- *  bg-subtle                           — faintest tinted overlay (5 % tint)
+ *  bg-subtle-tint                      — faintest tinted overlay (5 % tint)
  *  bg-na-dim                           — N/A / disabled dim overlay (15 % tint)
  *
  * Light mode is intentionally not implemented yet — the palette below hasn't
@@ -564,6 +564,8 @@
       transform 150ms ease,
       opacity 150ms ease;
   }
+  /* Every button's press. Not also `active:scale-*` on a button: that's the separate `scale`
+     property in Tailwind 4, so the two would multiply. */
   button:not(:disabled):active {
     transform: scale(0.97);
   }
@@ -711,7 +713,9 @@
   background-color: rgb(var(--edge-rgb) / 0.12);
 }
 
-@utility bg-subtle {
+/* Not `bg-subtle`: that is the theme colour `subtle` (tailwind.config.ts), and Tailwind 4 merges a
+   utility with the theme one of the same name, the theme value winning (as in frontend-app). */
+@utility bg-subtle-tint {
   background-color: rgb(var(--edge-rgb) / 0.05);
 }
 
@@ -1209,7 +1213,10 @@
     @apply profile-row text-sm font-semibold;
     color: rgb(var(--constellation-slate-warm-rgb));
   }
+  /* profile-row's hover tint too: `@apply` of an @utility (Tailwind 4) brings only its own
+     body, not the separate .profile-row:hover rule. */
   .profile-link:hover {
+    background: rgb(var(--constellation-cyan-rgb) / 0.08);
     color: rgb(var(--constellation-text-frost-rgb));
   }
   .profile-link-active,
@@ -2233,6 +2240,11 @@
   .kids-win:hover {
     transform: translateX(4px);
   }
+  /* The app's press (index.css base, button:active), which a hover transform here would
+     otherwise beat: components outrank the base layer in Tailwind 4. */
+  .kids-win:not(:disabled):active {
+    transform: scale(0.97);
+  }
   .kids-win-on {
     background: rgb(var(--kids-connect-rgb) / 0.14);
     border-color: rgb(var(--kids-connect-rgb));
@@ -2288,7 +2300,7 @@
     background: rgb(var(--kids-transform-rgb) / 0.08);
   }
   .kids-quests-back {
-    @apply h-12 rounded-full px-[22px] font-rajdhani text-base font-bold transition-colors md:text-[17px];
+    @apply h-12 rounded-full px-[22px] font-rajdhani text-base font-bold transition-colors md:text-[17px]/6;
     color: rgb(var(--kids-streak-rgb));
     border: 2px solid rgb(var(--kids-transform-rgb) / 0.5);
   }
@@ -2336,7 +2348,7 @@
 
   /* Secondary ghost/outline button */
   .btn-secondary {
-    @apply bg-transparent text-muted-foreground border-edge-strong hover:bg-subtle hover:text-foreground;
+    @apply bg-transparent text-muted-foreground border-edge-strong hover:bg-subtle-tint hover:text-foreground;
   }
 
   /* Deep navy gradient — inner personality card background */

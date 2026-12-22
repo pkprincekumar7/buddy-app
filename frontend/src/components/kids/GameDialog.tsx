@@ -105,7 +105,7 @@ export default function GameDialog({ power, best, onClose, onFinish }: GameDialo
           </span>
           <h2
             id="kids-game-title"
-            className="min-w-0 font-orbitron text-lg font-bold tracking-[0.04em] text-kids-world-name md:text-[22px]"
+            className="min-w-0 font-orbitron text-lg font-bold tracking-[0.04em] text-kids-world-name md:text-[22px]/7"
           >
             {power.name}
           </h2>
@@ -142,7 +142,7 @@ export default function GameDialog({ power, best, onClose, onFinish }: GameDialo
             <div className="kids-win-medal" aria-hidden="true">
               <Check className="h-9 w-9 md:h-10 md:w-10" strokeWidth={2.6} />
             </div>
-            <p className="mt-3 font-orbitron text-2xl font-bold text-kids-world-name md:text-[28px]">
+            <p className="mt-3 font-orbitron text-2xl font-bold text-kids-world-name md:text-[28px]/8">
               You did it!
             </p>
             <p className="kids-win-time mt-2.5 flex items-baseline justify-center gap-2">

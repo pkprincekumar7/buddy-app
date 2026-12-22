@@ -16,7 +16,12 @@
    `grep -rnoE 'className="[^"]*-\[[^]"]* [^]"]*\][^"]*"' src` and confirm any hit is intentional
    plain text, not a broken bracket value.
 4. **No duplicated class strings/markup** — repeated Tailwind combinations or markup blocks
-   extracted into a shared `@layer components` class or shared component.
+   extracted into a shared `@layer components` class or shared component. Tailwind 4: a class
+   used in `@apply` or with a variant (`hover:`, `md:`) must be an `@utility`, not an
+   `@layer components` class, and any utility on the same element beats a components-layer
+   class whatever its specificity — flag a component class whose state rule (`:focus`, `:hover`)
+   is silently overridden by a utility on the element (e.g. shadcn `<Input>`'s `border-input`
+   over `.form-input:focus`; fix by adding the state utility, `focus:border-…`).
 5. **Grouped props over long flat lists** — related props (card/, invite link/, modal chrome/)
    bundled into nested objects once a component's prop surface grows large.
 6. **File size / single responsibility** — large multi-concern files split into focused ones.

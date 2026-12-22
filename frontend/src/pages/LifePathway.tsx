@@ -509,6 +509,8 @@ export default function LifePathway() {
               .lp-select:hover, .lp-select:focus { border-color: rgb(var(--constellation-cyan-rgb) / .7) !important; }
               .lp-cta { transition: transform .2s ease, box-shadow .2s ease; }
               .lp-cta:hover { transform: translateY(-2px); box-shadow: 0 0 60px rgb(var(--constellation-gold-rgb) / .55) !important; }
+              /* The app's press (index.css button:active): this unlayered :hover beats it otherwise. */
+              .lp-cta:not(:disabled):active { transform: scale(.97); }
               @media (prefers-reduced-motion: reduce) {
                 [style*="lpFadeUp"], [style*="lpPopNode"], [style*="lpDrawLine"],
                 [style*="lpGapIn"], [style*="lpSwap"], [style*="lpFadeIn"] { animation: none !important; }
