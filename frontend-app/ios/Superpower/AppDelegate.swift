@@ -5,11 +5,16 @@ import ReactAppDependencyProvider
 internal import ExpoModulesCore
 internal import Expo
 
+// The iOS 27 SDK requires the scene life cycle: an app without it stops at launch with a
+// SIGTRAP in UIKit (Maestro run 50925154292). Info.plist names Expo's ExpoAppSceneDelegate as the
+// scene delegate; it creates the window and starts React Native with the factory made here.
 @main
-class AppDelegate: ExpoAppDelegate {
+class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
   var window: UIWindow?
   var reactNativeDelegate: ReactNativeDelegate?
   var reactNativeFactory: RCTReactNativeFactory?
+
+  var reactNativeFactoryModuleName: String { "Superpower" }
 
   override func application(
     _ application: UIApplication,
@@ -24,14 +29,6 @@ class AppDelegate: ExpoAppDelegate {
 
     reactNativeDelegate = delegate
     reactNativeFactory = factory
-
-    self.window = UIWindow(frame: UIScreen.main.bounds)
-
-    factory.startReactNative(
-      withModuleName: "Superpower",
-      in: window,
-      launchOptions: launchOptions
-    )
 
     return true
   }

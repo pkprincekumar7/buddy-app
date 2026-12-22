@@ -67,7 +67,7 @@ The app is a phone-width port of the web app in `frontend/` — same pages, flow
 | Java JDK       | 17 (LTS)                    | `java -version`       |
 | Homebrew       | any (macOS only)            | `brew --version`      |
 | Android Studio | Hedgehog (2023.1) or newer  | —                     |
-| Xcode          | 26.3 or newer (macOS only)  | `xcodebuild -version` |
+| Xcode          | 26.4 or newer (macOS only)  | `xcodebuild -version` |
 | CocoaPods      | 1.16.x (macOS only, see Gemfile) | `pod --version`  |
 
 ---
@@ -189,7 +189,7 @@ Open Android Studio → **Tools → SDK Manager** and install:
 **SDK Tools tab** (enable _Show Package Details_ to see version numbers):
 
 - Android SDK Build-Tools **37.x**
-- NDK (Side by side) → **27.1.12297006** (exact version required)
+- NDK (Side by side) → **28.2.13676358** (exact version required)
 - Android Emulator
 - Android SDK Platform-Tools
 
@@ -465,7 +465,7 @@ frontend-app/android/app/build/outputs/apk/release/app-release.apk
 
 #### Step 1 — Install Xcode
 
-Install Xcode 26.3 or newer from the Mac App Store (CI uses 26.3; 16.x can't build the app's Swift 6.2 packages), then:
+Install Xcode 26.4 or newer from the Mac App Store (CI uses 27.3; 26.3 and older can't build Expo SDK 59's Swift 6.3 module selectors), then:
 
 ```bash
 sudo xcodebuild -license accept
@@ -708,7 +708,7 @@ Two workflow files build and publish the mobile app to S3:
 | Workflow          | File                                      | Runner                  | Output |
 | ----------------- | ----------------------------------------- | ----------------------- | ------ |
 | Build Android APK | `.github/workflows/build-android-apk.yml` | `ubuntu-latest`         | `.apk` |
-| Build iOS IPA     | `.github/workflows/build-ios-ipa.yml`     | `macos-26` (Xcode 26.3) | `.ipa` |
+| Build iOS IPA     | `.github/workflows/build-ios-ipa.yml`     | `xcode-27` (Xcode 27.3) | `.ipa` |
 
 Both are triggered manually from **GitHub → Actions → select workflow → Run workflow**, and require choosing an environment (`dev`, `stg`, or `prod`). The built artifact is uploaded both as a **GitHub Actions artifact** (retained 14 days) and pushed to the **S3 backend bucket**. A `prod` run is refused unless it's started from the default branch (`main`), since the Android one replaces the APK parents download; CI status isn't checked. The release APK is arm64-v8a only (Play requires 64-bit).
 
@@ -1271,10 +1271,10 @@ Android Studio → Device Manager → click the **▼** arrow next to your AVD �
 NDK folder exists but was never properly downloaded. Delete it first:
 
 ```bash
-rm -rf ~/Library/Android/sdk/ndk/27.1.12297006
+rm -rf ~/Library/Android/sdk/ndk/28.2.13676358
 ```
 
-Then reinstall via Android Studio → **Tools → SDK Manager → SDK Tools tab** → enable _Show Package Details_ → **NDK (Side by side) → 27.1.12297006** → Apply.
+Then reinstall via Android Studio → **Tools → SDK Manager → SDK Tools tab** → enable _Show Package Details_ → **NDK (Side by side) → 28.2.13676358** → Apply.
 
 ### CMake prefab ordering error after a clean
 

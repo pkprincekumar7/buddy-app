@@ -140,7 +140,7 @@ phone makers' changes. A real phone over USB comes closest, but it can't reach t
 
 ## 3. iOS, locally
 
-Already close to CI: CI boots an iPhone 17 on iOS 26.3 with Xcode 26.3, as the Mac has. Two
+Close to CI: both build with Xcode 27.3. CI boots an iPhone 17 on iOS 27.2; the Mac's is on iOS 26.3. Two
 things differ: the build, and CI's Reduce Motion, which step 1 turns on as CI does.
 
 1. Shut every simulator down, then boot the iPhone 17: the script runs on whichever one is

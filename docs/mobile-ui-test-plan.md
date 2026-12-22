@@ -495,7 +495,8 @@ native modules of its own.
 | A flow starts signed in | iOS keeps the Keychain across `clearState`, and the tokens are there | `clearKeychain` in `start.yaml` on iOS |
 | An old `API_URL` in the iOS build | Xcode reuses the pods' generated config | Clean the build after changing `ENVFILE`; check the URL in phase 0 |
 | The real `.env` used by mistake | `react-native-config` reads `.env` by default | Always build with `ENVFILE=.env.e2e`; `scripts/maestro.sh` does it |
-| The iOS build fails in CI with "Could not resolve package dependencies" | `expo-modules-jsi` is a Swift 6.2 package (`swift-tools-version: 6.2`); `macos-15`'s default Xcode 16.4 has Swift 6.1 | `maestro.yml` and `build-ios-ipa.yml` run on `macos-26` with Xcode 26.3 pinned (`DEVELOPER_DIR`), as locally. A newer Expo may need a newer Xcode: change both files together |
+| The iOS build fails in CI with "Could not resolve package dependencies" | `expo-modules-jsi` is a Swift 6.2 package (`swift-tools-version: 6.2`); `macos-15`'s default Xcode 16.4 has Swift 6.1 | `maestro.yml` and `build-ios-ipa.yml` run on `xcode-27` with Xcode 27.3 pinned (`DEVELOPER_DIR`), as locally. A newer Expo may need a newer Xcode: change both files together |
+| The iOS build fails in CI with `cannot convert value of type 'module<ExpoFont>'` (or "expected value in dictionary literal") in `ExpoModulesProvider.swift` | Expo SDK 59 names each module with a Swift 6.3 module selector (`ExpoFont::FontLoaderModule`); Xcode 26.3's Swift 6.2 can't parse it; Swift 6.3 came with Xcode 26.4 | Xcode 27.3 on the `xcode-27` image, the Mac's build (2026-12-22) |
 | A changed `.env.e2e` setting has no effect | `react-native-config` values are fixed at build time | Rebuild the test build (`MAESTRO_BUILD=release`, or Android's `MAESTRO_BUILD_ONLY=1`), not `MAESTRO_SKIP_BUILD` |
 
 ---
@@ -579,7 +580,7 @@ ones; unset, or anything but `true`, is off. No secrets.
 | Job | Runs on | What runs |
 |---|---|---|
 | `android` | `ubuntu-latest` | an API 35 x86_64 emulator (KVM on, `reactivecircus/android-emulator-runner`; its system image installed first, with 3 tries; on CI, another app's "isn't responding" dialog closed while the flows run), with the Release test build, built before the emulator starts |
-| `ios` | `macos-26`, Xcode 26.3 pinned (`DEVELOPER_DIR`) | the newest plain iPhone on the newest iOS no newer than that Xcode's simulator SDK (iOS 26.2 for Xcode 26.3; the image also has 26.4 and 26.5, from newer Xcodes), with the Release test build. Not `macos-15`: its default Xcode 16.4 can't build `expo-modules-jsi`, a Swift 6.2 package (the first CI run failed with "Could not resolve package dependencies") |
+| `ios` | `xcode-27`, Xcode 27.3 pinned (`DEVELOPER_DIR`) | the newest plain iPhone on the newest iOS no newer than that Xcode's simulator SDK (an iPhone 17 on iOS 27.2 for Xcode 27.3), with the Release test build. Expo SDK 59's generated provider needs Swift 6.3 (Xcode 26.4 or newer); `xcode-27` rather than `macos-26` so CI builds with the Mac's Xcode 27.3 |
 
 How it's wired, and why:
 
@@ -645,7 +646,7 @@ What this means for each job:
 
 Rules for both:
 
-- Use standard runners only (`ubuntu-latest`, `macos-26`), never a larger runner label, so the
+- Use standard runners only (`ubuntu-latest`, `xcode-27`), never a larger runner label, so the
   Maestro jobs are free in a public repository.
 - Before making the repository private, turn off the iOS variables (and decide on Android's
   weekly run); a run started while it's public stays free.

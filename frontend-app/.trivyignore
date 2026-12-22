@@ -28,3 +28,11 @@ CVE-2023-54404
 # jest, tailwindcss) — not included in the APK or IPA bundle.
 # Remove once picomatch publishes a fix.
 CVE-2026-112366
+
+# CVE-2026-124078 / GHSA-rwwr-mcmf-whxp: plist <5.0.1 uncontrolled recursion in the binary
+# property-list parser. Only via expo → @expo/config-plugins → xcode → simple-plist, which
+# edits the native project's own files at build time: not bundled into the APK or IPA.
+# The fix can't be forced: plist has no fixed 3.x release, 5.x is ES-module only, and
+# simple-plist (1.3.1, latest) loads plist ^3.0.5 with require().
+# Remove once simple-plist or xcode moves to plist >=5.0.1.
+CVE-2026-124078

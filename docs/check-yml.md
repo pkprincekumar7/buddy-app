@@ -43,7 +43,7 @@ detail, is in [ci-cd.md](ci-cd.md).
 | Frontend Browser Tests (Playwright, the shards' summary) | the four shards | `ubuntu-latest` | 10 | unless cancelled |
 | Frontend App Lint | — | `ubuntu-latest` | 20 | always |
 | Frontend App Tests (Jest) | Frontend App Lint | `ubuntu-latest` | 15 | always |
-| **Maestro** (calls `maestro.yml` once, smoke; its `android` job on `ubuntu-latest`, its `ios` job on `macos-26`) | Frontend App Lint | as called | 120 each | a platform is on when its `MAESTRO_*_SMOKE` is `true` (on the Monday run, only if its `MAESTRO_*_FULL_WEEKLY` isn't); the call passes `both`, or the one platform that's on, and is skipped when neither is |
+| **Maestro** (calls `maestro.yml` once, smoke; its `android` job on `ubuntu-latest`, its `ios` job on `xcode-27`) | Frontend App Lint | as called | 120 each | a platform is on when its `MAESTRO_*_SMOKE` is `true` (on the Monday run, only if its `MAESTRO_*_FULL_WEEKLY` isn't); the call passes `both`, or the one platform that's on, and is skipped when neither is |
 | Lambda@Edge Unit Tests | — | `ubuntu-latest` | 10 | always |
 | Terraform Lint | — | `ubuntu-latest` | 15 | always |
 | Terraform Test | — | `ubuntu-latest` | 15 | always |
@@ -125,7 +125,7 @@ needed: the app talks only to the stand-in API on the runner.
 | Job | Runs on | Steps, in order |
 |---|---|---|
 | `android` | `ubuntu-latest` | checkout; Java 17, Node 22; `yarn install`; Maestro (pinned, SHA-256 checked); the Release test build (x86_64 APK, `.env.e2e`); KVM; the API 35 system image (3 tries: the emulator runner's own download doesn't retry); an API 35 Pixel 7 emulator; install, start the stand-in API, run the flows one at a time, closing any other app's "isn't responding" dialog; after a failure, the runner's memory, any out-of-memory kills and the emulator's crash reports; upload the report |
-| `ios` | `macos-26`, Xcode 26.3 pinned (`DEVELOPER_DIR`) | checkout; Java 17, Node 22; `yarn install`; `pod install` (every time: it also copies Skia's frameworks); Maestro; boot the newest plain iPhone on the newest iOS no newer than Xcode's simulator SDK (iOS 26.2); the Release test build; the stand-in API; the flows; upload the report |
+| `ios` | `xcode-27`, Xcode 27.3 pinned (`DEVELOPER_DIR`) | checkout; Java 17, Node 22; `yarn install`; `pod install` (every time: it also copies Skia's frameworks); Maestro; boot the newest plain iPhone on the newest iOS no newer than Xcode's simulator SDK (an iPhone 17 on iOS 27.2); the Release test build; the stand-in API; the flows; upload the report |
 
 | Setting | Value |
 |---|---|
@@ -134,7 +134,7 @@ needed: the app talks only to the stand-in API on the runner.
 | Concurrency | per job: `maestro-<platform>-<suite>-<shard>-<ref>`. A newer smoke run cancels an older one; a second full run waits. The platforms never cancel each other, so a manual `both` run has them side by side. (No workflow-level group: in a called workflow `github.workflow` is the caller's, and a group built from it would clash with `check.yml`'s.) |
 | Permissions | `contents: read` only |
 | Artifacts | one a job, kept 7 days: `maestro-android-1` to `-3` (smoke set) or `-5` (every flow), `maestro-ios` (smoke set), `maestro-ios-1` to `-3` (every flow): the JUnit report, the stand-in's and the build's logs, and screenshots of failed flows |
-| Xcode | 26.3, as locally: `expo-modules-jsi` is a Swift 6.2 package, which `macos-15`'s default Xcode 16.4 can't build. When GitHub drops 26.3 from the image, raise it here and in `build-ios-ipa.yml` together |
+| Xcode | 27.3 (build 27C47), as locally: Expo SDK 59's generated `ExpoModulesProvider.swift` uses Swift 6.3 module selectors (`ExpoFont::FontLoaderModule`), so it needs Swift 6.3: Xcode 26.4 or newer (26.3 fails on it). 27.3 is on GitHub's `xcode-27` image and is the build the Mac uses. actionlint 1.7.12 doesn't know that label yet, so `.github/actionlint.yaml` lists it. When GitHub drops 27.3 from the image, raise it here and in `build-ios-ipa.yml` together |
 
 ## How long a run takes
 
@@ -157,7 +157,7 @@ With a smoke set on, it's the slowest job, so it decides when a pull request's c
 
 | | Public repository (buddy-app today) | Private repository |
 |---|---|---|
-| Standard runners (`ubuntu-latest`, `macos-26`) | free, no minute limit | a monthly allowance (GitHub Free: 2,000 min), then billed |
+| Standard runners (`ubuntu-latest`, `xcode-27`) | free, no minute limit | a monthly allowance (GitHub Free: 2,000 min), then billed |
 | macOS minutes | free | count about **10×** against the allowance |
 | A run started while public | free | — (making it private later doesn't charge earlier runs; wait for runs to finish first) |
 
