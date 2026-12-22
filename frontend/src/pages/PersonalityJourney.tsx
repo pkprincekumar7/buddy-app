@@ -171,7 +171,7 @@ function BuddyOrbScreen({
           }
           whileTap={isAnalyzing ? undefined : { scale: 0.94 }}
           className={cn(
-            'journey-orb-in relative focus:outline-none',
+            'journey-orb-in relative focus:outline-hidden',
             isAnalyzing ? 'cursor-default' : 'cursor-pointer',
           )}
           initial={false}
@@ -1839,7 +1839,7 @@ export default function PersonalityJourney() {
       {/* Ambient background blob */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
         <div
-          className="absolute left-1/2 top-1/2 h-[700px] w-[700px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+          className="absolute top-1/2 left-1/2 h-[700px] w-[700px] -translate-x-1/2 -translate-y-1/2 rounded-full"
           style={{
             background:
               'radial-gradient(circle, rgb(var(--constellation-teal-deep-rgb) / 0.35) 0%, transparent 60%)',

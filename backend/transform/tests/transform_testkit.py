@@ -49,6 +49,7 @@ from common.models import (
     PROGRESS_FLAGS,
     growth_inputs_id,
 )
+from common.mongo import MongoClient
 from common.uploads import Uploads, UploadsConfig
 from transform.app import main
 from transform.app.runtime import Runtime, TransformSettings
@@ -490,7 +491,7 @@ async def running(
         )
         audit: list[AuditEvent] = []
         owners = FakeOwners()
-        client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri, tz_aware=True)
+        client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri, tz_aware=True)
         runtime = Runtime(
             settings=configured,
             client=client,

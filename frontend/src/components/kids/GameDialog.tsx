@@ -121,7 +121,7 @@ export default function GameDialog({ power, best, onClose, onFinish }: GameDialo
         </div>
 
         {result && note ? (
-          <div className="relative px-1.5 pb-1 pt-3 text-center" role="status">
+          <div className="relative px-1.5 pt-3 pb-1 text-center" role="status">
             {WIN_DOTS.map((d, i) => (
               <span
                 key={i}
@@ -146,10 +146,10 @@ export default function GameDialog({ power, best, onClose, onFinish }: GameDialo
               You did it!
             </p>
             <p className="kids-win-time mt-2.5 flex items-baseline justify-center gap-2">
-              <span className="font-orbitron text-4xl font-bold leading-none md:text-[44px]">
+              <span className="font-orbitron text-4xl leading-none font-bold md:text-[44px]">
                 {result.secs.toFixed(1)}
               </span>
-              <span className="font-rajdhani text-base font-bold uppercase tracking-[0.18em] md:text-xl">
+              <span className="font-rajdhani text-base font-bold tracking-[0.18em] uppercase md:text-xl">
                 sec
               </span>
             </p>
@@ -178,7 +178,7 @@ export default function GameDialog({ power, best, onClose, onFinish }: GameDialo
           </div>
         ) : (
           <>
-            <p className="mb-4 mt-3.5 text-pretty text-[17px] font-bold leading-[1.3] text-kids-heading md:text-[21px]">
+            <p className="mt-3.5 mb-4 text-[17px] leading-[1.3] font-bold text-pretty text-kids-heading md:text-[21px]">
               {GAME_PLAY[power.game]}
             </p>
             <KidsGame key={round} game={power.game} onWin={win} />

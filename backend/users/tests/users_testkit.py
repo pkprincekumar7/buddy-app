@@ -33,6 +33,7 @@ from common.authz import Authorizer, AuthzConfig, AuthzEntry
 from common.events import topology
 from common.internal_client import InternalClient, ServiceTokenSigner, ServiceTokenVerifier
 from common.limiter import RateLimits
+from common.mongo import MongoClient
 from users.app import main
 from users.app.runtime import Runtime, UsersSettings
 
@@ -190,7 +191,7 @@ async def running(mongo_uri: str) -> AsyncIterator[Running]:
             EVENTS_QUEUE_URL=layout["queues"]["users"],
         )
         audit: list[AuditEvent] = []
-        client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri, tz_aware=True)
+        client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri, tz_aware=True)
         runtime = Runtime(
             settings=configured,
             client=client,

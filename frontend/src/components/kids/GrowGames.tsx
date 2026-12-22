@@ -158,7 +158,7 @@ function CatchGame({ cfg, onDone }: GrowGameProps) {
       ))}
       <span className="kids-game-basket" style={{ left: `${basket}%` }} />
       {left > CATCH_SECONDS - 3 && (
-        <p className="kids-game-caption bottom-auto top-1/2">Slide to move</p>
+        <p className="kids-game-caption top-1/2 bottom-auto">Slide to move</p>
       )}
     </div>
   );
@@ -223,7 +223,7 @@ function SortGame({ cfg, onDone }: GrowGameProps) {
       >
         {card?.text}
       </div>
-      <div className="absolute bottom-[5%] left-[5%] right-[5%] flex gap-3">
+      <div className="absolute right-[5%] bottom-[5%] left-[5%] flex gap-3">
         <button type="button" onClick={() => pick(false)} className="kids-game-side">
           ← {String(cfg.left)}
         </button>
@@ -313,7 +313,7 @@ function MemoryGame({ cfg, onDone }: GrowGameProps) {
       <Sky />
       <Bar value={best.current / MEMORY_TOP} />
       <Hud left={`Level ${level.current}`} right={'♥'.repeat(Math.max(0, lives.current))} />
-      <div className="absolute bottom-[16%] left-[12%] right-[12%] top-[18%] grid grid-cols-2 place-items-center gap-[6%]">
+      <div className="absolute top-[18%] right-[12%] bottom-[16%] left-[12%] grid grid-cols-2 place-items-center gap-[6%]">
         {pads.map((p, j) => (
           <button
             key={p}
@@ -464,7 +464,7 @@ function DashGame({ cfg, onDone }: GrowGameProps) {
           {o.text}
         </button>
       ))}
-      <div className="pointer-events-none absolute bottom-[5%] left-[5%] right-[5%] flex flex-wrap justify-center gap-1.5">
+      <div className="pointer-events-none absolute right-[5%] bottom-[5%] left-[5%] flex flex-wrap justify-center gap-1.5">
         {picked.current.slice(-5).map((p, j) => (
           <span key={`${j}-${p.text}`} className="kids-game-chip">
             {p.text}
@@ -646,7 +646,7 @@ function SparkGame({ cfg, onDone }: GrowGameProps) {
           );
         })}
       </svg>
-      <p className={cn('kids-game-caption', strokes.length === 0 && 'bottom-auto top-1/2')}>
+      <p className={cn('kids-game-caption', strokes.length === 0 && 'top-1/2 bottom-auto')}>
         {strokes.length === 0 ? 'Paint here' : 'New stroke, new colour'}
       </p>
     </div>

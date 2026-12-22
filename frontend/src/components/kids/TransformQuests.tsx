@@ -49,13 +49,13 @@ export default function TransformQuests({
     return (
       <div className="mx-auto max-w-4xl">
         <section className="kids-enter-up text-center">
-          <p className="text-xs font-bold uppercase tracking-[0.3em] text-kids-area md:text-sm">
+          <p className="text-xs font-bold tracking-[0.3em] text-kids-area uppercase md:text-sm">
             Your quests
           </p>
-          <h1 className="mt-3 font-orbitron text-[clamp(28px,4vw,44px)] font-black leading-tight text-kids-text md:text-[clamp(34px,4.8vw,53px)]">
+          <h1 className="mt-3 font-orbitron text-[clamp(28px,4vw,44px)] leading-tight font-black text-kids-text md:text-[clamp(34px,4.8vw,53px)]">
             {interest ? 'Add another one' : 'What are you into?'}
           </h1>
-          <p className="mx-auto mt-3 max-w-[520px] text-pretty text-[17px] font-semibold leading-snug text-kids-body md:text-xl">
+          <p className="mx-auto mt-3 max-w-[520px] text-[17px] leading-snug font-semibold text-pretty text-kids-body md:text-xl/7">
             {interest
               ? 'Pick what else you are into. You get new quests for it.'
               : 'Pick one. You get quests for it.'}
@@ -95,13 +95,13 @@ export default function TransformQuests({
   return (
     <div className="mx-auto max-w-4xl">
       <section className="kids-enter-up">
-        <p className="text-xs font-bold uppercase tracking-[0.3em] text-kids-area md:text-sm">
+        <p className="text-xs font-bold tracking-[0.3em] text-kids-area uppercase md:text-sm">
           {interest.label}
         </p>
-        <h1 className="mt-2.5 font-orbitron text-[clamp(28px,4vw,44px)] font-black leading-[1.08] text-kids-text md:text-[clamp(34px,4.8vw,53px)]">
+        <h1 className="mt-2.5 font-orbitron text-[clamp(28px,4vw,44px)] leading-[1.08] font-black text-kids-text md:text-[clamp(34px,4.8vw,53px)]">
           Your quests
         </h1>
-        <p className="mt-2.5 text-[17px] font-semibold leading-snug text-kids-body md:text-xl">
+        <p className="mt-2.5 text-[17px] leading-snug font-semibold text-kids-body md:text-xl/7">
           Do it for real, then tap the big button.
         </p>
       </section>
@@ -125,7 +125,7 @@ export default function TransformQuests({
               className={cn('kids-interest-chip', on && 'kids-interest-chip-on')}
             >
               <span className="font-orbitron text-[15px] font-black md:text-lg">{it.label}</span>
-              <span className="font-rajdhani text-xs font-bold uppercase tracking-[0.08em] md:text-sm">
+              <span className="font-rajdhani text-xs font-bold tracking-[0.08em] uppercase md:text-sm">
                 {key === quests.default_interest ? 'From your parent' : 'You added'}
               </span>
             </button>
@@ -166,11 +166,11 @@ export default function TransformQuests({
                     <span className="sr-only">Quest </span>
                     {i + 1}
                   </span>
-                  <h2 className="min-w-0 font-orbitron text-lg font-black leading-tight text-kids-text md:text-2xl">
+                  <h2 className="min-w-0 font-orbitron text-lg leading-tight font-black text-kids-text md:text-2xl/8">
                     {q.title}
                   </h2>
                 </div>
-                <p className="mt-2.5 text-pretty text-[17px] font-semibold leading-[1.4] text-kids-how md:text-xl">
+                <p className="mt-2.5 text-[17px] leading-[1.4] font-semibold text-pretty text-kids-how md:text-xl/7">
                   {q.how}
                 </p>
                 <div

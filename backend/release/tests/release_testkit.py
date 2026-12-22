@@ -49,6 +49,7 @@ from common.models import (
     PROGRESS_FLAGS,
     growth_inputs_id,
 )
+from common.mongo import MongoClient
 from release.app import main
 from release.app.runtime import ReleaseSettings, Runtime
 
@@ -470,7 +471,7 @@ async def running(mongo_uri: str, *, llm_hourly_limit: int = 200) -> AsyncIterat
         )
         audit: list[AuditEvent] = []
         owners = FakeOwners()
-        client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri, tz_aware=True)
+        client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri, tz_aware=True)
         runtime = Runtime(
             settings=configured,
             client=client,

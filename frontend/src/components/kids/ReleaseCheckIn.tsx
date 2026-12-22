@@ -40,13 +40,13 @@ export default function ReleaseCheckIn({ activity, day, sending, send }: Release
   return (
     <div className="mx-auto max-w-[1000px]">
       <section className="text-center">
-        <p className="text-xs font-bold uppercase tracking-[0.3em] text-kids-area md:text-sm">
+        <p className="text-xs font-bold tracking-[0.3em] text-kids-area uppercase md:text-sm">
           Daily check-in
         </p>
-        <h1 className="mt-3 font-orbitron text-[clamp(28px,4vw,44px)] font-black leading-tight text-kids-text md:text-[clamp(34px,4.8vw,53px)]">
+        <h1 className="mt-3 font-orbitron text-[clamp(28px,4vw,44px)] leading-tight font-black text-kids-text md:text-[clamp(34px,4.8vw,53px)]">
           How do you feel today?
         </h1>
-        <p className="mx-auto mt-3 max-w-xl text-[17px] font-semibold leading-snug text-kids-body md:text-xl">
+        <p className="mx-auto mt-3 max-w-xl text-[17px] leading-snug font-semibold text-kids-body md:text-xl/7">
           There is no wrong answer.
         </p>
       </section>

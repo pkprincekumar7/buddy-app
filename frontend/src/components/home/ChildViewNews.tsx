@@ -46,7 +46,7 @@ export default function ChildViewNews({ child }: { child: Child }) {
       </div>
       {wins.length > 0 && (
         <div className="mt-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
             {child.name} wants to show you
           </p>
           <ul className="mt-2 grid gap-2">
@@ -62,7 +62,7 @@ export default function ChildViewNews({ child }: { child: Child }) {
       )}
       {logged.length > 0 && (
         <div className="mt-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
             Quests
           </p>
           <ul className="mt-2 grid gap-2">

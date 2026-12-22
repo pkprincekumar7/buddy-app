@@ -1,6 +1,6 @@
 # frontend — Coding Standards
 
-React 19 + Vite + TypeScript + Tailwind CSS 3 + shadcn/radix-ui + `@tanstack/react-query` +
+React 19 + Vite + TypeScript + Tailwind CSS 4 + shadcn/radix-ui + `@tanstack/react-query` +
 `react-router` + `framer-motion` + `next-themes`, on Node 22. `../frontend-app` is a React Native
 port of this app, kept feature-for-feature in sync: a change here is carried over there (see
 `../frontend-app/CLAUDE.md`). These are the standards to follow when writing or editing code in

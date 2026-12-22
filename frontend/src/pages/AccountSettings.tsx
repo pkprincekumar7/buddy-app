@@ -172,7 +172,7 @@ export default function AccountSettings() {
         onSubmit={(ev) => {
           void onSave(ev);
         }}
-        className="border-edge space-y-4 rounded-2xl bg-card p-6"
+        className="space-y-4 rounded-2xl bg-card p-6 border-edge"
       >
         <h2 className="text-lg font-semibold text-foreground">Profile</h2>
         {NAMES.map(({ field, label, autoComplete, required }) => (
@@ -194,7 +194,7 @@ export default function AccountSettings() {
           </div>
         ))}
         <fieldset className="space-y-2">
-          <legend className="mb-1 text-sm text-foreground">
+          <legend className="mb-3 text-sm text-foreground">
             Address <span className="text-muted-foreground">(optional)</span>
           </legend>
           {ADDRESS.map((field, index) => (
@@ -215,7 +215,7 @@ export default function AccountSettings() {
         </Button>
       </form>
 
-      <section className="border-edge space-y-3 rounded-2xl bg-card p-6">
+      <section className="space-y-3 rounded-2xl bg-card p-6 border-edge">
         <h2 className="text-lg font-semibold text-foreground">Sign out of all devices</h2>
         <p className="text-sm text-muted-foreground">
           Ends every session of this account, on this device and any other. You'll sign in again
@@ -245,7 +245,7 @@ export default function AccountSettings() {
         </AlertDialog>
       </section>
 
-      <section className="border-edge space-y-3 rounded-2xl bg-card p-6">
+      <section className="space-y-3 rounded-2xl bg-card p-6 border-edge">
         <h2 className="text-lg font-semibold text-foreground">Delete account</h2>
         <p className="text-sm text-muted-foreground">
           Deletes this account and everything in it: your children, their answers, plans and

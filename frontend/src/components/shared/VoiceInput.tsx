@@ -232,7 +232,7 @@ export default function VoiceInput({
       className={
         buttonClassName ??
         cn(
-          'h-10 w-10 flex-shrink-0 rounded-xl',
+          'h-10 w-10 shrink-0 rounded-xl',
           isRecording
             ? 'bg-error-medium hover:bg-error-strong'
             : isTranscribing

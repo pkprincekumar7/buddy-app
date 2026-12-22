@@ -238,7 +238,7 @@ function Tab({
       role="tab"
       aria-selected={on}
       onClick={onClick}
-      className="flex items-center whitespace-nowrap font-bold uppercase"
+      className="flex items-center font-bold whitespace-nowrap uppercase"
       style={{
         gap: 8,
         padding: '8px 16px',
@@ -297,7 +297,7 @@ function WorldResult({ world }: { world: WorldSummary }) {
   return (
     <>
       <div className="flex flex-wrap items-center" style={{ gap: 18 }}>
-        <div className="relative flex-shrink-0" style={{ width: 92, height: 92 }}>
+        <div className="relative shrink-0" style={{ width: 92, height: 92 }}>
           <div
             className="absolute inset-0 rounded-full"
             style={{
@@ -487,7 +487,7 @@ function Recommendation({
           </span>
           {tag && (
             <span
-              className="whitespace-nowrap font-bold uppercase"
+              className="font-bold whitespace-nowrap uppercase"
               style={{
                 padding: '2px 8px',
                 borderRadius: 999,
@@ -697,7 +697,7 @@ export default function GrowthAreaSheet({
 
         <div className="flex items-center gap-3">
           <div
-            className="flex flex-shrink-0 items-center justify-center rounded-full"
+            className="flex shrink-0 items-center justify-center rounded-full"
             style={{
               width: 38,
               height: 38,
@@ -719,7 +719,7 @@ export default function GrowthAreaSheet({
           </div>
           <div>
             <div
-              className="whitespace-nowrap font-bold uppercase"
+              className="font-bold whitespace-nowrap uppercase"
               style={{
                 letterSpacing: '.34em',
                 fontSize: 9.5,
@@ -996,7 +996,7 @@ export default function GrowthAreaSheet({
                 />
               ))}
               <div
-                className="whitespace-nowrap font-bold"
+                className="font-bold whitespace-nowrap"
                 style={{
                   fontSize: 11,
                   letterSpacing: '.16em',
@@ -1018,7 +1018,7 @@ export default function GrowthAreaSheet({
                 style={{ gap: 14 }}
               >
                 <div
-                  className="flex-shrink-0 font-orbitron"
+                  className="shrink-0 font-orbitron"
                   style={{
                     fontWeight: 700,
                     fontSize: 26,

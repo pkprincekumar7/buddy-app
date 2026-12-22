@@ -298,10 +298,10 @@ export default function ChildProfileStep({
       transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
       className="mx-auto max-w-lg"
     >
-      <div className="border-edge space-y-6 rounded-2xl bg-card p-6 sm:p-8">
+      <div className="space-y-6 rounded-2xl bg-card p-6 border-edge sm:p-8">
         {/* Header */}
         <div className="space-y-1 text-center">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
+          <p className="text-[11px] font-semibold tracking-[0.16em] text-primary uppercase">
             Let's start with the basics
           </p>
           <h2 className="text-2xl font-bold text-foreground">Tell us about your child</h2>
@@ -315,7 +315,7 @@ export default function ChildProfileStep({
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-primary/40 bg-surface-elevated transition-colors hover:border-primary/70 focus:outline-none focus:ring-2 focus:ring-primary/30"
+            className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-primary/40 bg-surface-elevated transition-colors hover:border-primary/70 focus:ring-2 focus:ring-primary/30 focus:outline-hidden"
           >
             {photoPreview ? (
               <img src={photoPreview} alt="Profile photo" className="h-full w-full object-cover" />
@@ -324,7 +324,7 @@ export default function ChildProfileStep({
                 className={cn(
                   'flex h-full w-full items-center justify-center',
                   selected.bg,
-                  'select-none text-4xl',
+                  'text-4xl select-none',
                 )}
               >
                 {selected.emoji}
@@ -332,7 +332,7 @@ export default function ChildProfileStep({
             ) : (
               <div className="pointer-events-none flex flex-col items-center gap-0.5">
                 <Camera className="h-6 w-6 text-primary" />
-                <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="mt-0.5 text-[9px] font-semibold tracking-wider text-muted-foreground uppercase">
                   Add Photo
                 </span>
                 <span className="text-[11px] text-muted-foreground">or pick an avatar</span>
@@ -362,17 +362,17 @@ export default function ChildProfileStep({
         {/* Avatar picker */}
         <div className="border-edge-faint space-y-3 rounded-xl bg-surface-elevated/40 p-4">
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
               <span className="text-base">🎭</span> Or pick an avatar
             </span>
-            <div className="border-edge-md flex overflow-hidden rounded-lg">
+            <div className="flex overflow-hidden rounded-lg border-edge-md">
               {(['boy', 'girl'] as const).map((g) => (
                 <button
                   key={g}
                   type="button"
                   onClick={() => setAvatarTab(g)}
                   className={cn(
-                    'px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors',
+                    'px-3 py-1 text-[10px] font-bold tracking-wider uppercase transition-colors',
                     avatarTab === g
                       ? 'bg-primary text-primary-foreground'
                       : 'text-muted-foreground hover:text-foreground',
@@ -397,7 +397,7 @@ export default function ChildProfileStep({
                   setPhotoPreview(null);
                 }}
                 className={cn(
-                  'flex flex-col items-center gap-2 rounded-xl border p-3 transition-all focus:outline-none',
+                  'flex flex-col items-center gap-2 rounded-xl border p-3 transition-all focus:outline-hidden',
                   form.avatarId === av.id
                     ? 'border-primary bg-primary/10 ring-1 ring-primary/30'
                     : 'border-c-edge bg-surface-elevated hover:border-primary/40',
@@ -407,7 +407,7 @@ export default function ChildProfileStep({
                   className={cn(
                     'relative flex h-14 w-14 items-center justify-center rounded-full',
                     av.bg,
-                    'select-none text-2xl',
+                    'text-2xl select-none',
                   )}
                 >
                   {av.emoji}
@@ -415,7 +415,7 @@ export default function ChildProfileStep({
                     <motion.div
                       initial={{ scale: 0 }}
                       animate={{ scale: 1 }}
-                      className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-primary shadow-md"
+                      className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-primary shadow-md"
                     >
                       <Check className="h-3 w-3 text-white" />
                     </motion.div>
@@ -434,7 +434,7 @@ export default function ChildProfileStep({
         {/* Divider */}
         <div className="flex items-center gap-3">
           <div className="bg-ghost-light h-px flex-1" />
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
             About your child
           </span>
           <div className="bg-ghost-light h-px flex-1" />
@@ -447,7 +447,7 @@ export default function ChildProfileStep({
             <div className="space-y-1.5">
               <label
                 htmlFor={`${fieldId}-name`}
-                className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+                className="block text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
               >
                 Child's Name <span className="text-primary">*</span>
               </label>
@@ -458,7 +458,7 @@ export default function ChildProfileStep({
                 onChange={(e) => setField('name', e.target.value)}
                 placeholder="Arjun"
                 className={cn(
-                  'w-full rounded-xl border bg-surface-input px-4 py-2.5 text-sm text-foreground outline-none ring-primary/40 transition-all placeholder:text-muted-foreground/40 focus:ring-1',
+                  'w-full rounded-xl border bg-surface-input px-4 py-2.5 text-sm text-foreground ring-primary/40 outline-hidden transition-all placeholder:text-muted-foreground/40 focus:ring-1',
                   errors.name ? 'border-error/50' : 'border-c-md',
                 )}
               />
@@ -468,7 +468,7 @@ export default function ChildProfileStep({
             <div className="space-y-1.5">
               <label
                 htmlFor={`${fieldId}-age`}
-                className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+                className="block text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
               >
                 Age <span className="text-primary">*</span>
               </label>
@@ -482,7 +482,7 @@ export default function ChildProfileStep({
                 min={8}
                 max={30}
                 className={cn(
-                  'w-full rounded-xl border bg-surface-input px-4 py-2.5 text-sm text-foreground outline-none ring-primary/40 transition-all placeholder:text-muted-foreground/40 focus:ring-1',
+                  'w-full rounded-xl border bg-surface-input px-4 py-2.5 text-sm text-foreground ring-primary/40 outline-hidden transition-all placeholder:text-muted-foreground/40 focus:ring-1',
                   errors.age ? 'border-error/50' : 'border-c-md',
                 )}
               />
@@ -494,7 +494,7 @@ export default function ChildProfileStep({
           <div className="space-y-1.5">
             <p
               id={`${fieldId}-gender`}
-              className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+              className="block text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
             >
               Gender <span className="text-primary">*</span>
             </p>
@@ -527,10 +527,10 @@ export default function ChildProfileStep({
           <div className="space-y-1.5">
             <label
               htmlFor={`${fieldId}-school`}
-              className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+              className="block text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
             >
               School{' '}
-              <span className="font-normal normal-case tracking-normal text-muted-foreground">
+              <span className="font-normal tracking-normal text-muted-foreground normal-case">
                 (optional)
               </span>
             </label>
@@ -539,7 +539,7 @@ export default function ChildProfileStep({
               value={form.school}
               onChange={(e) => setField('school', e.target.value)}
               placeholder="Greenfield International"
-              className="border-edge-md w-full rounded-xl bg-surface-input px-4 py-2.5 text-sm text-foreground outline-none ring-primary/40 transition-all placeholder:text-muted-foreground/40 focus:ring-1"
+              className="w-full rounded-xl bg-surface-input px-4 py-2.5 text-sm text-foreground ring-primary/40 outline-hidden transition-all border-edge-md placeholder:text-muted-foreground/40 focus:ring-1"
             />
           </div>
         </div>

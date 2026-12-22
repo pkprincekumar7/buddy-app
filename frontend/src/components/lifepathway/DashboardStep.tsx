@@ -140,7 +140,7 @@ export default function DashboardStep({
         </div>
         <div className="flex items-center gap-2.5">
           <div
-            className="whitespace-nowrap rounded-full px-4 py-2.5"
+            className="rounded-full px-4 py-2.5 whitespace-nowrap"
             style={{
               border: '1px solid rgb(var(--constellation-cyan-rgb) / .2)',
               fontWeight: 700,
@@ -153,7 +153,7 @@ export default function DashboardStep({
             {doneCount}/9 earned
           </div>
           <div
-            className="whitespace-nowrap rounded-full px-4 py-2.5"
+            className="rounded-full px-4 py-2.5 whitespace-nowrap"
             style={{
               border: '1px solid rgb(var(--constellation-gold-rgb) / .24)',
               fontWeight: 700,
@@ -576,7 +576,7 @@ export default function DashboardStep({
             {t(plan.metric)}
           </div>
           <div
-            className="whitespace-nowrap font-orbitron"
+            className="font-orbitron whitespace-nowrap"
             style={{
               fontWeight: 700,
               fontSize: 17,
@@ -692,7 +692,7 @@ function ActivityCard({
         style={{ cursor: 'pointer' }}
       >
         <div
-          className="flex h-[22px] w-[22px] flex-shrink-0 items-center justify-center rounded-full"
+          className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full"
           style={{
             border: `1px solid ${on ? 'hsl(var(--success-bright) / .55)' : 'rgb(var(--constellation-cyan-rgb) / .2)'}`,
             background: on
@@ -763,7 +763,7 @@ function ActivityCard({
           </div>
         </div>
         <div
-          className="hidden h-[30px] w-[30px] flex-shrink-0 items-center justify-center rounded-full sm:flex"
+          className="hidden h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full sm:flex"
           style={{
             border: '1px solid rgb(var(--constellation-cyan-rgb) / .22)',
             background: 'rgb(var(--constellation-void-rgb) / .7)',
@@ -788,7 +788,7 @@ function ActivityCard({
       </button>
 
       {isOpen && (
-        <div className="flex flex-col gap-3.5 px-[18px] pb-[18px] pt-0.5">
+        <div className="flex flex-col gap-3.5 px-[18px] pt-0.5 pb-[18px]">
           <div
             style={{
               fontSize: 13,
@@ -1089,7 +1089,7 @@ function ActivityField({
           <button
             type="button"
             onClick={() => progress.incCount(key, step)}
-            className="ml-auto whitespace-nowrap rounded-full px-4 py-2"
+            className="ml-auto rounded-full px-4 py-2 whitespace-nowrap"
             style={{
               cursor: 'pointer',
               border: '1px solid rgb(var(--constellation-gold-rgb) / .35)',
@@ -1127,7 +1127,7 @@ function ActivityField({
               type="button"
               onClick={() => progress.removePhoto(key, i)}
               aria-label="Remove photo"
-              className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full"
+              className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full"
               style={{
                 cursor: 'pointer',
                 background: 'rgb(var(--constellation-void-rgb) / .9)',

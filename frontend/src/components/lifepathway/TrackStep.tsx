@@ -132,7 +132,7 @@ export default function TrackStep({
         </div>
         <div className="flex items-center gap-2.5">
           <div
-            className="whitespace-nowrap rounded-full px-4 py-2.5"
+            className="rounded-full px-4 py-2.5 whitespace-nowrap"
             style={{
               border: '1px solid rgb(var(--constellation-cyan-rgb) / .2)',
               fontWeight: 700,
@@ -145,7 +145,7 @@ export default function TrackStep({
             {trDoneCount}/{steps.length} steps done
           </div>
           <div
-            className="whitespace-nowrap rounded-full px-4 py-2.5"
+            className="rounded-full px-4 py-2.5 whitespace-nowrap"
             style={{
               border: '1px solid rgb(var(--constellation-gold-rgb) / .24)',
               fontWeight: 700,
@@ -179,7 +179,7 @@ export default function TrackStep({
                 ref={k === activeIdx ? activeRailBtnRef : undefined}
                 type="button"
                 onClick={() => progress.setTrStep(k)}
-                className="flex w-[62px] flex-shrink-0 flex-col items-center gap-2.5 sm:w-auto sm:min-w-0 sm:flex-1 sm:flex-shrink"
+                className="flex w-[62px] shrink-0 flex-col items-center gap-2.5 sm:w-auto sm:min-w-0 sm:flex-1 sm:shrink"
                 style={{ cursor: 'pointer' }}
               >
                 <div className="flex w-full items-center">
@@ -192,7 +192,7 @@ export default function TrackStep({
                     }}
                   />
                   <div
-                    className="flex h-[26px] w-[26px] flex-shrink-0 items-center justify-center rounded-full"
+                    className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full"
                     style={{
                       border: `1.5px solid ${cl}`,
                       background: done
@@ -527,7 +527,7 @@ function TrackPhotoImport({
               type="button"
               onClick={() => progress.removePhoto(upKey, i)}
               aria-label="Remove photo"
-              className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full"
+              className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full"
               style={{
                 cursor: 'pointer',
                 background: 'rgb(var(--constellation-void-rgb) / .9)',

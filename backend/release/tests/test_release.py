@@ -556,7 +556,9 @@ def test_the_lifespan_shares_one_runtime_and_reports_job_metrics(
         assert main.app.state.runtime is None and main._reporting is None
         from pymongo import AsyncMongoClient
 
-        client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri)
+        from common.mongo import MongoClient
+
+        client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri)
         assert {
             "observations",
             "jobs",

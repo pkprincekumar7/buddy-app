@@ -15,7 +15,8 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pymongo import AsyncMongoClient
+
+from common.mongo import MongoClient
 
 AppEnv = Literal["local", "dev", "sbx", "stg", "prod"]
 # The environments real users reach, where unsafe settings refuse to start (AUTH-07).
@@ -166,8 +167,9 @@ class ServiceSettings(BaseSettings):
             **self.valkey_options(),
         )
 
-    def mongo_client(self, **kwargs: Any) -> AsyncMongoClient[dict[str, Any]]:
-        """The service's MongoDB client, with the shared pool limit and UTC-aware dates."""
+    def mongo_client(self, **kwargs: Any) -> MongoClient:
+        """The service's MongoDB client: the shared pool limit, UTC-aware dates, and snapshot
+        transactions (`common.mongo`)."""
         options: dict[str, Any] = {
             "maxPoolSize": self.mongodb_max_pool_size,
             "tz_aware": True,
@@ -180,4 +182,4 @@ class ServiceSettings(BaseSettings):
             "socketTimeoutMS": 30_000,
             **kwargs,
         }
-        return AsyncMongoClient(self.mongodb_uri, **options)
+        return MongoClient(self.mongodb_uri, **options)

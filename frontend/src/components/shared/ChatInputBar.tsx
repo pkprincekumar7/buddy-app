@@ -49,7 +49,7 @@ export default function ChatInputBar({
       {/* VoiceInput off-screen — logic only, triggered programmatically via voiceButtonRef.
           Inert: hidden from screen readers and out of the Tab order (its button is clicked by
           code, never by a person). */}
-      <div aria-hidden="true" inert className="fixed -left-[9999px] -top-[9999px] h-px w-px">
+      <div aria-hidden="true" inert className="fixed -top-[9999px] -left-[9999px] h-px w-px">
         <VoiceInput
           isRecording={isRecording}
           setIsRecording={setIsRecording}
@@ -81,7 +81,7 @@ export default function ChatInputBar({
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="sentences"
-            className="min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:font-light placeholder:text-white/85 disabled:cursor-not-allowed sm:text-lg md:text-xl"
+            className="min-w-0 flex-1 bg-transparent text-base text-white outline-hidden placeholder:font-light placeholder:text-white/85 disabled:cursor-not-allowed sm:text-lg md:text-xl"
           />
 
           {showSend ? (

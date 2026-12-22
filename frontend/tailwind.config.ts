@@ -2,11 +2,23 @@ import type { Config } from 'tailwindcss';
 import tailwindcssAnimate from 'tailwindcss-animate';
 
 const config: Config = {
-  darkMode: ['class'],
+  darkMode: 'class',
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       fontFamily: {
+        // Tailwind 3's default body font. Tailwind 4.3's default starts -apple-system,
+        // BlinkMacSystemFont, 'Segoe UI', Roboto…, which renders differently and, on Linux and
+        // some Android browsers, picks another font.
+        sans: [
+          'ui-sans-serif',
+          'system-ui',
+          'sans-serif',
+          '"Apple Color Emoji"',
+          '"Segoe UI Emoji"',
+          '"Segoe UI Symbol"',
+          '"Noto Color Emoji"',
+        ],
         orbitron: ['Orbitron', 'sans-serif'],
         rajdhani: ['Rajdhani', 'sans-serif'],
         barlow: ['Barlow', 'sans-serif'],

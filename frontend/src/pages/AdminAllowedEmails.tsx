@@ -104,7 +104,7 @@ function AccountRow({
           size="icon"
           className={
             account.locked
-              ? 'hover:bg-ghost h-7 w-7 text-muted-foreground hover:text-foreground'
+              ? 'h-7 w-7 text-muted-foreground hover:bg-ghost hover:text-foreground'
               : 'h-7 w-7 text-error hover:bg-error/10 hover:text-error'
           }
           disabled={busy}
@@ -309,7 +309,7 @@ export default function AdminAllowedEmails() {
           </div>
 
           {/* Search */}
-          <Card className="border-edge bg-card">
+          <Card className="bg-card border-edge">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-foreground">
                 Look up an email
@@ -348,7 +348,7 @@ export default function AdminAllowedEmails() {
                 <p className="mt-2 text-sm text-muted-foreground">Not found in allowlist.</p>
               )}
               {searchResult && searchResult !== 'not_found' && (
-                <div className="border-edge bg-ghost mt-3 flex items-center justify-between rounded-lg border px-3 py-2">
+                <div className="mt-3 flex items-center justify-between rounded-lg border bg-ghost px-3 py-2 border-edge">
                   <div className="flex items-center gap-2">
                     <Mail className="h-4 w-4 text-primary" />
                     <span className="text-sm text-foreground">{searchResult.email_hint}</span>
@@ -372,7 +372,7 @@ export default function AdminAllowedEmails() {
           </Card>
 
           {/* List */}
-          <Card className="border-edge bg-card">
+          <Card className="bg-card border-edge">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center justify-between text-sm font-medium text-foreground">
                 <span>All allowed emails</span>
@@ -397,7 +397,7 @@ export default function AdminAllowedEmails() {
                   {data.items.map((item) => (
                     <li
                       key={item.key}
-                      className="hover:bg-ghost flex items-center justify-between px-5 py-3 transition-colors"
+                      className="flex items-center justify-between px-5 py-3 transition-colors hover:bg-ghost"
                     >
                       <div className="flex min-w-0 items-center gap-2">
                         <Mail className="h-4 w-4 shrink-0 text-primary" />
@@ -424,7 +424,7 @@ export default function AdminAllowedEmails() {
               )}
 
               {totalPages > 1 && (
-                <div className="border-edge flex items-center justify-between border-t px-5 py-3">
+                <div className="flex items-center justify-between border-t px-5 py-3 border-edge">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -461,7 +461,7 @@ export default function AdminAllowedEmails() {
           </p>
 
           {/* User search */}
-          <Card className="border-edge bg-card">
+          <Card className="bg-card border-edge">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-foreground">Look up a user</CardTitle>
             </CardHeader>
@@ -498,7 +498,7 @@ export default function AdminAllowedEmails() {
                 <p className="mt-2 text-sm text-muted-foreground">No registered user found.</p>
               )}
               {userSearchResult && userSearchResult !== 'not_found' && (
-                <div className="border-edge bg-ghost mt-3 flex items-center justify-between rounded-lg border px-3 py-2">
+                <div className="mt-3 flex items-center justify-between rounded-lg border bg-ghost px-3 py-2 border-edge">
                   <AccountRow
                     account={userSearchResult}
                     name={names?.get(userSearchResult.id)}
@@ -512,7 +512,7 @@ export default function AdminAllowedEmails() {
           </Card>
 
           {/* Registered Users list */}
-          <Card className="border-edge bg-card">
+          <Card className="bg-card border-edge">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center justify-between text-sm font-medium text-foreground">
                 <span>All registered users</span>
@@ -537,7 +537,7 @@ export default function AdminAllowedEmails() {
                   {usersData.items.map((account) => (
                     <li
                       key={account.id}
-                      className="hover:bg-ghost flex items-center justify-between px-5 py-3 transition-colors"
+                      className="flex items-center justify-between px-5 py-3 transition-colors hover:bg-ghost"
                     >
                       <AccountRow
                         account={account}
@@ -552,7 +552,7 @@ export default function AdminAllowedEmails() {
               )}
 
               {usersTotalPages > 1 && (
-                <div className="border-edge flex items-center justify-between border-t px-5 py-3">
+                <div className="flex items-center justify-between border-t px-5 py-3 border-edge">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -585,7 +585,7 @@ export default function AdminAllowedEmails() {
 
       {/* Add email dialog */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent className="border-edge bg-card sm:max-w-md">
+        <DialogContent className="bg-card border-edge sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-foreground">Add email to allowlist</DialogTitle>
           </DialogHeader>
@@ -617,7 +617,7 @@ export default function AdminAllowedEmails() {
 
       {/* Delete confirm */}
       <AlertDialog open={deleteDialog.open} onOpenChange={(o) => !o && deleteDialog.close()}>
-        <AlertDialogContent className="border-edge bg-card">
+        <AlertDialogContent className="bg-card border-edge">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-foreground">Remove from allowlist?</AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground">
@@ -640,7 +640,7 @@ export default function AdminAllowedEmails() {
 
       {/* Lock / unlock confirm */}
       <AlertDialog open={lockDialog.open} onOpenChange={(o) => !o && lockDialog.close()}>
-        <AlertDialogContent className="border-edge bg-card">
+        <AlertDialogContent className="bg-card border-edge">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-foreground">
               {lockDialog.target?.locked ? 'Unlock user?' : 'Lock user?'}
@@ -678,7 +678,7 @@ export default function AdminAllowedEmails() {
 
       {/* Role change confirm */}
       <AlertDialog open={roleDialog.open} onOpenChange={(o) => !o && roleDialog.close()}>
-        <AlertDialogContent className="border-edge bg-card">
+        <AlertDialogContent className="bg-card border-edge">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-foreground">
               {roleDialog.target?.role === 'admin' ? 'Make admin?' : 'Make parent?'}

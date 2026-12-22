@@ -29,7 +29,7 @@ export default function WelcomePhase({ onContinue, isAuthenticated, user }: Welc
       transition={{ duration: 0.55, ease: 'easeOut' }}
       className="mx-auto max-w-lg"
     >
-      <div className="border-edge space-y-6 rounded-2xl bg-card p-8 text-center sm:p-10">
+      <div className="space-y-6 rounded-2xl bg-card p-8 text-center border-edge sm:p-10">
         {/* Buddy logo — solid teal filled circle with white sprout */}
         <motion.div
           initial={{ scale: 0, opacity: 0 }}
@@ -67,7 +67,7 @@ export default function WelcomePhase({ onContinue, isAuthenticated, user }: Welc
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.35, duration: 0.5 }}
-            className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary"
+            className="text-[11px] font-semibold tracking-[0.16em] text-primary uppercase"
           >
             Welcome to your growth journey
           </motion.p>
@@ -75,7 +75,7 @@ export default function WelcomePhase({ onContinue, isAuthenticated, user }: Welc
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.5, duration: 0.55, ease: 'easeOut' }}
-            className="text-3xl font-bold leading-tight text-foreground sm:text-4xl"
+            className="text-3xl leading-tight font-bold text-foreground sm:text-4xl/10"
           >
             Hey {firstName}! 👋
             <br />
@@ -109,7 +109,7 @@ export default function WelcomePhase({ onContinue, isAuthenticated, user }: Welc
               initial={{ opacity: 0, scale: 0.88 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ delay: 1.0 + i * 0.1, duration: 0.35, ease: 'easeOut' }}
-              className="border-edge flex flex-1 flex-col items-center gap-2 rounded-xl bg-surface-elevated py-4"
+              className="flex flex-1 flex-col items-center gap-2 rounded-xl bg-surface-elevated py-4 border-edge"
             >
               <f.icon className="h-5 w-5 text-primary" />
               <span className="text-xs font-medium text-foreground">{f.text}</span>

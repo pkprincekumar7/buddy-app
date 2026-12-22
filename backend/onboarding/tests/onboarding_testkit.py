@@ -37,6 +37,7 @@ from common.events import topology
 from common.internal_client import InternalClient, ServiceTokenSigner, ServiceTokenVerifier
 from common.limiter import RateLimits
 from common.models import CHILD_ACCESS, PROGRESS_FLAGS
+from common.mongo import MongoClient
 from onboarding.app import main
 from onboarding.app.runtime import OnboardingSettings, Runtime
 
@@ -292,7 +293,7 @@ async def running(mongo_uri: str) -> AsyncIterator[Running]:
         )
         audit: list[AuditEvent] = []
         children = FakeChildren()
-        client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri, tz_aware=True)
+        client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri, tz_aware=True)
         runtime = Runtime(
             settings=configured,
             client=client,

@@ -204,7 +204,7 @@ function IvyIntroScreen() {
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.3, duration: 0.6 }}
-        className="onboarding-intro-text-shadow absolute bottom-16 left-0 right-0 px-8 text-center text-xl font-bold leading-snug text-white"
+        className="onboarding-intro-text-shadow absolute right-0 bottom-16 left-0 px-8 text-center text-xl leading-snug font-bold text-white"
       >
         Hi, I am Ivy. Let's transform your child to their superpower personality.
       </motion.p>
@@ -711,12 +711,12 @@ export default function ConversationalOnboarding({
       {/* Deep blue ambient glow at bottom */}
       <div
         aria-hidden="true"
-        className="onboarding-bg-glow pointer-events-none fixed bottom-0 left-0 right-0 h-80 opacity-70"
+        className="onboarding-bg-glow pointer-events-none fixed right-0 bottom-0 left-0 h-80 opacity-70"
       />
 
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* ── Static: orb + greeting (never flips) ───────────────────────── */}
-        <div className="flex shrink-0 flex-col items-center px-6 pb-3 pt-8 md:pb-4 md:pt-10">
+        <div className="flex shrink-0 flex-col items-center px-6 pt-8 pb-3 md:pt-10 md:pb-4">
           <AnimatedOrb />
           <motion.p
             initial={{ opacity: 0 }}
@@ -741,7 +741,7 @@ export default function ConversationalOnboarding({
                 transition={{ duration: 0.5, ease: 'easeOut' }}
                 className="flex flex-1 flex-col items-center justify-center gap-6 px-6 pb-40"
               >
-                <p className="w-full max-w-2xl text-center text-xl font-normal leading-[1.08] text-white/90 sm:text-2xl md:text-3xl">
+                <p className="w-full max-w-2xl text-center text-xl leading-[1.08] font-normal text-white/90 sm:text-2xl/8 md:text-3xl/9">
                   Thank you for your responses, continuing ahead
                 </p>
                 <div className="flex items-center gap-2.5">
@@ -781,11 +781,11 @@ export default function ConversationalOnboarding({
               >
                 {/* Scrollable: question text + summary + continue button + MCQ options */}
                 <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                  <div className="flex flex-col items-center px-6 pb-5 pt-4 md:pb-6 md:pt-6">
+                  <div className="flex flex-col items-center px-6 pt-4 pb-5 md:pt-6 md:pb-6">
                     {/* The measure widens with the type: a readable line is a
                           character count, so a max-w frozen while the text grew
                           would only add wrap lines. */}
-                    <h2 className="mx-auto w-full max-w-2xl text-center text-xl font-normal leading-[1.08] text-white/90 sm:text-2xl md:max-w-3xl md:text-3xl lg:max-w-4xl">
+                    <h2 className="mx-auto w-full max-w-2xl text-center text-xl leading-[1.08] font-normal text-white/90 sm:text-2xl/8 md:max-w-3xl md:text-3xl/9 lg:max-w-4xl">
                       {latestBotContent}
                     </h2>
                   </div>
@@ -797,7 +797,7 @@ export default function ConversationalOnboarding({
                         <span className="flex h-5 w-5 items-center justify-center rounded-full bg-success-bright/15 text-[10px] font-bold text-success-bright md:h-6 md:w-6 md:text-xs">
                           ✓
                         </span>
-                        <span className="text-xs font-semibold uppercase tracking-wider text-white/30 md:text-sm">
+                        <span className="text-xs font-semibold tracking-wider text-white/30 uppercase md:text-sm">
                           Your answers · {resumeSummary.length} of 7
                         </span>
                       </div>
@@ -817,7 +817,7 @@ export default function ConversationalOnboarding({
                             >
                               <div className="mb-1.5 flex items-center gap-1.5 md:mb-2 md:gap-2">
                                 <Icon className="h-3 w-3 text-info/60 md:h-4 md:w-4" />
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-white/30 md:text-xs">
+                                <span className="text-[10px] font-semibold tracking-wider text-white/30 uppercase md:text-xs">
                                   {item.label}
                                 </span>
                               </div>
@@ -833,7 +833,7 @@ export default function ConversationalOnboarding({
                                   ))}
                                 </div>
                               ) : (
-                                <p className="text-sm font-medium leading-snug text-white/80 md:text-base">
+                                <p className="text-sm leading-snug font-medium text-white/80 md:text-base/6">
                                   {item.answer}
                                 </p>
                               )}
@@ -846,7 +846,7 @@ export default function ConversationalOnboarding({
 
                   {/* ── All answered — continue button ─────────────────────── */}
                   {allAnswered && typeof onContinueToPersonality === 'function' && (
-                    <div className="flex justify-center px-4 pb-8 pt-6 md:pb-10 md:pt-8">
+                    <div className="flex justify-center px-4 pt-6 pb-8 md:pt-8 md:pb-10">
                       <Button
                         type="button"
                         className="h-12 rounded-full bg-info-strong px-8 text-white hover:bg-info-medium active:bg-info-strong/80 md:h-14 md:px-10 md:text-base"
@@ -884,7 +884,7 @@ export default function ConversationalOnboarding({
                         bottom (mt-auto): a long option list scrolls with the question
                         instead of squeezing it out of view. */}
                   {waitingForResponse && !allAnswered && currentStepData?.type === 'choice' && (
-                    <div className="mt-auto space-y-3 px-4 pb-8 pt-2">
+                    <div className="mt-auto space-y-3 px-4 pt-2 pb-8">
                       <MCQGrid
                         options={currentStepData.options ?? []}
                         selected={collectedData[currentStepData.field] as string | undefined}
@@ -1000,7 +1000,7 @@ function MCQGrid({
             transition={{ delay: idx * 0.06, duration: 0.3, ease: 'easeOut' }}
             onClick={() => onSelect(option)}
             className={cn(
-              'flex items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-medium transition-all focus:outline-none sm:px-5 sm:py-4 sm:text-base',
+              'flex items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-medium transition-all focus:outline-hidden sm:px-5 sm:py-4 sm:text-base',
               isSelected
                 ? 'border-info-medium/60 bg-info-strong/20 text-foreground ring-1 ring-info/30'
                 : 'border-edge-faint bg-ghost-md text-muted-foreground hover:border-info/30 hover:bg-info-medium/[0.07] hover:text-foreground',

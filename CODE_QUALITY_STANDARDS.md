@@ -357,7 +357,7 @@ The current code follows these; enforce them in review:
 
 ### Prettier — set trailingComma ❌
 
-`frontend/.prettierrc` currently has `plugins`, `tailwindConfig`, `singleQuote`, `semi`,
+`frontend/.prettierrc` currently has `plugins`, `tailwindStylesheet`, `singleQuote`, `semi`,
 `printWidth`. Add `"trailingComma": "all"` (the Prettier 3 default — making it explicit prevents
 churn if the default changes). `frontend-app/.prettierrc.js` already sets it.
 

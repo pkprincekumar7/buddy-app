@@ -60,7 +60,7 @@ npm run test:e2e:ci         # as CI: full speed, with coverage, then the 92% flo
 
 - **React 19** + **TypeScript 5** (strict mode)
 - **Vite 8** (build + dev server)
-- **Tailwind CSS 3** + **shadcn/ui** (Radix UI primitives)
+- **Tailwind CSS 4** + **shadcn/ui** (Radix UI primitives)
 - **TanStack Query 5** (server state)
 - **React Router 8** (client-side routing)
 - **Framer Motion 11** (animation), **next-themes** (dark only), **Sonner** (toasts)

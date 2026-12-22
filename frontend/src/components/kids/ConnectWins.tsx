@@ -44,13 +44,13 @@ export default function ConnectWins({
   return (
     <div className="mx-auto max-w-4xl">
       <section className="text-center">
-        <p className="text-xs font-bold uppercase tracking-[0.3em] text-kids-area md:text-sm">
+        <p className="text-xs font-bold tracking-[0.3em] text-kids-area uppercase md:text-sm">
           Connect
         </p>
-        <h1 className="mt-3 font-orbitron text-[clamp(28px,4vw,44px)] font-black leading-tight text-kids-text md:text-[clamp(34px,4.8vw,53px)]">
+        <h1 className="mt-3 font-orbitron text-[clamp(28px,4vw,44px)] leading-tight font-black text-kids-text md:text-[clamp(34px,4.8vw,53px)]">
           Your wins
         </h1>
-        <p className="mx-auto mt-3 max-w-xl text-[17px] font-semibold leading-snug text-kids-body md:text-xl">
+        <p className="mx-auto mt-3 max-w-xl text-[17px] leading-snug font-semibold text-kids-body md:text-xl/7">
           Pick a win. Show it to your grown-up.
         </p>
       </section>
@@ -104,7 +104,7 @@ export default function ConnectWins({
                   />
                 </svg>
               </div>
-              <p className="text-balance font-orbitron text-[clamp(24px,3.4vw,34px)] font-black leading-[1.15]">
+              <p className="font-orbitron text-[clamp(24px,3.4vw,34px)] leading-[1.15] font-black text-balance">
                 {win.title}
               </p>
               <div className="flex items-center gap-3.5">

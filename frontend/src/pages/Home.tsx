@@ -157,9 +157,9 @@ export default function Home() {
       {/* Hero */}
       <section className="relative overflow-hidden">
         {/* Ambient glows */}
-        <div className="pointer-events-none absolute left-1/2 top-0 h-[400px] w-[600px] -translate-x-1/2 rounded-full bg-primary/[0.04] blur-3xl" />
-        <div className="pointer-events-none absolute left-10 top-40 h-72 w-72 rounded-full bg-primary/[0.05] blur-3xl" />
-        <div className="pointer-events-none absolute bottom-0 right-10 h-96 w-96 rounded-full bg-personality/[0.04] blur-3xl" />
+        <div className="pointer-events-none absolute top-0 left-1/2 h-[400px] w-[600px] -translate-x-1/2 rounded-full bg-primary/[0.04] blur-3xl" />
+        <div className="pointer-events-none absolute top-40 left-10 h-72 w-72 rounded-full bg-primary/[0.05] blur-3xl" />
+        <div className="pointer-events-none absolute right-10 bottom-0 h-96 w-96 rounded-full bg-personality/[0.04] blur-3xl" />
 
         <div className="relative mx-auto max-w-6xl px-4 py-24 md:py-36">
           <motion.div
@@ -174,14 +174,14 @@ export default function Home() {
               </span>
             </div>
 
-            <h1 className="mx-auto mb-6 max-w-4xl px-4 text-4xl font-bold leading-tight tracking-tight text-foreground md:text-6xl lg:text-7xl">
+            <h1 className="mx-auto mb-6 max-w-4xl px-4 text-4xl leading-tight font-bold tracking-tight text-foreground md:text-6xl/none lg:text-7xl/none">
               Preparing Children to{' '}
               <span className="bg-gradient-to-r from-primary to-primary-light bg-clip-text text-transparent">
                 Unlock Their Super Powers
               </span>
             </h1>
 
-            <p className="mx-auto mb-10 max-w-3xl text-lg leading-relaxed text-muted-foreground md:text-xl">
+            <p className="mx-auto mb-10 max-w-3xl text-lg leading-relaxed text-muted-foreground md:text-xl/7">
               A guided journey to uncover strengths, build confidence, and grow into a thoughtful,
               capable individual.
             </p>
@@ -236,7 +236,7 @@ export default function Home() {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.3 }}
-              className="border-edge flex flex-col items-center gap-4 rounded-2xl bg-gradient-to-r from-primary-medium/10 via-primary/5 to-success/10 px-6 py-5 sm:flex-row sm:justify-between"
+              className="flex flex-col items-center gap-4 rounded-2xl bg-gradient-to-r from-primary-medium/10 via-primary/5 to-success/10 px-6 py-5 border-edge sm:flex-row sm:justify-between"
             >
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary-medium to-success-strong">
@@ -302,7 +302,7 @@ export default function Home() {
                 viewport={{ once: true }}
                 transition={{ delay: index * 0.12 }}
                 whileHover={{ y: -3, transition: { duration: 0.2 } }}
-                className="border-edge-faint hover:border-edge group rounded-2xl bg-card p-6 transition-all duration-300"
+                className="border-edge-faint group rounded-2xl bg-card p-6 transition-all duration-300 hover:border-edge"
               >
                 <div
                   className={cn(
@@ -365,7 +365,7 @@ export default function Home() {
                 transition={{ delay: index * 0.225 }}
                 className="text-center"
               >
-                <div className="border-edge mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-surface-elevated">
+                <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-surface-elevated border-edge">
                   <feature.icon className="h-6 w-6 text-primary" />
                 </div>
                 <h3 className="mb-2 text-lg font-semibold text-foreground">{feature.title}</h3>
@@ -389,7 +389,7 @@ export default function Home() {
               className="border-edge-faint relative overflow-hidden rounded-3xl bg-section-dark p-10 text-center md:p-16"
             >
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-primary-medium/[0.04] via-transparent to-personality/[0.04]" />
-              <div className="pointer-events-none absolute left-1/2 top-0 h-32 w-96 -translate-x-1/2 rounded-full bg-primary/[0.06] blur-3xl" />
+              <div className="pointer-events-none absolute top-0 left-1/2 h-32 w-96 -translate-x-1/2 rounded-full bg-primary/[0.06] blur-3xl" />
               <div className="relative">
                 <h2 className="mb-4 text-3xl font-bold tracking-tight text-foreground md:text-4xl">
                   Begin Your Child's Journey Today
