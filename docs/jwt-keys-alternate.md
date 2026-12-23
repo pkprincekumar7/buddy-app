@@ -4,8 +4,10 @@
 > This is the key-management runbook for the alternative design in
 > [`docs/infra-architecture-multi-region-alternate.md`](infra-architecture-multi-region-alternate.md). It is a
 > variant of [`docs/jwt-keys.md`](jwt-keys.md), which remains the runbook for the current,
-> implemented Lambda@Edge-only architecture in
-> [`docs/infra-architecture-multi-region.md`](infra-architecture-multi-region.md). Use this document
+> implemented architecture in
+> [`docs/infra-architecture-multi-region.md`](infra-architecture-multi-region.md), where tokens are
+> verified at Lambda@Edge (`origin-request`) and again in every backend service (`JWT_PUBLIC_KEYS`,
+> `backend/common/authz.py`, `infra-live-backend/terraform/services.tf`). Use this document
 > only if that alternative design is adopted.
 
 The backend signs JWTs with a 2048-bit RSA private key (RS256) — unchanged from the
@@ -13,9 +15,9 @@ current setup. What changes is *where the public key lives and who verifies with
 
 | | Current (`jwt-keys.md`) | This variant |
 |---|---|---|
-| Verifier | Lambda@Edge, at `origin-request` — executes at CloudFront's Regional Edge Caches (it was `viewer-request`, replicated to every viewer-facing PoP, until the origin-routing fix) | Lambda Authorizer, per region (×3) |
-| Public key storage | Embedded in Lambda@Edge code via Terraform `templatefile()` | AWS Secrets Manager secret, multi-region replicated |
-| Rotation mechanism | Terraform apply + CloudFront propagation (5–15 min) | Secrets Manager `put-secret-value` + replica sync (typically under a few minutes) + authorizer cache TTL |
+| Verifier | Lambda@Edge, at `origin-request` — executes at CloudFront's Regional Edge Caches (it was `viewer-request`, replicated to every viewer-facing PoP, until the origin-routing fix) — and every backend service (`backend/common/authz.py`) | Lambda Authorizer, per region (×3) |
+| Public key storage | Embedded in Lambda@Edge code via Terraform `templatefile()`, and the `JWT_PUBLIC_KEYS` ECS environment variable | AWS Secrets Manager secret, multi-region replicated |
+| Rotation mechanism | Edge and backend Terraform apply, backend deploy/promote, `put-secret-value` for the private key, CloudFront propagation (5–15 min) | Secrets Manager `put-secret-value` + replica sync (typically under a few minutes) + authorizer cache TTL |
 | Lambda@Edge involvement | Holds and uses the key | **None** — no key material at the edge at all |
 
 ---
@@ -23,8 +25,8 @@ current setup. What changes is *where the public key lives and who verifies with
 ## Secrets inventory
 
 Both secrets below use new names (`superpower/jwt-*`) to avoid clashing with the
-`JWT_PRIVATE_KEY` / `JWT_PUBLIC_KEYS` **GitHub Actions secrets** used by the current
-architecture — those remain untouched and unrelated to this variant.
+`JWT_PRIVATE_KEY` **GitHub Actions secret** and `JWT_PUBLIC_KEYS` **GitHub Actions variable** used by
+the current architecture — those remain untouched and unrelated to this variant.
 
 | Secret name | Format | Location | Used by |
 |---|---|---|---|
@@ -32,7 +34,7 @@ architecture — those remain untouched and unrelated to this variant.
 | `superpower/jwt-public-keys` | JSON map of `kid` → single-line public key PEM | Secrets Manager, primary region + **multi-region replicas** | Lambda Authorizer, all 3 regions — verifies tokens |
 
 The critical structural change from the current setup: public key material is no longer
-a GitHub Actions secret consumed by Terraform at deploy time — it's a **live Secrets
+a GitHub Actions variable consumed by Terraform at deploy time — it's a **live Secrets
 Manager secret** that the Lambda Authorizer reads at runtime (with in-memory caching).
 Rotating it no longer requires a Terraform apply or a CloudFront distribution update.
 
@@ -163,9 +165,11 @@ Step 3 — not from the Step 3 `put-secret-value` call, and not from the first r
 switch. If, say, the last region only finishes switching 15 minutes after the
 `put-secret-value` call (e.g. because it was on a poll cycle rather than an immediate
 restart), that region can legitimately issue `key-v1` tokens up to that point, and those
-tokens remain valid for the full access-token lifetime from *their* issuance — not from
-Step 3's timestamp. Wait at least `JWT_ACCESS_EXPIRE_MINUTES` (default: 30 minutes) from
-the last-confirmed switchover, for all `key-v1` tokens to expire naturally. Starting the
+tokens remain valid for their full lifetime from *their* issuance — not from
+Step 3's timestamp. Refresh tokens are signed with the same key and live longer than
+access tokens, so wait at least `JWT_REFRESH_EXPIRE_HOURS` (default: 24 hours) from
+the last-confirmed switchover, for all `key-v1` tokens to expire naturally — as
+`jwt-keys.md` Step 4 does. Starting the
 countdown early and proceeding to Step 5 before this window has actually elapsed
 produces spurious 401s for users holding still-valid `key-v1` tokens.
 

@@ -161,9 +161,10 @@ a screen reader sees it) in `test-results/<test folder>/`.
 
 ## The checks CI runs (web)
 
-Run these before pushing; they're what `.github/workflows/check.yml` runs:
+Run these before pushing; they're what `check.sh`'s `frontend` and `playwright` groups run:
 
 ```bash
+node ../scripts/sync-api-clients.mjs --check
 npm run lint
 ./node_modules/.bin/prettier --check "src/**/*.{ts,tsx,css}" "e2e/**/*.ts" playwright.config.ts vitest.config.ts
 npm run typecheck
@@ -171,6 +172,11 @@ npm test
 npm run build
 npm run test:e2e:ci
 ```
+
+`.github/workflows/check.yml` runs the same checks, with the browser tests split into 4 shards
+(`npm run test:e2e:shard -- --shard=<n>/4`), then merges their coverage (`npm run test:e2e:merge`)
+and checks the floor (`node e2e/coverage-floor.mjs`). Both it and `check.sh` also check the bundle
+size after the build (below); that check has no npm command, so it isn't in the list.
 
 The build's main bundle must stay at or under 1.4 MB. From the repository root, `./check.sh`
 runs all of this, plus the backend's and the mobile app's checks (several minutes).

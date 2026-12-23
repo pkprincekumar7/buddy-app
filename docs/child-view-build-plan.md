@@ -1,19 +1,20 @@
 # Child view: build plan
 
 **Status:** built; the e2e runs pass. Left: the launch pass on dev, then stg (4.4).
-**Against the prototype:** every remaining difference, screen by screen, is listed in
-[child-view-vs-prototype.md](child-view-vs-prototype.md).
+**Against the prototype:** compared screen by screen on 2026-11-12 to 2026-11-14; what was
+decided, what differs between web and mobile on purpose, and what was deferred is in
+**Against the prototype** below.
 **What this is:** the order in which to build **multiple children** (a "+ Add Child" item in the
 profile menu, and switching between children) and a **child view**: a mode a signed-in parent
 switches to from the profile button, in which each circle opens a child-friendly page instead of
 the parent's. It adapts the design prototype *Superpower version, 4th November* (a bundled HTML file,
 not in this repo) to this application. Each task is one PR. Tick its box when the PR is merged,
 and update the progress table.
-**Starting point:** parent view as it is today. Children have no logins; they're records the
-parent owns (children service, at most 10 per parent). The backend already supports several
-children, but both Home pages hide the children section (`{false && …}` on web,
-`SHOW_CHILDREN_SECTION = false` on mobile), so the apps only ever use the newest child. Nothing
-stores stars, quests, mini-game results or moods yet.
+**Starting point (before this work):** parent view as it was then. Children have no logins; they're records the
+parent owns (children service, at most 10 per parent). The backend already supported several
+children, but both Home pages hid the children section (`{false && …}` on web,
+`SHOW_CHILDREN_SECTION = false` on mobile), so the apps only ever used the newest child. Nothing
+stored stars, quests, mini-game results or moods yet.
 
 ---
 
@@ -25,11 +26,12 @@ stores stars, quests, mini-game results or moods yet.
   progress gets *(in progress)* after its title.
 - **Order:** a task may start once everything in its **Needs** line is ticked. Tasks marked
   *parallel* can run alongside their neighbours.
-- **Tests:** only the mobile app has a unit-test runner (Jest with React Native Testing Library);
-  the web app has none. So "component tests" and "hook tests" below are written in
-  `frontend-app/src/__tests__/`, against the mobile port, and the web side of a task is checked
-  with `tsc`, ESLint and Prettier plus the manual pass. Adding a web runner would be its own
-  task.
+- **Tests:** when this plan was written only the mobile app had a unit-test runner (Jest with
+  React Native Testing Library); the web app had none. So "component tests" and "hook tests"
+  below were planned in `frontend-app/src/__tests__/`, against the mobile port, and the web side
+  of a task checked with `tsc`, ESLint and Prettier plus the manual pass. As built, both apps
+  have unit tests: Jest and React Native Testing Library in `frontend-app/src/__tests__/`,
+  Vitest in `frontend/src/**/*.test.ts(x)`, and Playwright specs in `frontend/e2e/`.
 - **Web and mobile:** there's no shared JS package. `frontend-app` is a manual port of `frontend`
   (`frontend-app/CLAUDE.md` has the file map), so every client task lands in both apps, in the
   same PR unless it says otherwise.
@@ -76,7 +78,8 @@ Hub, the circles ─ a tap opens:
 - The button shows the name, and under it **"Parent view"** or **"Child view"**.
 - The hub looks the same in both views; only the destination of each circle changes. In child
   view the Discover reveal has no "Continue" button.
-- The kids page is one page with five tabs, a star counter, read-aloud, confetti and short toasts:
+- The kids page is one page with five tabs, a star counter, read-aloud, confetti and short toasts
+  (the prototype's; as built there are no tabs or star counter, see **Matched to the HTML**):
 
 | Circle | What the child does | What's kept |
 |---|---|---|
@@ -94,14 +97,14 @@ service that owns each circle.
 
 ## What changes, in one place
 
-| Area | Today | With child view |
+| Area | Before | With child view |
 |---|---|---|
 | Profile menu ([Layout.tsx](../frontend/src/Layout.tsx), [AppHeader.tsx](../frontend-app/src/components/layout/AppHeader.tsx)) | Home, Account settings, Sign out | Each child (to open in parent view, or hand over in child view), "+ Add Child", then Home, Account settings, Sign out; the view label under the name. In child view: only "Back to parent view". |
 | Current child | The `:childId` route parameter; Home and onboarding fall back to the newest child | The route parameter, chosen from the menu (Phase 0). In child view, the device's view mode fixes the child. |
 | Home | One "Start" or "Continue" button for the newest child; a hidden children section | The hidden section and its card removed; one button per child when there are several (0.1). |
 | Routes | Parent pages only | Adds `/Kids/:childId/:area` (web) and a `Kids` screen (mobile). A guard keeps child view on the kids page and the hub. |
 | Backend | No child activity | Kids endpoints in children, discover, transform and grow (2.1, 2.5, 3.1, 3.4) |
-| Parent pages | — | Transform and Growth gain a section showing the child's activity (3.3, 3.6). |
+| Parent pages | — | Transform and Growth gain a section showing the child's activity (3.3, 3.6); Observations (`RecentMoods`, 2.4), Connect (the wins the child chose to show) and Home (`ChildViewNews`) gain child-view sections too. |
 
 ---
 
@@ -151,10 +154,12 @@ app's existing theme rules ([frontend/CLAUDE.md](../frontend/CLAUDE.md) "Tailwin
 
 - **New tokens, named by role.** The kids page's own colours aren't in the palette yet. Add them
   to `index.css` once, as a `--kids-*` group with a comment like the constellation group's, named
-  for what they do rather than their hue (as built: one pair per circle, `--kids-<circle>-rgb`
-  and `-shade-rgb`; the two colours no circle owns, `--kids-teal-*` and `--kids-orange-*`,
-  are named by hue like the constellation group; and `--kids-bg`, `-text`, `-body`, `-muted`,
-  `-ink`, `-off`, `-off-shade`, `-streak` for the page itself):
+  for what they do rather than their hue (as built, among others: one pair per circle,
+  `--kids-<circle>-rgb` and `-shade-rgb`; the two colours no circle owns, `--kids-teal-*` and
+  `--kids-orange-*`, are named by hue like the constellation group, and `--kids-gold-*`;
+  `--kids-bg`, `-text`, `-body`, `-muted`, `-ink`, `-off`, `-off-shade`, `-streak`, `-subtle`,
+  `-heading`, `-wrong`, `-white` for the page itself; the `--kids-orb-*` and `--kids-world-*`
+  groups; and `-tile`, `-empty`, `-how`, `-card-name`):
   - each area's colour and the darker "shade" its chunky buttons sit on: Transform `#ffc94b` /
     `#b3861c`, Connect `#ff8fb1` / `#b3526f`, Release `#9d8cff` / `#5a4aa8`, and the cyan
     areas' shade `#1b8aa3`;
@@ -175,7 +180,9 @@ app's existing theme rules ([frontend/CLAUDE.md](../frontend/CLAUDE.md) "Tailwin
   - **Mobile:** no CSS variables, and NativeWind needs whole class names, never built from
     strings. A `KIDS_AREA` map in `components/kids/palette.ts` gives each area its full class
     names (`{ bg: 'bg-kids-transform', text: 'text-kids-transform' }`) and its token names for
-    `rgb(name, a)`.
+    `rgb(name, a)`. (As built there's no `KIDS_AREA` map: `palette.ts` exports style functions
+    that take the area's colour name, `button(c)`, `buttonOff`, `card(c)`, `chip(c)` and `PAGE`,
+    built with `rgb('kids-<c>')`.)
 - **Repeated styles become shared classes.** The chunky button, the kids card and the chip
   repeat on every tab.
   - **Web:** `@layer components` classes in `index.css`, like `.card-surface`: `.kids-btn` (fill
@@ -199,6 +206,9 @@ app's existing theme rules ([frontend/CLAUDE.md](../frontend/CLAUDE.md) "Tailwin
     token's channels once with `getComputedStyle(document.documentElement)` and returns
     `rgb(r g b / a)`; canvas code calls it, never a literal. It's web-only: mobile has `rgb()`.
     (The existing `Starfield.tsx` still draws with a literal; it isn't part of this work.)
+    As built there's no canvas and no helper: the games draw with DOM and SVG, and take
+    `rgb(var(--kids-x-rgb) / a)` strings from `components/kids/palette.ts` (`tileColor`,
+    `areaVars`) and `Confetti.tsx`.
   - **Mobile:** `color.x` / `rgb('x', a)`. SVG gradient stops use `stop(rgb('x', a))`
     (`@/components/ui/svg-stop`), because react-native-svg drops an `rgba()` stop's alpha.
 - **Mobile performance and overlays.** The powers' orbit and the games animate continuously, so
@@ -264,7 +274,7 @@ The kids page now follows the prototype's layout, on web and mobile:
 
 ## Phase 0 — Multiple children: + Add Child and switching
 
-What exists today:
+What existed before Phase 0:
 - **Backend:** complete. `POST /api/v1/children` creates a child (at most 10, `422 child_limit`),
   `DELETE` soft-deletes one, and `GET` lists them newest first.
 - **Clients:** the create flow works. `/Onboarding` with `{ state: { forceNew: true } }` skips
@@ -409,8 +419,9 @@ was no child-variant code in them to remove.
     - Kept on the device: `localStorage` on web, AsyncStorage on mobile, under one key such as
       `superpower.view`. Reads and writes are wrapped, so a blocked store falls back to parent
       view.
-    - Cleared on sign-out and when the signed-in user changes (next to the React Query clear in
-      `AuthContext`).
+    - Cleared on sign-out and when the signed-in user changes. As built, `ViewModeProvider`
+      does it itself: it stores `{userId, childId}` and forgets it on sign-out, another user,
+      or an account that isn't a parent; `AuthContext` has no view-mode code.
     - Ignored for admins, and when the stored child isn't in the `['children']` list (deleted,
       or another account's).
     - Each device keeps its own view: a parent can be in parent view on the laptop while the
@@ -445,13 +456,16 @@ was no child-variant code in them to remove.
         route too, so it redirects the same way.
       - **Mobile:** the stack keeps earlier screens mounted, so a check in `navigate` isn't
         enough: Back would pop straight to a parent screen. Switching to child view resets the
-        stack to the hub alone; the screen wrapper (`withLayout` in
-        [navigation/index.tsx](../frontend-app/src/navigation/index.tsx)) redirects any other
-        screen; and Android's hardware Back on the hub does nothing in child view.
+        stack to the hub alone; the screen wrapper (`withChildViewGuard` in
+        `navigation/withChildViewGuard.tsx`, wrapped round every page in
+        [navigation/index.tsx](../frontend-app/src/navigation/index.tsx)) resets any other
+        screen to the hub; and Android's hardware Back does nothing at the bottom of the stack
+        in child view.
     - A `:childId` in the URL that isn't the view's child also redirects (a typed or old link).
     - On the hub, in child view, each unlocked circle navigates to `/Kids/:childId/:area`
       instead of its parent page. The existing locks (`enabled` in `PersonalityJourney`) apply
-      unchanged. For Discover, the splash plays and the kids page opens: no `viewed` call, so
+      unchanged. (As built, child view has its own order instead: `circles_done`, and
+      `areaOpen` in `lib/kidsAreas.ts`; see **Decided during the build**.) For Discover, the splash plays and the kids page opens: no `viewed` call, so
       the parent still has to see the reveal to unlock Grow.
     - **No feature flag (decided 2026-11-11).** Child view was first built behind a flag
       (`VITE_CHILD_VIEW` / `CHILD_VIEW` in `.env`), to be turned on per environment. It's
@@ -475,16 +489,17 @@ parent route (they all land on the child's circles), switch back.
     - **Web:** the `--kids-*` tokens (with the area and shade pairs) in
       [index.css](../frontend/src/index.css); `colors.kids` in
       [tailwind.config.ts](../frontend/tailwind.config.ts), including `area` and `area-shade`;
-      the `.kids-btn`, `.kids-btn-off`, `.kids-card` and `.kids-chip` classes; `tokenRgb` in
-      `src/lib/themeTokens.ts`.
+      the `.kids-btn`, `.kids-btn-off`, `.kids-card` and `.kids-chip` classes;
+      `components/kids/palette.ts` (`areaVars`, `tileColor`: `rgb(var(--kids-x-rgb) / a)`
+      strings, no `tokenRgb` helper).
     - **Mobile:** `src/theme/tokens.generated.js` regenerated with `yarn theme:sync` and
-      committed; the `recipe` entries; `components/kids/palette.ts` with `KIDS_AREA`.
+      committed; `components/kids/palette.ts` with the style functions (`button(c)`,
+      `buttonOff`, `card(c)`, `chip(c)`, `PAGE`).
     - **Both:** the scoped lint rule.
   - **Needs:** nothing *(parallel with Phase 1)*.
   - **Check:**
-    - the mobile theme test (`src/__tests__/theme.test.ts`) gains a case for the kids tokens and
-      `KIDS_AREA` (every area has every class and token);
-    - a web test for `tokenRgb` (reads the variable, applies the alpha);
+    - the mobile theme test (`src/__tests__/theme.test.ts`) gains a case for the kids tokens
+      (every colour has its shade);
     - the lint rule fails on a fixture file with a hex, an `rgba(…)` and a `fontFamily`, and
       passes on one using tokens;
     - a contrast check of each new text/background pair, with the ratios in the PR;
@@ -492,20 +507,24 @@ parent route (they all land on the child's circles), switch back.
 - [x] **2.1 children service: `kid_activity`.** *(done)*
   - **Delivers:** a `kid_activity` collection in the children database, one document per child:
     - `child_id`, `user_id`, `location`, `stars`, `awards` (award key → date), `flipped_powers`,
-      `best_times` (game → seconds), `moods` (date → `{mood, note?}`), `version`, timestamps, a
+      `best_times` (game → seconds), `moods` (date → `{mood, note?}`), `worlds_done`, `shown`
+      (the wins shown to the parent), `version`, timestamps, a
       `$jsonSchema` validator like the other collections.
     - Endpoints under `/api/v1/children/{id}/kids`: `GET` (the document, or the empty defaults
       when there isn't one yet: a read writes nothing) and `POST …/events` taking one typed
       action at a time (`flip_power`, `try_power`, `game_best`, `mood`, and `quest` from 3.2).
+      As built the actions are `flip_power`, `try_power`, `game_best`, `mood` and `show_win`;
+      a quest's star comes from `transform.quest_logged` (3.2).
       As built, the day's mood also gives a star once a day (`mood:<date>`), as the prototype
       does; the child's day is a `?date=` query on both endpoints.
       Every event is idempotent (an award key is given once), so a client can retry one safely.
       The first event creates the document. The server applies the star rules (each award once;
       "try" once a day; the badge once all powers are flipped), so a client can't set the star
       count.
-    - Each event checks its circle is unlocked, from the child's own `progress` (the same rule as
-      the hub: discover events need `conversation`, mood needs `transform`, and so on), and
-      returns `403 circle_locked` otherwise.
+    - Each event checks its circle is open in child view's own order (`circle_open`): Discover
+      once the parent's chat (`conversation`) is done, every other circle once the one before is
+      done in child view (`circles_done`), so a mood (Release) needs a logged quest. It returns
+      `403 circle_locked` otherwise.
     - Ownership as the other child routes (`{location, user_id}`, not soft-deleted, so a deleted
       child is a 404); parents only. Writes covered by the service's existing limiter
       (`common/limiter.py`).
@@ -568,7 +587,8 @@ parent route (they all land on the child's circles), switch back.
   - **Delivers:** the seven games (focus, curious, order, draw, climb, voice, energy), each
     reporting a win and a time; the best time saved with `game_best`. Mobile uses pointer and
     gesture handlers; the "voice" game is a press-and-hold meter, with no microphone. Canvas and
-    SVG drawing takes its colours from `tokenRgb` (web) and `rgb()` (mobile), and loops only
+    SVG drawing takes its colours from `rgb(var(--kids-x-rgb) / a)` strings (web,
+    `components/kids/palette.ts`) and `rgb()` (mobile), and loops only
     layer `transform` / `opacity` on mobile (**Theming**).
   - **Needs:** 2.5.
   - **Check:** a test per game that it completes and reports once; a manual pass on Android.
@@ -601,7 +621,8 @@ after a reload and on the other device.
 - [x] **3.1 transform: quest log.** *(done)*
   - **Delivers:** on the child's transform plan document (or a sibling `kid_quests` collection
     if the plan's validator gets awkward): `interests` (picked keys), `current`, `logs`
-    (`interest:quest` → count) and `log_times`.
+    (`interest:quest` → count) and `log_days` (the child's day of the last log, served as
+    `last_logged`).
     - The quest list (9 interests × 3 quests) as a JSON file next to `plans.py`.
     - `GET /api/v1/children/{id}/transform/quests` and `POST …/quests/log` (`+1` for one quest,
       capped per day).
@@ -627,6 +648,8 @@ after a reload and on the other device.
       only a picked interest logs (`409 interest_not_picked`).
     - Writes run in a transaction behind the child's and account's tombstones; removed in
       `delete_child` and `delete_user`. Stars stay with 3.2 (children's `kid_activity`).
+    - The quest routes use `_child_view_child`, not `require_unlocked`: they open once the
+      parent's chat is done, and children keeps child view's order.
 - [x] **3.2 Transform tab.** *(done)*
   - **Delivers:** pick an interest, the three quests with their counts, log a quest (+ a star,
     through `transform.quest_logged`, the first time each quest is done).
@@ -656,8 +679,9 @@ after a reload and on the other device.
   - **As built:** a "<name>'s quests" section above the Life Pathway's closing CTA
     (`components/lifepathway/ChildQuests.tsx` on web, `lifePathwayPage/ChildQuestsSection.tsx`
     on mobile), over 3.1's `GET …/quests`, which now also returns `last_logged` (each quest's
-    last day). It lists the plan's interest ("From your plan") and any the child added and
-    logged, each quest as "2 of 5 · last 10 Nov" or "Done", else "Nothing logged yet". The
+    last day). It shows "Your topic: {interest} · done in child view" and any interest the
+    child added, each quest with its status (Done, In progress or Not started) and "Last logged
+    …" (today, yesterday, n days ago); before any log, "Not started". The
     summary is shared (`questSummary` in `api/kidQuests.ts`); it's hidden while loading or
     when transform refuses.
 - [x] **3.4 grow: world runs.** *(done)*
@@ -665,7 +689,8 @@ after a reload and on the other device.
     `total`, `scores` (three), `created_at`; the last 10 runs per world kept.
     - The six worlds' games as data (a JSON file next to `area_data.json`).
     - `GET /api/v1/children/{id}/growth-areas/worlds` and `POST …/worlds/{world}/runs`. Scores
-      are checked (0–100); behind the grow lock.
+      are checked (0–100); behind the grow lock. (As built, not behind grow's lock:
+      `_child_view_child` needs only the parent's chat done; children keeps child view's order.)
     - Purged in grow's `delete_child` / `delete_user`
       ([grow/app/lifecycle.py](../backend/grow/app/lifecycle.py)).
   - **Needs:** P.3 *(parallel with 3.1)*.
@@ -682,7 +707,8 @@ after a reload and on the other device.
       The game types are `dash`, `sort`, `timing`, `catch`, `memory`, `spark` and `react`
       (the plan named four).
     - `GET …/growth-areas/worlds` (the worlds, bands and runs) and `POST …/worlds/{world}/runs`;
-      parents only, behind the grow lock; writes behind the tombstones; removed in
+      parents only, open once the parent's chat is done (`_child_view_child`, not grow's
+      lock); writes behind the tombstones; removed in
       `delete_child` and `delete_user`.
     - Left out: the prototype's Dream Catcher "insight" (it needs per-game stats beyond the
       scores) and its 2 stars a world a day (not in the plan; can come with 3.5).
@@ -786,6 +812,67 @@ parent pages show what the child did.
   - **Needs:** 4.2, 4.3.
 
 **Gate:** `./check.sh` and the 4.4 pass.
+
+---
+
+## Against the prototype
+
+Every difference found when the build was compared side by side with the prototype (web app, and
+the mobile app at phone width) was applied, decided or deferred by 2026-11-14.
+
+### Decided: not to be changed back
+
+- Circles lock in the child's order; a locked circle shows "{Area} opens later" / "Keep going!".
+- No PIN on "Back to parent view" (P.1); no sharing from child view, "Show my grown-up" instead,
+  shared from the parent's Connect (P.2); Grow's handover removed, worlds feed recommendations (P.3);
+  Discover's powers from the child's real result (P.4).
+- No child versions of Connect, Growth, Life Pathway or Observations.
+- The app bar and the kids bar on the kids page; the avatar video on entry; the page fade; ambient
+  music kept; read-aloud through the app's TTS preference, once per entry.
+- Stars: kept on the server, not shown; +1 for a flip, +3 for the badge, +1 for a mood a day, +1
+  for a quest's first log; none for Grow or sharing.
+- Data on the server: moods with the note (capped at 500 characters), quest logs once a day, world
+  runs (10 kept), best times (0.5–600 s); the interest from the plan's text, or the picker.
+- Tokens instead of hex; Tailwind-scale sizes; no sounds in the games; the Grow insight box not
+  built; Grow's report contents (total, trend, strongest, keep practising, mission).
+- Type, buttons, tiles and spacing follow the parent pages' size scale (2026-11-13), not the
+  prototype's larger child sizes; the game play areas keep their size (**Theming**).
+- The profile menu's real rows, "Add Child", and opening a child's view at the circles.
+- Decided on 2026-11-14 (was Q2): no photo upload in child view; the photo stays the one the
+  parent chose, and the gold "Photo added" / "Photo removed" toasts aren't built.
+- Decided earlier (was Q3): the parent page lists all three quests of each interest, "0 of N"
+  ones included.
+- Decided on 2026-11-14 (was B1, B2, B4, B6): the Release streak keeps yesterday's count until
+  the day ends; read-aloud once per area, not again at each Grow game, report or quest list;
+  "Back to parent view" goes to the orb screen; the quests eyebrow stays "{Interest}" (child-view
+  quests aren't tied to the plan's months).
+
+### Web and mobile
+
+On 2026-11-12 the mobile kids screens were aligned with the web at phone width, and the web's
+secondary kids button (`.kids-btn-off`) was made fully rounded like mobile's. What still differs on
+purpose:
+
+- No backdrop blur on mobile; the game dialog is in a Portal and keeps clear of the notch.
+- No hover tips or hover motion, and no keyboard controls in the games, on mobile.
+- Animation by transform and opacity only on mobile: the game progress bar's fill jumps instead
+  of sliding, and the timing and voice rings grow by scaling (their thin borders scale with them).
+- The kids page glow stays fixed behind the scroll on mobile; on the web it scrolls with the page.
+- The profile pill shows the dot only on mobile; the web also hides the name below 640px.
+- The web games' `aria-live` captions aren't ported to mobile (mobile uses
+  `accessibilityLiveRegion` elsewhere, e.g. Grow's sort card and `GameDialog`; only the game
+  captions lack it).
+- Mobile's style file (`components/kids/palette.ts`) still has older sizes for some Grow game
+  pieces, which `GrowGames.tsx` overrides; nothing differs on screen.
+
+### Deferred
+
+- **Parent quest acknowledgement and feedback (was Q1).** The prototype's parent quest rows have an
+  "Acknowledge" / "Seen" toggle, a "How is it going?" panel (Going well, Too hard, Too easy, No time
+  this week, Loved it), "Next month" options (Keep going, Raise the target, Make it easier, Try a new
+  quest), a note, and a "Next step" line, plus "Seen by you n/3". It needs new stored fields in
+  transform, and a decision on whether the feedback feeds the next plan's prompt. Deferred on
+  2026-11-14, to be planned as its own piece of work.
 
 ---
 

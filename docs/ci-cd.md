@@ -9,9 +9,9 @@ Seventeen workflows live under [`.github/workflows/`](../.github/workflows/). De
 | Workflow | Trigger | Purpose |
 |---|---|---|
 | `check.yml` | Push to `main`; PR to `main` or `develop`; weekly; Manual (`workflow_dispatch`) | Code quality gate — lint, format, types, build, bundle size, tests + coverage, Terraform lint, secret detection, Dockerfile lint, SAST, IaC security, CVE scan, license compliance, Docker image scan, SBOM, OpenAPI lint, DAST, dependency review (PRs), CodeQL |
-| `terraform-live-all.yml` | Manual / called | Full-stack orchestrator — provisions or tears down all infra, then optionally deploys (never for prod: there it applies infrastructure only and says so in the run) |
-| `terraform-live-scheduler.yml` | Manual | Provisions per-environment AWS EventBridge Scheduler resources; `environment` input selects dev/sbx/stg (there is no prod scheduler); `schedule_enabled` input enables or disables the schedules; `target_aws_regions` input selects the full region set the daily schedules apply/destroy. EventBridge invokes a Lambda function (the "GitHub dispatcher"), which reads a GitHub PAT from Secrets Manager and calls `terraform-live-all.yml`'s `workflow_dispatch` REST endpoint directly — EventBridge itself never talks to the GitHub API. PAT sourced from `GIT_ACTIONS_PAT` environment secret |
-| `terraform-live-backend.yml` | Manual / called | VPC, ECS, ALB, Valkey, ECR, Cloud Map, SNS/SQS, Secrets Manager — applied once per region (`aws_region` input: `ap-south-1` / `eu-west-1` / `us-east-1`). On an apply it fills each service's secret the first time (`scripts/fill-service-secrets.sh`). When Valkey's new group fails because its zone had no capacity, the apply deletes the failed group and plans again with the other zones first (`scripts/valkey-capacity.sh`, tested by `scripts/valkey-capacity.test.sh`) |
+| `terraform-live-all.yml` | Manual; also started by the scheduler's Lambda through the `workflow_dispatch` API (it has a `workflow_call` trigger, but no workflow calls it) | Full-stack orchestrator — provisions or tears down all infra, then optionally deploys (never for prod: there it applies infrastructure only and says so in the run) |
+| `terraform-live-scheduler.yml` | Manual; called by `terraform-drift-env.yml` (`action: drift`) | Provisions per-environment AWS EventBridge Scheduler resources; `environment` input selects dev/sbx/stg (there is no prod scheduler); `schedule_enabled` input enables or disables the schedules; `target_aws_regions` input selects the full region set the daily schedules apply/destroy. EventBridge invokes a Lambda function (the "GitHub dispatcher"), which reads a GitHub PAT from Secrets Manager and calls `terraform-live-all.yml`'s `workflow_dispatch` REST endpoint directly — EventBridge itself never talks to the GitHub API. PAT sourced from `GIT_ACTIONS_PAT` environment secret |
+| `terraform-live-backend.yml` | Manual / called | VPC, ECS, ALB, Valkey, ECR, Cloud Map, SNS/SQS, Secrets Manager — applied once per region: by hand, the `aws_regions` input (comma-separated, default `ap-south-1`, regions from `shared/routing.json`) runs one job per region in one run; a `workflow_call` passes a single `aws_region`. On an apply it fills each service's secret the first time (`scripts/fill-service-secrets.sh`). When Valkey's new group fails because its zone had no capacity, the apply deletes the failed group and plans again with the other zones first (`scripts/valkey-capacity.sh`, tested by `scripts/valkey-capacity.test.sh`) |
 | `terraform-drift.yml` | Daily (11:17 UTC); Manual | Drift detection for dev, sbx, stg and prod (or the `environments` given): for each, `terraform-drift-env.yml` runs every deployed stack's workflow with `action: drift`, a read-only `terraform plan -refresh-only` (`scripts/drift.sh`, tested by `scripts/drift.test.sh`). Fails, naming each resource, when one was changed or deleted outside Terraform. See [infra-operations.md](infra-operations.md#drift-detection) |
 | `terraform-drift-env.yml` | Called | One environment's drift check: finds the regions with a deployed backend, then checks the backend (per region), edge, frontend and, outside prod, scheduler stacks. A stack that isn't deployed is skipped with a notice |
 | `terraform-live-frontend.yml` | Manual / called | S3 bucket policy for frontend assets (always `us-east-1`) |
@@ -44,9 +44,9 @@ A failure fails the run with an `::error::` naming the check and what it got; no
 A change to a workflow keeps to these (production-readiness review SEC-06, SEC-07, CI-13):
 
 - **No `${{ }}` inside a `run:` script.** Map the value in the step's `env:` and use it quoted (`"$ENVIRONMENT"`), so an input, variable or step output can't inject shell. `run-name:`, `with:`, `if:` and `env:` may use expressions.
-- **Secrets only on the steps that need them.** Never in a job- or workflow-level `env:` (every step would see them, third-party actions included), and never written to `$GITHUB_ENV`. The Terraform secrets (`ORIGIN_VERIFY_SECRET`, `ORIGIN_VERIFY_SECRET_NEXT`, `GIT_ACTIONS_PAT`) are set on the `terraform plan` steps, plus the scheduler's `apply` and `destroy`, which don't use a saved plan; `apply tfplan.bin` reads them from the plan. `hashicorp/setup-terraform` runs with `terraform_wrapper: false`, so no Node wrapper sees them either.
+- **Secrets only on the steps that need them.** Never in a job- or workflow-level `env:` (every step would see them, third-party actions included), and never written to `$GITHUB_ENV`. The Terraform secrets (`ORIGIN_VERIFY_SECRET`, `ORIGIN_VERIFY_SECRET_NEXT`, `GIT_ACTIONS_PAT`, `MONGODB_ATLAS_PUBLIC_KEY`, `MONGODB_ATLAS_PRIVATE_KEY`) are set on the `terraform plan` steps and the drift steps, plus the backend's `apply` (it plans again for the Valkey zone retry) and the scheduler's `apply` and `destroy`, which don't use a saved plan; the backend's `destroy` gets the Atlas keys only. The edge and frontend `apply tfplan.bin` read them from the plan. `hashicorp/setup-terraform` runs with `terraform_wrapper: false`, so no Node wrapper sees them either.
 - **`id-token: write` only on the jobs that use AWS.** The workflow-level `permissions:` never grants it; each job that runs `configure-aws-credentials` (or, in `terraform-live-all`, calls a workflow that does) sets its own `permissions:`, which replaces the workflow's, so list `contents: read` there too. Every `actions/checkout` sets `persist-credentials: false`: no job pushes with git. zizmor checks both.
-- **Reusable workflows check their inputs first.** A `workflow_call` input is free text, so `terraform-live-backend`, `-edge` and `-frontend` and `deploy-live-backend` and `-frontend` start with a `validate` job with no `environment:` (so no secrets): `environment` must be `dev`, `sbx`, `stg` or `prod`, `action` one of `plan`, `apply`, `plan-destroy`, `destroy` and `drift`, and every region must be in `shared/routing.json`'s `regions`. The checks are in [`scripts/workflow-inputs.sh`](../scripts/workflow-inputs.sh), tested by `scripts/workflow-inputs.test.sh` (`check.sh` and `check.yml` run it).
+- **Reusable workflows check their inputs first.** A `workflow_call` input is free text, so the reusable workflows (`terraform-live-backend`, `-edge`, `-frontend` and `-scheduler`, `terraform-drift-env`, `deploy-live-backend` and `-frontend`) start with a `validate` job with no `environment:` (so no secrets), as do `promote-live-backend` and `-frontend`, `restart-live-backend` and `rollback-live-frontend` (the mobile builds' own `validate` job only refuses `prod` off `main`; `terraform-live-all` checks its regions in a `regions` job): `environment` must be `dev`, `sbx`, `stg` or `prod`, `action` one of `plan`, `apply`, `plan-destroy`, `destroy` and `drift`, and every region must be in `shared/routing.json`'s `regions`. The checks are in [`scripts/workflow-inputs.sh`](../scripts/workflow-inputs.sh), tested by `scripts/workflow-inputs.test.sh` (`check.sh` and `check.yml` run it).
 - **prod only runs what was promoted from stg** (CI-03). `deploy-live-backend` and `deploy-live-frontend` refuse prod (no dropdown choice, and their `validate` job refuses it through `workflow_call`), and `terraform-live-all` skips its deploy steps for prod. **prod infrastructure applies only a commit stg applied first:** a prod `apply` of `terraform-live-backend`, `-edge` or `-frontend` (on its own or through `terraform-live-all`) checks, in its `validate` job, that the same commit has a successful stg apply of that stack, on its own or in a full-stack run, and refuses otherwise (`check_stg_first` in `scripts/workflow-inputs.sh`, read from this repo's run history with `actions: read`). Apply a commit to stg first, then the same commit to prod; a newer commit needs its own stg apply. Every backend image is scanned with Trivy in the deploy before it's pushed and gets a `<tag>-scanned` ECR tag on the same digest; `promote-live-backend` promotes only marked images and marks them in the target.
 - **No AWS credentials while package code runs.** The frontend deploy and promote run `npm ci --ignore-scripts` and the build first, then configure AWS credentials for the S3 sync, invalidation and SSM steps. A missing edge apply therefore fails after the build, not before it. The job still has `id-token: write`, so a build step could in principle request its own OIDC token; only a separate build job without that permission would close it (see the review, CI-13).
 
@@ -58,12 +58,12 @@ A change to a workflow keeps to these (production-readiness review SEC-06, SEC-0
 
 ### `backend-lint` (Python 3.13)
 
-The install step runs `pip install -r requirements-dev.txt -r requirements-lint.txt`, picking up `ruff`, `mypy` and `import-linter` versions from `backend/requirements-lint.txt` — the single source of truth shared with `check.sh`. `requirements-dev.txt` is the union of the services' pins, so every runtime package is present when mypy runs — giving it full type resolution rather than treating third-party imports as `Any`. The pip cache key covers both files so a change to either invalidates the cache.
+The install step runs `pip install -r requirements-dev.txt -r requirements-lint.txt -r requirements-test.txt`, picking up `ruff`, `mypy` and `import-linter` versions from `backend/requirements-lint.txt` — the single source of truth shared with `check.sh`. `requirements-dev.txt` is the union of the services' pins, so every runtime package is present when mypy runs — giving it full type resolution rather than treating third-party imports as `Any`. The test tools are there because mypy checks the tests too. The pip cache key covers all three files so a change to any of them invalidates the cache.
 
 | Step | Tool | What it checks |
 |---|---|---|
-| `ruff check` | ruff 0.17.6 | Linting — unused imports, bugbear, naming, isort, … |
-| `ruff format --check` | ruff 0.17.6 | Formatting (black-compatible, line-length 100) — fails if any file is unformatted |
+| `ruff check` | ruff 0.17.7 | Linting — unused imports, bugbear, naming, isort, … |
+| `ruff format --check` | ruff 0.17.7 | Formatting (black-compatible, line-length 100) — fails if any file is unformatted |
 | `mypy` | mypy 2.4.1 | Static type checking of `tools/` and `common/` against real package stubs (Python 3.13, `check_untyped_defs`); each service is type-checked in its own `backend-service` job |
 | Service tree valid | `tools/services.py --check` | Every directory under `backend/` with a `requirements.txt` is a well-formed service, and no spec in `backend/openapi/` is orphaned |
 | import-linter | `tools/import_contracts.py` | Service import boundaries: `common` never imports service code, and services never import each other (contracts generated from the services in the tree) |
@@ -75,8 +75,8 @@ The install step runs `pip install -r requirements-dev.txt -r requirements-lint.
 |---|---|---|
 | API clients in sync | `scripts/sync-api-clients.mjs --check` | Both apps' typed API files (`frontend/src/api/generated`, `frontend-app/src/api/generated`) match `backend/openapi/*.json` |
 | `eslint` | ESLint (via `npm run lint`) | React/hooks rules, unused imports, security (`eslint-plugin-security`) — covers `src/**` excl. `components/ui/` |
-| `prettier --check` | Prettier (devDependency) | JS/JSX/CSS formatting across `src/**` — fails if any file is unformatted or has unsorted Tailwind classes (`prettier-plugin-tailwindcss`) |
-| `typecheck` | tsc (via `npm run typecheck`) | JSDoc type checking (`checkJs`) across `src/**` excl. `components/ui/` |
+| `prettier --check` | Prettier (devDependency) | Formatting of `src/**/*.{ts,tsx,css}`, `e2e/**/*.ts`, `playwright.config.ts` and `vitest.config.ts` — fails if any file is unformatted or has unsorted Tailwind classes (`prettier-plugin-tailwindcss`) |
+| `typecheck` | tsc (via `npm run typecheck`) | `tsc --noEmit` over four tsconfigs: the app, the Node config, the e2e tests and `../frontend-app/e2e-stand-in` |
 | `build` | Vite (via `npm run build`) | Production build — catches import errors and missing assets |
 | bundle size | bash + `wc` | Ensures the main JS bundle stays ≤ 1.4 MB (current: ~1.08 MB) |
 
@@ -111,7 +111,7 @@ The stand-in API the Maestro flows run against (`frontend-app/e2e-stand-in/serve
 
 | Step | Tool | What it checks |
 |---|---|---|
-| Jest (unit tests) | Jest (via `yarn test --ci`) | The `frontend-app` unit tests (`__tests__/`, `src/__tests__/`) |
+| Jest (unit tests) | Jest (via `yarn test:coverage --ci`) | The `frontend-app` unit tests (`__tests__/`, `src/__tests__/`), with a coverage floor (`coverageThreshold` in `jest.config.js`) |
 
 ### `maestro` (needs: frontend-app-lint): `maestro.yml`
 
@@ -142,7 +142,7 @@ The Release test build may use plain HTTP to the stand-in on the host (`10.0.2.2
 
 | Step | Tool | What it checks |
 |---|---|---|
-| `terraform fmt -check -recursive` | Terraform 1.16.4 | Formatting across all four infra directories (`infra-live-backend/`, `infra-live-edge/`, `infra-live-frontend/`, `infra-live-scheduler/`) — fails if any `.tf` file is unformatted |
+| `terraform fmt -check -recursive` | Terraform 1.16.4 | Formatting from the repo root: the four stacks (`infra-live-backend/`, `infra-live-edge/`, `infra-live-frontend/`, `infra-live-scheduler/`) and `modules/` — fails if any `.tf` file is unformatted |
 | `terraform validate` | Terraform 1.16.4 | Every stack and module (`init -backend=false`, no credentials): misspelled arguments or attributes, wrong types, missing references (CI-15) |
 | `tflint --init` | tflint 0.62.1 | Installs the plugins [`.tflint.hcl`](../.tflint.hcl) names: the AWS ruleset (`tflint-ruleset-aws` 0.49.0) |
 | `tflint (infra-live-backend)` | tflint 0.62.1 + AWS ruleset | Deprecated syntax, unused variables, wrong argument types and best-practice violations, plus AWS values Terraform can't check itself (invalid instance and node types, engine versions, enum values) in backend infra |
@@ -157,8 +157,8 @@ Runs alongside `terraform-lint`, so the tests don't wait for validate and tflint
 
 | Step | Tool | What it checks |
 |---|---|---|
-| `terraform test` (modules + `infra-live-backend`) | Terraform 1.16.4 | Each module's tests plus `infra-live-backend`'s wiring test, against mock providers (no credentials, nothing created) |
-| `terraform test` per environment | Terraform 1.16.4 | All four stacks once per environment with its own tfvars (`tests/envs`), against mock providers |
+| `terraform test` (modules + stacks) | Terraform 1.16.4 | Each module's tests plus all four stacks' own tests, against mock providers (no credentials, nothing created) |
+| `terraform test` per environment | Terraform 1.16.4 | All four stacks once per environment with its own tfvars (`tests/envs`), against mock providers; the scheduler has no prod |
 
 ### `lambda-edge-test` (Node.js 22)
 
@@ -170,7 +170,8 @@ Renders `infra-live-edge/functions/jwt-validator-lambda.js.tpl` through a real `
 | Gateway config in sync | `scripts/sync-gateway.mjs --check` | `local/gateway/nginx.conf` matches `shared/service-routes.json`, and every public path in `backend/openapi/*.json` reaches its own service under those rules |
 | `node --test jwt-validator-lambda.test.js` | Node's built-in test runner | JWT validation, location-based routing (cookie/header/Bearer-token priority, mobile vs web), 401/503 fail-closed behavior, `cn`/`ru` exclusion |
 | `node --test spa-rewrite.test.js` | Node's built-in test runner | The SPA-rewrite CloudFront Function |
-| `ecs-services.test.sh`, `fill-service-secrets.test.sh` | bash, against a fake `aws` CLI | The deploy / restart / promote helpers and terraform-live-backend's first-apply secret fill (no AWS access) |
+| `scripts/*.test.sh` | bash, against fakes (`aws`, `curl`, `terraform`) | `ecs-services`, `fill-service-secrets`, `service-token-keys`, `valkey-capacity`, `smoke`, `drift`, `frontend-publish`, `frontend-release` and `workflow-inputs` (no AWS access) |
+| `test_dispatcher.py` | python3 (standard library) | The scheduler's GitHub dispatcher (`infra-live-scheduler/lambda/`), with no AWS or GitHub access |
 | Service lists match services.tf | `scripts/check-service-lists.sh` | The runtimes named in the deploy / restart / promote `service` input help text match `services.tf`, in `deploy_order` |
 | ShellCheck | shellcheck | Every tracked shell script (`git ls-files '*.sh'`), `check.sh` included |
 | actionlint | actionlint v1.7.12 (release tarball, SHA-256 checked) | Every workflow: expressions, job and step references, inputs and outputs, and each `run:` script through ShellCheck |
@@ -181,7 +182,7 @@ Runs after `backend-lint` passes, for the shared package and the tools (each ser
 
 | Step | Tool | What it checks |
 |---|---|---|
-| `pytest common/tests tools/tests --cov=common --cov-branch --cov-report=term-missing --cov-fail-under=99` | pytest 8.3.4 + pytest-cov 6.0.0 | `backend/common/` and `backend/tools/` tests, with `common`'s line + branch coverage gated at 99%. `MONGODB_TEST_URI` and `REDIS_URL` point the live Mongo/Valkey tests at the instances above, and `REQUIRE_LIVE_SERVICES=1` makes a skipped one fail the job instead of passing silently |
+| `pytest common/tests tools/tests --cov=common --cov-branch --cov-report=term-missing --cov-fail-under=99` | pytest 9.2.0 + pytest-cov 7.1.0 | `backend/common/` and `backend/tools/` tests, with `common`'s line + branch coverage gated at 99%. `MONGODB_TEST_URI` and `REDIS_URL` point the live Mongo/Valkey tests at the instances above, and `REQUIRE_LIVE_SERVICES=1` makes a skipped one fail the job instead of passing silently |
 
 Coverage reports are printed to the job log with `--cov-report=term-missing` so uncovered lines are visible without downloading an artifact.
 
@@ -203,7 +204,7 @@ Runs dynamic application security testing against the local stack (`docker-compo
 
 | Step | Tool | What it checks |
 |---|---|---|
-| Spectral (service OpenAPI specs) | spectral-cli 6.16.0 (devDependency in `frontend/package.json`) | Lints the committed `backend/openapi/*.json` against `.spectral.yaml` — every operation must declare a security scheme and have a unique `operationId` (errors); tags, descriptions and `info.contact` are warnings. The `backend-service` jobs check each spec matches its code |
+| Spectral (service OpenAPI specs) | spectral-cli 6.17.1 (devDependency in `frontend/package.json`) | Lints the committed `backend/openapi/*.json` against `.spectral.yaml` — every operation must declare a security scheme and have a unique `operationId` (errors); tags, descriptions and `info.contact` are warnings. The `backend-service` jobs check each spec matches its code |
 | Nuclei (DAST) | nuclei v3.3.9, with nuclei-templates v10.1.3 (pinned archive, SHA-256 checked; `-duc`: no download or update check at run time) | Probes the gateway at `http://localhost:8088` with `http/misconfiguration`, `http/exposures`, and `http/technologies` templates at medium/high/critical severity — detects missing security headers, exposed debug endpoints, dangerous HTTP methods |
 
 ### `e2e`
@@ -221,12 +222,12 @@ All steps run without cloud credentials. The checkout uses `fetch-depth: 0` so g
 | Step | Tool | What it checks |
 |---|---|---|
 | Gitleaks | gitleaks v8.30.1 (CLI) | Full git history — accidentally committed secrets, API keys, private keys, tokens |
-| Hadolint | hadolint-action 3.3.0 | `backend/Dockerfile` and `frontend/Dockerfile` — Dockerfile best practices: running as root, `latest` tag, insecure instructions |
+| Hadolint | hadolint-action 3.5.0 | `backend/Dockerfile` and `frontend/Dockerfile` — Dockerfile best practices: running as root, `latest` tag, insecure instructions |
 | Bandit | bandit 1.9.4 | `backend/tools/`, `backend/common/` and each service directory — Python SAST: hard-coded secrets, injection, insecure API calls (medium+ severity) |
-| Semgrep | semgrep 1.179.0 (`p/security-audit`) | `backend/tools/`, `backend/common/`, each service directory, `frontend/src/`, `frontend-app/src/` — advanced Python and JavaScript/React SAST patterns |
+| Semgrep | semgrep 1.189.0 (`p/security-audit`) | `backend/tools/`, `backend/common/`, each service directory, `frontend/src/`, `frontend-app/src/` — advanced Python and JavaScript/React SAST patterns |
 | pip-audit | pip-audit 2.10.1 | Each service's `requirements.txt` (`scripts/audit-backend-services.sh`; the `buddy-common` line is left out) — dependency CVE scan (PyPA/OSV DB); PYSEC-2025-183 suppressed (disputed, no fix) |
-| zizmor | zizmor 1.32.0 (`requirements-security.txt`) | `.github/` (the workflows and `dependabot.yml`), offline — script injection through `${{ }}`, broad token permissions, persisted checkout credentials, unpinned actions, Dependabot cooldown. Exceptions, each with its reason, are in `.github/zizmor.yml` |
-| Checkov | checkov 3.4.6 | Every Terraform root and module (`infra-live-*/terraform/`, `modules/`), in one scan from the repo root (given several `-d`, this version scans only the first) — Terraform IaC misconfigurations (open S3 buckets, missing encryption, overly permissive IAM). Also written as SARIF |
+| zizmor | zizmor 1.33.1 (`backend/requirements-security.txt`) | `.github/` (the workflows and `dependabot.yml`), offline — script injection through `${{ }}`, broad token permissions, persisted checkout credentials, unpinned actions, Dependabot cooldown. Exceptions, each with its reason, are in `.github/zizmor.yml` |
+| Checkov | checkov 3.4.14 | Every Terraform root and module (`infra-live-*/terraform/`, `modules/`), in one scan from the repo root (given several `-d`, this version scans only the first) — Terraform IaC misconfigurations (open S3 buckets, missing encryption, overly permissive IAM). Also written as SARIF |
 | npm audit / yarn audit | npm, yarn | `frontend/` and `frontend-app/` — dependency CVE scans (high/critical only, known no-fix dev-tooling advisories ignored) |
 | Retire.js | retire (devDependency) | `frontend/` and `frontend-app/` — browser library CVEs not always caught by npm audit |
 | Trivy (fs) | trivy-action 0.36.0 | `backend/`, `frontend/`, `frontend-app/` — HIGH/CRITICAL CVEs in Python and npm packages using the Trivy advisory DB (complements pip-audit / npm audit) |
@@ -238,10 +239,10 @@ All steps run without cloud credentials. The checkout uses `fetch-depth: 0` so g
 | Trivy config (infra-live-scheduler) | trivy (CLI) | `infra-live-scheduler/terraform/` — same |
 | Trivy config (modules) | trivy (CLI) | `modules/` — same |
 | Trivy config (SARIF report) | trivy (CLI) | The whole repo, HIGH/CRITICAL, as SARIF for code scanning; reporting only (the five steps above gate) |
-| Build the service images | docker | Builds `superpower-<service>:scan` for every service (`--build-arg SERVICE=<service>`); shared by the three image-level checks below |
+| Build the service images (`image-scan` job) | docker | Builds `superpower-<service>:scan` for every service (`--build-arg SERVICE=<service>`); shared by the three image-level checks below |
 | Trivy (service image scans) (`image-scan` job) | trivy (CLI) | Each service image — OS-level HIGH/CRITICAL CVEs in the Debian base layer packages (fixed ones only, `--ignore-unfixed`); the error names the failing services |
 | Dockle (`image-scan` job) | dockle (installed from release tarball) | Each service image — CIS Docker Benchmark: root user check, secrets baked into layers, missing `HEALTHCHECK`, unnecessary `setuid`/`setgid` bits |
-| SBOMs (service images) | trivy (CLI) | One `sbom-backend-<service>.cyclonedx.json` per service image, uploaded together as the `sbom-backend` 90-day workflow artifact |
+| SBOMs (service images) (`image-scan` job) | trivy (CLI) | One `sbom-backend-<service>.cyclonedx.json` per service image, uploaded together as the `sbom-backend` 90-day workflow artifact |
 
 ### `image-scan` (needs: backend-lint)
 
@@ -312,7 +313,7 @@ Configure both under **Settings → Environments → `<env>`**, one set per envi
 
 Both are scoped to the environment the same way, so each job sees its own environment's values. In promote, the export job sees the source environment and the promote job the target. A missing value fails the run up front; the error tags each missing variable with `(variable)`.
 
-Environments in the same AWS account (dev, sbx and stg share one; prod has its own) must each point at their **own** S3 buckets (`ASSETS_BUCKET_NAME`, `SPA_BUCKET_NAME`, and their `UPLOADS_BUCKET_NAMES` entries). The edge and frontend stacks replace each bucket's whole policy with one that trusts only that environment's CloudFront distribution, so a shared bucket breaks the other environment with 403s. For the same reason `GLOBAL_LOGGING_BUCKET_NAME` must be a different bucket from the `us-east-1` entry of `REGIONAL_LOGGING_BUCKET_NAMES`.
+Each environment has its own AWS account. If environments ever share an account, each must still point at its **own** S3 buckets (`ASSETS_BUCKET_NAME`, `SPA_BUCKET_NAME`, and their `UPLOADS_BUCKET_NAMES` entries). The edge and frontend stacks replace each bucket's whole policy with one that trusts only that environment's CloudFront distribution, so a shared bucket breaks the other environment with 403s. For the same reason `GLOBAL_LOGGING_BUCKET_NAME` must be a different bucket from the `us-east-1` entry of `REGIONAL_LOGGING_BUCKET_NAMES`.
 
 ### Variables — per-region values (TF-01)
 
@@ -342,6 +343,7 @@ They replace the old per-region secrets `ACM_CERTIFICATE_ARN_<REGION>`, `UPLOADS
 | `JWT_PUBLIC_KEYS` | JSON map of kid → RSA public key PEM — public keys only, by design. Embedded in the Lambda@Edge JWT validator by `terraform-live-edge`, and passed to every backend service by `terraform-live-backend` (every service but auth verifies with these keys only). **Required**: `terraform-live-backend` fails before apply unless its `JWT_KEY_ID` entry is the public half of `JWT_PRIVATE_KEY`. See [docs/jwt-keys.md](jwt-keys.md). |
 | `JWT_KEY_ID` | The `kid` auth signs with. Optional: defaults to `key-v1` when unset. Change it only during a key rotation (see [docs/jwt-keys.md](jwt-keys.md)). |
 | `OPS_EMAIL` | Operator (preferably team/distribution-list) email for the CloudWatch alarm SNS subscriptions: the backend's (`enable_ops_email = true`), the edge stack's us-east-1 topic (`enable_alarms = true`) and the scheduler's dispatcher alerts (`enable_alarms = true`, stg only). The first two are on in stg and prod, so set it in both environments; Terraform's own validation enforces this, the workflow does not. Confirm each subscription email SNS sends after the first apply. Shows in logs, so keep it a team address. |
+| `ATLAS_PROJECT_ID` | The environment's Atlas project ID, for the PrivateLink endpoint `terraform-live-backend` makes (DEC-02). Set in stg and prod; unset in dev and sbx. When it's set, `MONGODB_ATLAS_PUBLIC_KEY` and `MONGODB_ATLAS_PRIVATE_KEY` are required. See [environments.md](environments.md). |
 
 ### Variables — application config (injected into ECS task environment by `terraform-live-backend.yml`)
 
@@ -366,6 +368,8 @@ They replace the old per-region secrets `ACM_CERTIFICATE_ARN_<REGION>`, `UPLOADS
 |---|---|
 | `JWT_PRIVATE_KEY` | RSA private key PEM (single-line, `\n` escaped) — see [docs/jwt-keys.md](jwt-keys.md) for generation instructions. Reaches only the auth service. |
 | `MONGODB_URIS` | JSON object, service → that service's own connection string, on **this environment's own Atlas cluster** (never shared between environments: the database names are the same everywhere). One database user per service, `<APP_NAME>-<env>-<service>` with `readWrite` plus the `collMod` action on its own database only (a custom role: each service keeps its collections' `$jsonSchema` validators current with `collMod`, which `readWrite` lacks), e.g. `{"auth": "mongodb+srv://superpower-sbx-auth:<pass>@<cluster-host>/?retryWrites=true&w=majority&appName=superpower-sbx-auth", "users": "…"}`. Needs every service with a database: `auth`, `users`, `children`, `onboarding`, `discover`, `grow`, `transform`, `release` (not `shared`); `terraform-live-backend` refuses to fill any secret if one is missing. No database name in the path: each service uses `MONGODB_DB_NAME`, its own name. URL-encode special characters in passwords. stg and prod: the cluster's private-endpoint (`-pl-0`) host. |
+| `MONGODB_ATLAS_PUBLIC_KEY` | Public half of a project-scoped Atlas API key, for the PrivateLink endpoint. Required whenever `ATLAS_PROJECT_ID` is set (stg and prod). Used by `terraform-live-backend`. |
+| `MONGODB_ATLAS_PRIVATE_KEY` | Private half of that Atlas API key (see `MONGODB_ATLAS_PUBLIC_KEY`). |
 | `EMAIL_HMAC_PEPPER` | Auth's pepper for the email lookup hash: a long random string, e.g. `openssl rand -hex 32`. The same in every region of the environment; reaches only the auth service. Back it up: losing it makes every email lookup unmatchable, and changing it needs the versioned rotation in [auth-users-split.md](auth-users-split.md) 6.5. |
 | `OPENAI_API_KEY` | OpenAI key — at least one of `OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/`GEMINI_API_KEY` is required (the generating services refuse to start without one); an unset one stays `REPLACE_ME` in their secrets |
 | `ANTHROPIC_API_KEY` | Anthropic key (see `OPENAI_API_KEY`) |

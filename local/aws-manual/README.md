@@ -88,7 +88,9 @@ Not a work account: this is a personal key for a local stack.
 
    An empty result, not *AccessDenied*, means the key and the policy work.
 7. **Then the manual mode:** `.env`'s `UPLOADS_BUCKET_NAME`, `ASSETS_BUCKET_NAME`,
-   `LOCAL_AWS_PROFILE=superpower-local` and `LOCAL_AWS_DIR` (your `~/.aws`), the 8 Atlas URIs,
+   `LOCAL_AWS_PROFILE=superpower-local` and `LOCAL_AWS_DIR` (your `~/.aws`); `LOCAL_S3_URL=`,
+   `LOCAL_S3_PUBLIC_URL=`, `LOCAL_AWS_ACCESS_KEY_ID=` and `LOCAL_AWS_SECRET_ACCESS_KEY=` set
+   empty (not commented out: unset, they default to Moto and its fake keys); the 8 Atlas URIs,
    Moto running for the events, and `docker compose up -d`.
 
 Rotate the key now and then (create the new one, update `credentials`, delete the old one).

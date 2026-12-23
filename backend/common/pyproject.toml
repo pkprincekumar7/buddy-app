@@ -3,8 +3,9 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 # The protocol layer shared by every backend service (docs/auth-users-split.md, section 2):
-# code that must behave the same everywhere. Each service pins a compatible version range
-# in its own requirements, so a change here doesn't force every runtime to redeploy.
+# code that must behave the same everywhere. Each service pins an exact version
+# (buddy-common[...]==X.Y.Z) in its own requirements. Its image installs the wheel built from
+# this folder (backend/Dockerfile), so the pin has to match __version__ here for it to build.
 [project]
 name = "buddy-common"
 dynamic = ["version"]

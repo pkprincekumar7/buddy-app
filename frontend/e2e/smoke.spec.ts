@@ -1,7 +1,8 @@
 import { CHILD_ID } from './data/builders';
 import { expect, test } from './fixtures';
 
-// One test per scenario (e2e/data/scenarios.ts): its main page renders from the stubs,
+// A test for each scenario (e2e/data/scenarios.ts) but twoChildren, which the flow specs
+// use; two for everythingDone. Its main page renders from the stubs,
 // with no request left unanswered (the fixture's teardown) and no console errors. A
 // scenario that stops matching what the app reads fails here first.
 

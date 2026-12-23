@@ -90,19 +90,22 @@ a file against this same list.
 ## Routing
 
 `src/pages.config.ts`'s `PAGES` map gives each main page its route (`/<Name>`, lazy-loaded) inside
-the layout. Everything else is declared by hand in `src/App.tsx`: `/Kids/:childId/:area` (the
-lazy `KidsMode`), `/GrowthAreas/:childId` and the redirects from its old `Activity`, `Game` and
-`GreatInsights` sub-routes, the `/Admin` tree, and `/Login` and `/Register`. Look in both places
-before adding or renaming a route.
+the layout. Everything else is declared by hand in `src/App.tsx`: `/`, each page's
+`/<Name>/:childId` route (`/Onboarding`, `/ConversationalOnboarding`, `/PersonalityJourney` and its
+`/DimensionCircles`, `/PersonalityProfile`, `/LifePathway`, `/Observations`, `/Connect`),
+`/Kids/:childId/:area` (the lazy `KidsMode`), `/GrowthAreas/:childId` and the redirects from its old
+`Activity`, `Game` and `GreatInsights` sub-routes, the admins' routes (`AdminRoutes`: `/Admin`, and
+`/AccountSettings` again, since admins don't get `PAGES`), and `/Login` and `/Register`. Look in
+both places before adding or renaming a route.
 
 ## Stage splashes and intros
 
 - An entry video ("intro") plays once per child, on any device. `lib/intros.ts` reads and saves
-  which intros are done through the children service (`GET/POST /api/v1/children/{id}/intros`),
-  keeps a copy for this tab in sessionStorage (`lib/seenThisSession.ts`), and sends a failed
-  save again the next time that child's intros are read. The keys are `circles`, `grow`,
-  `transform`, `kids_grow`, `kids_transform`, `discover` and `kids_discover` (`IntroKey` in
-  `api/children.ts`).
+  which intros are done through the children service (`GET /api/v1/children/{id}/intros`,
+  `POST …/intros/{key}`), keeps a copy for this tab in sessionStorage (`lib/seenThisSession.ts`),
+  and sends a failed save again the next time that child's intros are read. The keys are
+  `circles`, `grow`, `transform`, `kids_grow`, `kids_transform`, `discover` and `kids_discover`
+  (`IntroKey` in `api/children.ts`).
 - Use `useStageSplash(delay, { childId, key })`, which returns `[show, endSplash, waiting]`, with
   `<StageSplash waiting={waiting} onReady={endSplash} …>`. `onReady` says how the splash ended
   (`SplashEnd`): `ended` or `skipped` is saved on the server, `failed` (the video wouldn't load)
@@ -264,8 +267,8 @@ The repo's pre-commit hook (`frontend/.husky/pre-commit`, installed by `npm inst
 lint-staged when anything under `frontend/src/` is staged: `eslint --fix --max-warnings 0
 --no-warn-ignored`, then `prettier --write`, on `.ts`/`.tsx`, and `prettier --write` on `.css`. A
 warning blocks the commit, so fix it rather than skipping the hook (`--no-warn-ignored` keeps a
-staged file ESLint ignores, `src/components/ui/**`, from counting as one). (The same hook runs
-ruff on staged backend files.)
+staged file ESLint ignores, `src/components/ui/**` or `src/api/generated/**`, from counting as
+one). (The same hook runs ruff on staged backend files.)
 
 Two TypeScripts are installed, as TypeScript 7's release notes recommend: `tsc` is TypeScript 7
 (`@typescript/native` → `typescript@7`), and the package `typescript` is TypeScript 6.0

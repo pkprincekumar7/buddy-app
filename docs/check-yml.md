@@ -1,7 +1,7 @@
 # `check.yml` and `maestro.yml`: what CI runs, and when
 
-[`check.yml`](../.github/workflows/check.yml) is the code quality gate: every pull request and
-every push to `main` goes through it. [`maestro.yml`](../.github/workflows/maestro.yml) runs the
+[`check.yml`](../.github/workflows/check.yml) is the code quality gate: every pull request into `main` or `develop`, and
+every push to `main`, goes through it. [`maestro.yml`](../.github/workflows/maestro.yml) runs the
 mobile app's device flows; `check.yml` calls it for the smoke sets, and it runs every flow by
 hand or weekly. This page is the reference for their triggers, jobs, order, variables and times.
 To run the same checks locally, see [check-sh.md](check-sh.md). What each step checks, in
@@ -43,7 +43,7 @@ detail, is in [ci-cd.md](ci-cd.md).
 | Frontend Browser Tests (Playwright, the shards' summary) | the four shards | `ubuntu-latest` | 10 | unless cancelled |
 | Frontend App Lint | — | `ubuntu-latest` | 20 | always |
 | Frontend App Tests (Jest) | Frontend App Lint | `ubuntu-latest` | 15 | always |
-| **Maestro** (calls `maestro.yml` once, smoke; its `android` job on `ubuntu-latest`, its `ios` job on `xcode-27`) | Frontend App Lint | as called | 120 each | a platform is on when its `MAESTRO_*_SMOKE` is `true` (on the Monday run, only if its `MAESTRO_*_FULL_WEEKLY` isn't); the call passes `both`, or the one platform that's on, and is skipped when neither is |
+| **Maestro** (calls `maestro.yml` once, smoke; its `android` job on `ubuntu-latest`, its `ios` job on `xcode-27`) | Frontend App Lint | as called | smoke: Android 90, iOS 150 | a platform is on when its `MAESTRO_*_SMOKE` is `true` (on the Monday run, only if its `MAESTRO_*_FULL_WEEKLY` isn't); the call passes `both`, or the one platform that's on, and is skipped when neither is |
 | Lambda@Edge Unit Tests | — | `ubuntu-latest` | 10 | always |
 | Terraform Lint | — | `ubuntu-latest` | 15 | always |
 | Terraform Test | — | `ubuntu-latest` | 15 | always |
@@ -124,8 +124,8 @@ needed: the app talks only to the stand-in API on the runner.
 
 | Job | Runs on | Steps, in order |
 |---|---|---|
-| `android` | `ubuntu-latest` | checkout; Java 17, Node 22; `yarn install`; Maestro (pinned, SHA-256 checked); the Release test build (x86_64 APK, `.env.e2e`); KVM; the API 35 system image (3 tries: the emulator runner's own download doesn't retry); an API 35 Pixel 7 emulator; install, start the stand-in API, run the flows one at a time, closing any other app's "isn't responding" dialog; after a failure, the runner's memory, any out-of-memory kills and the emulator's crash reports; upload the report |
-| `ios` | `xcode-27`, Xcode 27.3 pinned (`DEVELOPER_DIR`) | checkout; Java 17, Node 22; `yarn install`; `pod install` (every time: it also copies Skia's frameworks); Maestro; boot the newest plain iPhone on the newest iOS no newer than Xcode's simulator SDK (an iPhone 17 on iOS 27.2); the Release test build; the stand-in API; the flows; upload the report |
+| `android` | `ubuntu-latest` | checkout; Java 17, Node 22.13.0; `yarn install`; Maestro (pinned, SHA-256 checked); the Release test build (x86_64 APK, `.env.e2e`); KVM; the API 35 system image (3 tries: the emulator runner's own download doesn't retry); an API 35 Pixel 7 emulator; install, start the stand-in API, run the flows one at a time, closing any other app's "isn't responding" dialog; after a failure, the runner's memory, any out-of-memory kills and the emulator's crash reports; upload the report |
+| `ios` | `xcode-27`, Xcode 27.3 pinned (`DEVELOPER_DIR`) | checkout; Java 17, Node 22.13.0; `yarn install`; `pod install` (every time: it also copies Skia's frameworks); Maestro; boot the newest plain iPhone on the newest iOS no newer than Xcode's simulator SDK (an iPhone 17 on iOS 27.2); the Release test build; the stand-in API; the flows; upload the report |
 
 | Setting | Value |
 |---|---|

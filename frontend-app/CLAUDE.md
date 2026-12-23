@@ -1,12 +1,13 @@
 # frontend-app — Coding Standards (React Native)
 
 React Native 0.89 (new architecture) + Expo SDK 59 modules (`expo-video`, `expo-font`,
-`expo-speech-recognition`, `expo-image-picker`, `expo-secure-store`; `expo` and every `expo-*`
-package stay on 59.x together) + NativeWind v4 + React Navigation 7 (stack) + Reanimated 4 +
-`@tanstack/react-query`, on Node 22 (`engines`: `>= 22.13.0`). This app is a **phone-width port
-of the web app in `../frontend`** — same pages, same flows, same copy, same colors. When a web
-page changes, port the change here; when in doubt about behaviour or styling, the web file is
-the spec (read it at its small-screen breakpoint: ignore `sm:`/`md:`/`lg:` classes).
+`expo-image-picker`, `expo-secure-store`; `expo` and these stay on 59.x together) +
+`expo-speech-recognition` (a community module on its own version line, 58.x) + NativeWind v4 + React
+Navigation 7 (stack) + Reanimated 4 + `@tanstack/react-query`, on Node 22 (`engines`: `>= 22.13.0`).
+This app is a **phone-width port of the web app in `../frontend`** — same pages, same flows, same
+copy, same colors. When a web page changes, port the change here; when in doubt about behaviour or
+styling, the web file is the spec (read it at its small-screen breakpoint: ignore `sm:`/`md:`/`lg:`
+classes).
 
 The general rules in `../frontend/CLAUDE.md` (data & state, a11y, error handling, TypeScript
 strictness, no `any`/`!`/ts-ignore, toast on failed writes, API clients, dead code) apply here

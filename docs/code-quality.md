@@ -61,7 +61,7 @@ the `prepare` script in `package.json`) — no separate command needed.
 
 `--max-warnings 0` means any ESLint warning, not just an error, blocks the commit. Both tools run from `frontend/node_modules/.bin/`, so `npm install` must have been run inside `frontend/` at least once beforehand. `frontend/eslint.config.ts` excludes `src/components/ui/**` and the generated `src/api/generated/**` from linting — ESLint leaves those files alone, and `--no-warn-ignored` stops it warning "File ignored" about one that is staged, which `--max-warnings 0` would count and block the commit for.
 
-The same Husky hook also runs `ruff check --fix` and `ruff format` on staged `backend/**/*.py` files with `backend/.venv/bin/ruff` (it fails, naming the fix, when that venv is missing) and re-stages what ruff changed. Staged `frontend-app/` files are not covered by either hook system.
+The same Husky hook also runs `ruff check --fix` and `ruff format` on staged `backend/**/*.py` files with `backend/.venv/bin/ruff` (it fails, naming the fix, when that venv is missing) and re-stages what ruff changed. The commit hook doesn't check staged `frontend-app/` files; only the optional pre-commit framework's file-hygiene hooks (above) cover them.
 
 ## Local checks (check.sh)
 
@@ -125,7 +125,7 @@ The end-to-end scripts (`scripts/e2e/full-journey.py`, `account-deletion.py`, `c
 
 The Playwright check installs Playwright's own Chromium first, with the project's own Playwright (`frontend/node_modules/.bin/playwright install chromium`), so nobody has to remember it: a no-op when it's there, a download (~290 MB) the first time and after each Playwright upgrade. If the install fails (offline), an installed Google Chrome stands in, with a warning; with neither, the check fails (it is never skipped as passed). On Linux, Chromium also needs system libraries (CI's `--with-deps`), and Playwright installs them only with apt (Ubuntu, Debian). There, when one is missing, `check.sh` installs them as root or with passwordless `sudo` (the default user on an Ubuntu EC2 image); without either it never asks for a password, it prints the command to run once, `cd frontend && sudo npx playwright install-deps chromium`. On another distro (Amazon Linux, RHEL) it lists the missing libraries, to install with that distro's package manager. Either way it checks again afterwards, and while any library is missing the Playwright check fails at once, before running the tests.
 
-**Required host tools:** `check.sh` fails if any of these are absent — install all of them before running the script. `bandit`, `pip-audit`, `semgrep`, `checkov` and `zizmor` (into `backend/.venv-security`) are installed automatically from `requirements-security.txt` and do not need a separate step. `terraform` is also used by the jwt-validator-lambda test — that one specific check self-skips with a message instead of failing if `terraform` is missing, but every other check listed below is a hard failure. `shellcheck` is optional: the ShellCheck step is skipped when it isn't installed, and `dockle` is optional inside the image scan. Node must be 22, CI's version (`node-version: "22"`), at 22.22.2 or later: jsdom, which Vitest uses, requires it.
+**Required host tools:** `check.sh` fails if any of these are absent — install all of them before running the script. `bandit`, `pip-audit`, `semgrep`, `checkov` and `zizmor` (into `backend/.venv-security`) are installed automatically from `requirements-security.txt` and do not need a separate step. `terraform` is also used by the jwt-validator-lambda test — that one specific check self-skips with a message instead of failing if `terraform` is missing, but every other check listed below is a hard failure. `shellcheck` is required like the rest (`check.sh` fails without it); only `dockle` is optional, inside the image scan. Node must be 22, CI's version (`node-version: "22"`), at 22.22.2 or later: jsdom, which Vitest uses, requires it.
 
 ```bash
 brew install gitleaks
@@ -134,7 +134,7 @@ brew install aquasecurity/trivy/trivy
 brew install goodwithtech/r/dockle
 brew install terraform
 brew install terraform-linters/tap/tflint
-brew install shellcheck   # optional
+brew install shellcheck
 brew install actionlint
 # The image scans also require Docker to be installed AND running:
 # https://docs.docker.com/get-docker/
@@ -159,7 +159,7 @@ brew install actionlint
 | API clients in sync | `scripts/sync-api-clients.mjs --check` | Both apps' generated API files match `backend/openapi/*.json` |
 | `eslint` | ESLint (via npm) | `frontend/src/**` (excl. `components/ui/` and `api/generated/`) — React/hooks rules, unused imports, security |
 | `prettier` | Prettier (devDependency) | `frontend/src/**`, `frontend/e2e/**/*.ts`, `playwright.config.ts`, `vitest.config.ts` — TS/TSX/CSS formatting; Tailwind classes auto-sorted (`prettier-plugin-tailwindcss`) |
-| `typecheck` | tsc (via npm) | `frontend/src/**` — plain TypeScript type checking, three separate `tsc --noEmit` runs against `tsconfig.app.json`, `tsconfig.node.json` and `tsconfig.e2e.json` (no `checkJs`/JSDoc involved — this is a TS-only codebase) |
+| `typecheck` | tsc (via npm) | `frontend/` — plain TypeScript type checking, four separate `tsc --noEmit` runs against `tsconfig.app.json`, `tsconfig.node.json`, `tsconfig.e2e.json` and `../frontend-app/e2e-stand-in/tsconfig.json` (no `checkJs`/JSDoc involved — this is a TS-only codebase) |
 | `build` | Vite (via npm) | `frontend/` — production build |
 | bundle size | bash + `wc` | `frontend/dist/` — main JS bundle must be ≤ 1.4 MB |
 | `vitest (frontend)` | Vitest (jsdom) | `frontend/src/**/*.test.*` — component and library tests |
@@ -169,13 +169,13 @@ brew install actionlint
 | `jest (frontend-app)` | Jest (via yarn) | `frontend-app` unit tests |
 | pytest + coverage (common, tools) | pytest + pytest-cov | `backend/common/tests` + `backend/tools/tests`; `common`'s line + branch coverage gated at 99% |
 | pytest + coverage (`<service>`) | pytest + pytest-cov | Per service — `backend/<service>/tests`, line + branch coverage gated at 99% |
-| `playwright (frontend)` | Playwright | `frontend/e2e/` — the web app against a stubbed API, then the coverage floor (`e2e/coverage-floor.mjs`: 92% of `src/` lines, a ratchet that is raised, never lowered); skipped with no browser |
+| `playwright (frontend)` | Playwright | `frontend/e2e/` — the web app against a stubbed API, then the coverage floor (`e2e/coverage-floor.mjs`: 92% of `src/` lines, a ratchet that is raised, never lowered); fails if neither Playwright's Chromium nor Google Chrome is available |
 | jwt-validator-lambda unit tests ⁵ | Node's built-in test runner + `terraform` | `infra-live-edge/functions/jwt-validator-lambda.test.js` — renders the real `.tpl` through `terraform apply` rather than reimplementing HCL's `templatefile()`, so it exercises exactly what gets deployed |
 | spa-rewrite unit tests | Node's built-in test runner | `infra-live-edge/functions/spa-rewrite.test.js` |
 | `scripts/*.test.sh` | bash, fake `aws` / `terraform` / `curl` | The deploy / restart / promote helpers (`ecs-services.sh`), terraform-live-backend's first-apply secret fill, the service-token keys, the Valkey capacity retry, the smoke and drift checks, the frontend publish and releases, and the workflows' input checks |
 | scheduler dispatcher tests | Python (standard library) | `infra-live-scheduler/lambda/test_dispatcher.py` — the Lambda that dispatches the Full Stack workflow |
 | service lists match services.tf | `scripts/check-service-lists.sh` | The workflows' `service` input help text matches `services.tf` |
-| shellcheck (optional) | shellcheck | Every tracked shell script (`git ls-files '*.sh'`), `check.sh` included |
+| shellcheck | shellcheck | Every tracked shell script (`git ls-files '*.sh'`), `check.sh` included |
 | actionlint | actionlint | Every workflow under `.github/workflows/`, each `run:` script through shellcheck |
 | routing data in sync | `scripts/sync-routing.mjs --check` | The generated copies of `shared/routing.json` (`backend/common/regions_data.py`, `backend/auth/countries_data.py`, the frontends' `countries.ts` / `locationHint.ts`) |
 | gateway config in sync | `scripts/sync-gateway.mjs --check` | `local/gateway/nginx.conf` matches `shared/service-routes.json`, and every public path in `backend/openapi/*.json` reaches its own service under those rules |
@@ -186,11 +186,11 @@ brew install actionlint
 | retire.js | retire (devDependency) | `frontend/` — browser library CVEs not always caught by npm audit |
 | retire.js (frontend-app) | retire (devDependency) | `frontend-app/` — same scan using the same retire.js database |
 | gitleaks ² | gitleaks | Entire repo git history — accidentally committed secrets, API keys, tokens |
-| semgrep (SAST) | semgrep 1.186.0 | `backend/tools/`, `backend/common/`, each backend service, `frontend/src/`, `frontend-app/src/` — Python and JavaScript/React SAST (`p/security-audit` ruleset); installed in the security venv, `backend/.venv-security` |
+| semgrep (SAST) | semgrep 1.189.0 | `backend/tools/`, `backend/common/`, each backend service, `frontend/src/`, `frontend-app/src/` — Python and JavaScript/React SAST (`p/security-audit` ruleset); installed in the security venv, `backend/.venv-security` |
 | hadolint (backend Dockerfile) ² | hadolint | `backend/Dockerfile` — Dockerfile best practices and security misconfigurations |
 | hadolint (frontend Dockerfile) ² | hadolint | `frontend/Dockerfile` — same |
-| zizmor (GitHub Actions security) | zizmor 1.32.0 | `.github/` (workflows and `dependabot.yml`), offline — injection, token permissions, persisted credentials, unpinned actions, Dependabot cooldown (exceptions, each with its reason, in `.github/zizmor.yml`); venv-installed |
-| checkov (Terraform IaC) | checkov 3.4.6 | `infra-live-*/terraform/` (backend, edge, frontend, scheduler) and `modules/` — Terraform IaC misconfigurations (open S3 buckets, missing encryption, overly permissive IAM); venv-installed |
+| zizmor (GitHub Actions security) | zizmor 1.33.1 | `.github/` (workflows and `dependabot.yml`), offline — injection, token permissions, persisted credentials, unpinned actions, Dependabot cooldown (exceptions, each with its reason, in `.github/zizmor.yml`); venv-installed |
+| checkov (Terraform IaC) | checkov 3.4.14 | `infra-live-*/terraform/` (backend, edge, frontend, scheduler) and `modules/` — Terraform IaC misconfigurations (open S3 buckets, missing encryption, overly permissive IAM); venv-installed |
 | trivy (backend / frontend CVE scan) ³ | trivy | `backend/`, `frontend/` — HIGH/CRITICAL CVEs in Python and npm packages (complements pip-audit / npm audit with a second CVE database) |
 | trivy (backend / frontend license scan) ³ | trivy | `backend/`, `frontend/` — HIGH/CRITICAL license violations (GPL, AGPL, LGPL) |
 | trivy (frontend SBOM) ³ | trivy | `frontend/` — generates `sbom-frontend.cyclonedx.json` in CycloneDX format |
@@ -201,7 +201,7 @@ brew install actionlint
 | spectral (`<service>`) ⁴ | spectral (via `frontend/node_modules/.bin/`) | Per HTTP service — lints `backend/openapi/<service>.json` against `.spectral.yaml` (errors fail: security schemes, unique `operationId`) |
 | terraform fmt check ¹ | terraform | Whole repo — formatting check (`-check -recursive`) |
 | terraform validate ¹ | terraform | Every `infra-live-*/terraform/` and `modules/*/` (`init -backend=false`): misspelled arguments, wrong types, missing references |
-| terraform test ¹ | terraform | Each `modules/*/` and `infra-live-backend/terraform/`, and every `infra-live-*/terraform/` once per environment with that environment's tfvars (`tests/envs`), against mock providers |
+| terraform test ¹ | terraform | Each `modules/*/` and every `infra-live-*/terraform/`, then every `infra-live-*/terraform/` once per environment with that environment's tfvars (`tests/envs`; the scheduler has no prod), against mock providers |
 | tflint plugins, tflint ¹ | tflint | `infra-live-backend`, `infra-live-edge`, `infra-live-frontend`, `infra-live-scheduler` and each `modules/*/` — deprecated syntax, wrong types, best-practice violations, and the AWS ruleset's checks (config: `.tflint.hcl`; `check.sh` runs `tflint --init` first, which downloads the plugin once, about 17 MB) |
 | e2e (every endpoint, account deletion, failure and convergence) | Python (backend venv) | `scripts/e2e/` against the local stack in test mode; only with `./check.sh e2e` or `RUN_E2E=1` |
 

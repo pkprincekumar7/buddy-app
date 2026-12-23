@@ -67,7 +67,8 @@ jobs:
     name: Mobile App on Android (Maestro)
     if: inputs.platform == 'android' || inputs.platform == 'both' || (!inputs.platform && vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true')
     runs-on: ubuntu-latest
-    # A shard: about 70 min for every flow (a fifth of them), about 30 min for the smoke set (a third).
+    # A shard: about 24–29 min for every flow (a fifth of them; measured, run 50580333133), about 30 min
+    # for the smoke set (a third).
     timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 180 || 90 }}
     strategy:
       # One failing shard doesn't stop the others: each reports its own flows.
@@ -221,7 +222,8 @@ jobs:
     # build the Mac uses. Pinned rather than the image's default, so an image update can't
     # change the build unannounced.
     runs-on: xcode-27
-    # A full-suite shard: about 2¼ h (the build, then a third of the flows). The smoke set took
+    # A full-suite shard: about 75–85 min (the build, then a third of the flows; measured, run
+    # 50614258329). The smoke set took
     # 97½ min on 2026-12-13 (a 50-min build), so 150 leaves room for a slower runner.
     timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 240 || 150 }}
     strategy:

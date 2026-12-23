@@ -12,8 +12,8 @@ Do **not** use git worktree isolation (`isolation: "worktree"`) — edits must l
   generated from `frontend/src/index.css` via `yarn theme:sync`). Conventions in
   `frontend-app/CLAUDE.md` — port web page changes there too.
 - `backend/` — the FastAPI services (`auth`, `users`, `children`, `onboarding`, `discover`, `grow`,
-  `transform`, `release`, `shared`; `python backend/tools/services.py` lists them), each with its own
-  MongoDB database (PyMongo async) and, except `shared`, a worker; `backend/common/` is the package
+  `transform`, `release`, `shared`; `python backend/tools/services.py` lists them), each but `shared`
+  with its own MongoDB database (PyMongo async) and a worker; `backend/common/` is the package
   they share (`buddy-common`). Conventions in `backend/CLAUDE.md`
 - `infra-live-backend/` — Terraform for AWS backend (ECS, ALB, ECR, ElastiCache)
 - `infra-live-frontend/` — Terraform for S3 frontend hosting
@@ -125,7 +125,7 @@ Country/region routing data: edit only `shared/routing.json`, then run
   `shared/service-routes.json` by `node scripts/sync-gateway.mjs`), `frontend`, and Moto (SNS,
   SQS, S3): the `moto` service, built from `local/moto/Dockerfile`, and the one-shot `moto-setup`
   (`scripts/local-aws-setup.py`: topics, queues, buckets), which every service waits for.
-- Each service has its own database, named after it. Allow-list a local email with
+- Each service but `shared` has its own database, named after it. Allow-list a local email with
   `docker compose exec auth python -m auth.seed` (reads `LOCAL_ALLOWED_EMAIL`).
 - Without `REDIS_URL` (or while Valkey is down), rate limits are counted per task and the
   authorization check falls back to asking auth, with a local cache.

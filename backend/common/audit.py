@@ -2,8 +2,8 @@
 
 Every privileged access (allowed only because of the role) and every denial is an audit
 event. Each goes to the sinks of the service's AuditLog: by default a JSON line on the
-`buddy.audit` logger, which the service ships to the dedicated audit log group. auth adds a
-sink for its `audit` collection.
+`buddy.audit` logger, which goes to the service's own log group (no dedicated audit log
+group is built). auth adds a sink for its `audit` collection.
 
 Only field **names** are ever recorded, never values.
 """

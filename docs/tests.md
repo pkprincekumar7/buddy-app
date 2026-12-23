@@ -1,8 +1,22 @@
 # Tests
 
-There are three separate test suites in this repo — backend (pytest), the Lambda@Edge
-functions (Node's built-in test runner), and the mobile app (Jest). The web frontend
-(`frontend/`) has none at all. All three run in CI and in `check.sh`.
+The test suites in this repo:
+
+| Suite | Where it runs (`check.sh` group; `check.yml` job) |
+|---|---|
+| Backend (pytest) | `backend-test`; `backend-test`, `backend-service` |
+| Web frontend, component tests (Vitest) | `frontend`; `frontend-test` |
+| Web frontend, browser tests (Playwright) | `playwright`; `frontend-e2e-shard`, `frontend-e2e` |
+| Mobile app (Jest) | `app`; `frontend-app-test` |
+| Mobile app on a device (Maestro) | `maestro-android`, `maestro-ios`; `maestro` (calls `maestro.yml`) |
+| Lambda@Edge and CloudFront Function (Node's test runner) | `scripts`; `lambda-edge-test` |
+| Script tests (`scripts/*.test.sh`) and the scheduler's `test_dispatcher.py` | `scripts`; `lambda-edge-test` |
+| Terraform (`terraform test`) | `terraform`; `terraform-test` |
+| End to end on the local stack (`scripts/e2e`) | `e2e`; `e2e` |
+
+The groups are listed in `check.sh` (`ALL_GROUPS`, line 68; `./check.sh --list`). `e2e`
+and the two Maestro groups are opt-in: they run only when named, or with `RUN_E2E=1`,
+`RUN_MAESTRO_ANDROID=1` or `RUN_MAESTRO_IOS=1`.
 
 ## Backend (pytest)
 
@@ -69,9 +83,11 @@ all three.
 ### End to end (the local stack)
 
 `scripts/e2e/full-journey.py`, `account-deletion.py` and `convergence.py` run against the
-running compose stack through the gateway (`journey.py` is the journey they share, and runs
-on its own too). They make real LLM calls with the keys in `.env`. `RUN_E2E=1 ./check.sh`
-runs the three after the other checks; see [getting-started.md](getting-started.md). CI runs them too, in
+compose stack in test mode (`docker compose --env-file .env --env-file .env.test up -d`)
+through the gateway (`journey.py` is the journey they share, and runs on its own too). They
+refuse a stack on Atlas or a real bucket. They make real LLM calls with the keys in `.env`.
+`./check.sh e2e` runs the three (`RUN_E2E=1 ./check.sh` runs them after the other checks);
+see [getting-started.md](getting-started.md). CI runs them too, in
 check.yml's `e2e` job, with an LLM key of its own from the `ci` environment
 ([ci-cd.md](ci-cd.md)).
 
@@ -105,16 +121,59 @@ node --test infra-live-edge/functions/spa-rewrite.test.js
 
 Runs in the `lambda-edge-test` job ("Lambda@Edge Unit Tests") in
 [`check.yml`](../.github/workflows/check.yml) — sets up Node 22 and Terraform, then runs the
-commands above. This job has no `needs:` dependency on the lint jobs, so it runs in parallel
-with them.
+commands above. The same job also runs the script tests and the dispatcher test (below), the
+routing and gateway sync checks (`scripts/sync-routing.mjs --check`,
+`scripts/sync-gateway.mjs --check`), the service-list check, ShellCheck and actionlint. This
+job has no `needs:` dependency on the lint jobs, so it runs in parallel with them. Locally,
+`./check.sh scripts` runs the same set.
+
+---
+
+## Script tests and the scheduler dispatcher
+
+Nine `scripts/*.test.sh` files test the deploy, drift, smoke and release scripts against fake
+CLIs (no AWS, nothing real changed). Each runs on its own:
+
+```bash
+bash scripts/ecs-services.test.sh     # likewise drift, smoke, valkey-capacity, …
+for t in scripts/*.test.sh; do bash "$t" || break; done
+```
+
+The scheduler's dispatcher Lambda has a plain Python test:
+
+```bash
+python3 infra-live-scheduler/lambda/test_dispatcher.py
+```
+
+Both run in CI in the `lambda-edge-test` job, and locally in `check.sh`'s `scripts` group.
+
+---
+
+## Terraform (`terraform test`)
+
+Each module (`modules/*`) and the four stacks (`infra-live-backend`, `-edge`, `-frontend`,
+`-scheduler`, each under `terraform/`) run `terraform test` against a mock AWS provider: no
+credentials, nothing created. Then each stack runs once per environment with that
+environment's tfvars and `tests/envs/<env>.tftest.hcl`:
+
+```bash
+cd modules/<name> && terraform init -backend=false && terraform test
+cd infra-live-backend/terraform && terraform init -backend=false && \
+  terraform test -test-directory=tests/envs -filter=tests/envs/dev.tftest.hcl -var-file=tfvars/dev.tfvars
+```
+
+The environments are dev, sbx, stg and prod; the scheduler has no prod. CI runs them in the
+`terraform-test` job in [`check.yml`](../.github/workflows/check.yml); locally, `./check.sh
+terraform` (with fmt, validate and tflint).
 
 ---
 
 ## Mobile app (`frontend-app`) — Jest
 
-15 test files under `frontend-app/__tests__/` (`App.test.tsx`) and `frontend-app/src/__tests__/`,
-run with Jest 29 + `react-test-renderer` (`jest.config.js` maps `.css` imports to a stub, so
-components that pull in NativeWind's `global.css` load):
+About 90 test files under `frontend-app/__tests__/` (`App.test.tsx`) and `frontend-app/src/`,
+run with Jest 30 + React Native Testing Library (`@testing-library/react-native`;
+`jest.config.js` maps `.css` imports to a stub, so components that pull in NativeWind's
+`global.css` load):
 
 ```bash
 cd frontend-app && yarn test
@@ -122,15 +181,60 @@ cd frontend-app && yarn test
 
 ### CI
 
-Runs as `yarn test --ci` in the `frontend-app-test` job ("Frontend App Tests (Jest)", once `frontend-app-lint` passes) in
-[`check.yml`](../.github/workflows/check.yml), and in `check.sh`.
+Runs as `yarn test:coverage --ci` in the `frontend-app-test` job ("Frontend App Tests (Jest)", once `frontend-app-lint` passes) in
+[`check.yml`](../.github/workflows/check.yml), and in `check.sh`'s `app` group. It fails
+below `jest.config.js`'s `coverageThreshold` (lines 87%, statements 85%, functions 79%,
+branches 72%).
 
 ---
 
-## Web frontend (`frontend/`) — no test infrastructure
+## Mobile app on a device — Maestro
 
-No test runner (no vitest/jest/Playwright), no `test` script in `package.json`, and no
-`*.test.tsx`/`*.spec.tsx` files anywhere in `frontend/src`. There is nothing to run here.
-See `frontend/CLAUDE.md`'s "Testing" section — flag missing coverage on new critical-path
-code (auth, forms that write user data, payment/limit flows) as a real finding rather than
-assuming it exists.
+73 flows in `frontend-app/.maestro/flows/` drive the app on an emulator or simulator against a
+stand-in API. `scripts/maestro.sh` starts the stand-in, builds and installs the test build,
+and runs the flows (the smoke set by default; `MAESTRO_SUITE=full` runs every flow):
+
+```bash
+bash scripts/maestro.sh android   # or ios (macOS only)
+```
+
+In `check.sh` they're the opt-in `maestro-android` and `maestro-ios` groups (named, or
+`RUN_MAESTRO_ANDROID=1` / `RUN_MAESTRO_IOS=1`), with a booted emulator or simulator. In CI,
+`check.yml`'s `maestro` job calls `maestro.yml` with the smoke suite on each platform whose
+`MAESTRO_ANDROID_SMOKE` / `MAESTRO_IOS_SMOKE` variable is `true`; `maestro.yml` also runs every
+flow on Mondays where `MAESTRO_*_FULL_WEEKLY` is `true`. See
+[mobile-ui-test-plan.md](mobile-ui-test-plan.md) and [maestro-runs.md](maestro-runs.md).
+
+---
+
+## Web frontend (`frontend/`) — Vitest and Playwright
+
+**Component tests**: Vitest + Testing Library in jsdom (`frontend/vitest.config.ts`), files
+`src/**/*.test.{ts,tsx}` next to the code. No browser, server or API:
+
+```bash
+cd frontend && npm test
+```
+
+**Browser tests**: Playwright in `frontend/e2e/`, the real app served by Vite against a
+stubbed API (`e2e/fixtures.ts`), so no backend, database or account is needed. Chromium only.
+`frontend/playwright.config.ts` has a `phone` project (375 px, the flow tests) and three
+layout projects at 375, 768 and 1280 px (`layout.spec.ts` only). About 520 tests:
+
+```bash
+cd frontend && npm run test:e2e        # npm run test:e2e:ci: coverage and its floor
+```
+
+Coverage is gated: at least 92% of `src` lines (`e2e/coverage-floor.mjs`).
+
+### CI
+
+In [`check.yml`](../.github/workflows/check.yml): `frontend-test` runs `npm test` once
+`frontend-lint` passes. The browser tests run in 4 shards side by side
+(`frontend-e2e-shard`, `npm run test:e2e:shard`), then `frontend-e2e` merges their coverage
+(`npm run test:e2e:merge`) and checks the floor (`node e2e/coverage-floor.mjs`). Locally,
+`check.sh`'s `frontend` group runs `npm test` and its `playwright` group runs
+`npm run test:e2e:ci`.
+
+See [`frontend/TESTING.md`](../frontend/TESTING.md), [`frontend/e2e/FLOWS.md`](../frontend/e2e/FLOWS.md)
+(the flow inventory) and [web-ui-test-plan.md](web-ui-test-plan.md).

@@ -5,8 +5,9 @@ one command. This page is the reference for its options, groups and variables. W
 and when, is in [check-yml.md](check-yml.md). The tools each check needs, and the footnotes on
 them, are in [code-quality.md](code-quality.md#local-checks-checksh).
 
-Every check runs even if an earlier one fails. The script exits non-zero if any check failed,
-and ends with a summary of what passed and what failed. Setup (the Python venvs, `npm ci`,
+Every check runs even if an earlier one fails, and the run ends with a summary of what passed and
+what failed. It exits 1 if any check failed, 2 for an unknown option or group, and 130 on Ctrl-C.
+A setup failure stops the run straight away (exit 1). Setup (the Python venvs, `npm ci`,
 `yarn install`) runs first, once, and only for what the chosen groups need.
 
 ## Options
@@ -15,7 +16,7 @@ and ends with a summary of what passed and what failed. Setup (the Python venvs,
 |---|---|
 | `./check.sh` | every group, one after another, **except** `e2e`, `maestro-android` and `maestro-ios` (see Groups) |
 | `./check.sh <group> [<group>…]` | only those groups, for example `./check.sh app scripts`. A group that is named runs even if it's normally left out |
-| `./check.sh --parallel` (`-p`) | every chosen group at once, each into `.check-logs/<group>.log` (gitignored, replaced each run). Each group is reported as it finishes, then the usual summary. Ctrl-C stops them all |
+| `./check.sh --parallel` (`-p`) | every chosen group at once, each into `.check-logs/<group>.log` (gitignored, replaced each run; with only one group, it runs in the foreground, with no log). Each group is reported as it finishes, then the usual summary. Ctrl-C stops them all |
 | `./check.sh --list` (`-l`) | the groups and what each runs, then stops |
 | `./check.sh --help` (`-h`) | the usage, then stops |
 | an unknown option or group | stops with exit code 2 |

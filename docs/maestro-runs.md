@@ -183,7 +183,7 @@ progress.
 ### Android full
 
 - 5 shards on Linux runners at once, about 14–15 flows each.
-- About 23–31 min a shard; the run about 28 min (50580333133: all 73 passed). Limit: 180 min.
+- About 24–29 min a shard; the run about 28–30 min (50580333133: all 73 passed). Limit: 180 min.
 - On CI only: the dialog watcher closes another app's "isn't responding" dialog (it did in 3 of
   the 5 shards of that run), and if Maestro's driver on the device dies while the emulator is
   still there, its flows run once more, 30 s later.
@@ -202,7 +202,7 @@ progress.
 - No retry: if Maestro's driver on the simulator dies, that shard fails.
 - macOS runners can be slow to start, and the run takes 3 of the 5 macOS runners at a time.
 - Free while the repository is public; in a private one macOS minutes count about 10 times
-  Linux's (about 3,600–4,000 counted minutes for one full iOS run).
+  Linux's (about 2,250–2,550 counted minutes for one full iOS run: 3 shards of 75–85 min).
 
 ### After a run
 
