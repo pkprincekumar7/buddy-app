@@ -58,7 +58,8 @@ npm run test:e2e:ci         # as CI: full speed, with coverage, then the 92% flo
 
 ## Tech stack
 
-- **React 19** + **TypeScript 5** (strict mode)
+- **React 19** + **TypeScript 7** (strict mode; TypeScript 6.0 kept alongside for ESLint and the
+  API client generator, see `CLAUDE.md`)
 - **Vite 8** (build + dev server)
 - **Tailwind CSS 4** + **shadcn/ui** (Radix UI primitives)
 - **TanStack Query 5** (server state)

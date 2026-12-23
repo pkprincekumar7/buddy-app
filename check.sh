@@ -590,13 +590,18 @@ sys.exit(1 if bad else 0)
 #     plist 3.x has no binary-plist parser (simple-plist uses bplist-parser), so the flagged
 #     code isn't in this version; it only reads the project's own Xcode files at build time.
 #     Remove once simple-plist allows plist >=5.0.1.
+#   1254456 (GHSA-42h4-gpjh-8xhf), 1254538 (GHSA-67qx-9g9r-35qr) — domutils <=4.0.2 (deep or
+#     wide documents, nested feed items); only via react-native-svg > css-select 5, which needs
+#     domutils ^3 (4.x is ESM-only, on domhandler 6). css-select is loaded only by
+#     react-native-svg/css (SvgCss, inlineStyles), which the app doesn't import, so it isn't in
+#     the APK/IPA. Remove once react-native-svg uses css-select >=7 (domutils >=4.1.0).
 # image-size's GHSA-5p2g-fcmc-qvqq/GHSA-w3rx-r6r6-pgpr (formerly flagged as advisory
 # IDs 1138808/1138809, now 1239765/1239766) is fixed by forcing image-size to ^2.0.4
 # via frontend-app/package.json's resolutions/overrides — no ignore needed any more.
 run "yarn audit (frontend-app)" \
     bash -c "cd '$FRONTEND_APP' && yarn audit --json 2>/dev/null | python3 -c \"
 import json,sys
-IGNORED_IDS={1124334,1240992,1240912,1243066,1247710,1253785}
+IGNORED_IDS={1124334,1240992,1240912,1243066,1247710,1253785,1254456,1254538}
 high=0
 for line in sys.stdin:
     line=line.strip()

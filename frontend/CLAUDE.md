@@ -23,6 +23,10 @@ a file against this same list.
   space** — escape it as `_` (e.g. `border-[rgb(var(--x-rgb)_/_.2)]`). A raw space silently
   splits the class into invalid tokens with no build-time or type-time error — this has caused a
   real, hard-to-spot bug here before.
+- Tailwind only generates classes found in `index.html` and the `.ts`/`.tsx` files under `src/`
+  (`tailwind.config.ts`'s `content`; `index.css` turns off automatic detection with
+  `source(none)`). A class name written anywhere else, such as a new `.js` or `.json` file, gets
+  no CSS: keep class names in those files, or add the path to `content`.
 - When the same combination of Tailwind classes (or the same block of markup) repeats across a
   file or multiple files, extract it into a shared `@layer components` class (see `.card-surface`
   in `index.css`) or a shared component — don't copy-paste it. Tailwind 4 caveats: an
@@ -247,7 +251,7 @@ the plan behind it.
 ```
 npm run dev                 # vite
 npm run lint                # eslint (lint:fix to fix)
-npm run typecheck           # tsc: app, vite/node config, e2e, ../frontend-app/e2e-stand-in
+npm run typecheck           # tsc 7: app, vite/node config, e2e, ../frontend-app/e2e-stand-in
 npm test                    # vitest (test:watch to watch)
 SLOWMO=0 npm run test:e2e   # playwright, full speed
 npm run test:e2e:ci         # playwright with coverage, then the floor check (as CI)
@@ -257,6 +261,23 @@ node ../scripts/sync-api-clients.mjs   # regenerate src/api/generated in both ap
 ```
 
 The repo's pre-commit hook (`frontend/.husky/pre-commit`, installed by `npm install`) runs
-lint-staged when anything under `frontend/src/` is staged: `eslint --fix --max-warnings 0`, then
-`prettier --write`, on `.ts`/`.tsx`, and `prettier --write` on `.css`. A warning blocks the commit,
-so fix it rather than skipping the hook. (The same hook runs ruff on staged backend files.)
+lint-staged when anything under `frontend/src/` is staged: `eslint --fix --max-warnings 0
+--no-warn-ignored`, then `prettier --write`, on `.ts`/`.tsx`, and `prettier --write` on `.css`. A
+warning blocks the commit, so fix it rather than skipping the hook (`--no-warn-ignored` keeps a
+staged file ESLint ignores, `src/components/ui/**`, from counting as one). (The same hook runs
+ruff on staged backend files.)
+
+Two TypeScripts are installed, as TypeScript 7's release notes recommend: `tsc` is TypeScript 7
+(`@typescript/native` → `typescript@7`), and the package `typescript` is TypeScript 6.0
+(`@typescript/typescript6`, binary `tsc6`). typescript-eslint (typed linting) and openapi-typescript
+(`sync-api-clients.mjs`) load `typescript` for the TypeScript 6 compiler API, which TypeScript 7
+doesn't have (7.1's own API is new and unstable). The `overrides` entry lets openapi-typescript,
+which asks for TypeScript 5, use 6.0. Once both support TypeScript 7 (typescript-eslint#10940),
+drop the 6.0 alias and that `overrides` entry together. TypeScript 7 removed `baseUrl`: `paths`
+are relative to the tsconfig.
+
+In the editor, `node_modules/typescript/lib` has no `tsserver.js`, so VS Code's "Use Workspace
+Version" finds nothing there and keeps its bundled TypeScript. For the project's 6.0, point
+`typescript.tsdk` at `frontend/node_modules/@typescript/old/lib` (an internal folder of
+`@typescript/typescript6`: check it's still there after upgrading that package); for 7, install
+Microsoft's TypeScript 7 extension (`TypeScriptTeam.native-preview`).

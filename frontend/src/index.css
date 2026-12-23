@@ -1,4 +1,8 @@
-@import 'tailwindcss';
+/* source(none): no automatic source detection, which scans every file under frontend/ (the
+   Markdown docs, tailwind.config.ts…) and generates any class name they quote. Classes come
+   only from the config's content paths (index.html and the .ts/.tsx files under src), as in
+   Tailwind 3. */
+@import 'tailwindcss' source(none);
 /* Tailwind 4 still reads the JS config (colors, fonts, radii, keyframes, the
    tailwindcss-animate plugin, content paths) from tailwind.config.ts. */
 @config '../tailwind.config.ts';

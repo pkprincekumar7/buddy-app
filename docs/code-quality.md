@@ -56,10 +56,10 @@ the `prepare` script in `package.json`) — no separate command needed.
 
 | Files | Tools |
 |---|---|
-| `src/**/*.{ts,tsx}` | `eslint --fix --max-warnings 0`, then `prettier --write` |
+| `src/**/*.{ts,tsx}` | `eslint --fix --max-warnings 0 --no-warn-ignored`, then `prettier --write` |
 | `src/**/*.css` | `prettier --write` (Tailwind classes auto-sorted via `prettier-plugin-tailwindcss`) |
 
-`--max-warnings 0` means any ESLint warning, not just an error, blocks the commit. Both tools run from `frontend/node_modules/.bin/`, so `npm install` must have been run inside `frontend/` at least once beforehand. `frontend/eslint.config.ts` excludes `src/components/ui/**` and the generated `src/api/generated/**` from linting — ESLint leaves those files alone.
+`--max-warnings 0` means any ESLint warning, not just an error, blocks the commit. Both tools run from `frontend/node_modules/.bin/`, so `npm install` must have been run inside `frontend/` at least once beforehand. `frontend/eslint.config.ts` excludes `src/components/ui/**` and the generated `src/api/generated/**` from linting — ESLint leaves those files alone, and `--no-warn-ignored` stops it warning "File ignored" about one that is staged, which `--max-warnings 0` would count and block the commit for.
 
 The same Husky hook also runs `ruff check --fix` and `ruff format` on staged `backend/**/*.py` files with `backend/.venv/bin/ruff` (it fails, naming the fix, when that venv is missing) and re-stages what ruff changed. Staged `frontend-app/` files are not covered by either hook system.
 
