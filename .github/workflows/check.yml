@@ -1092,7 +1092,8 @@ jobs:
       # trivyignores: the brace-expansion/Newtonsoft.Json exceptions plus the no-fix
       # braces (CVE-2026-93687), node-forge (CVE-2026-85393) and picomatch (CVE-2026-112366)
       # dev-tooling CVEs, zod via @expo/cli (CVE-2023-54404, needs a major upgrade) and
-      # plist via @expo/config-plugins (CVE-2026-124078, fix is ES-module only) —
+      # plist via @expo/config-plugins (CVE-2026-124078, fix is ES-module only) and domutils
+      # via react-native-svg's unused css module (CVE-2026-145164/145165, fix is ES-module only) —
       # image-size's CVE-2025-71329/CVE-2025-71330 is now fixed (see
       # frontend-app/.trivyignore and frontend-app/package.json's resolutions).
       - name: Trivy (frontend-app dependency CVE scan)

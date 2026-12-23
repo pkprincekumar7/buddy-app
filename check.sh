@@ -18,8 +18,8 @@
 # Each check is independent — all run even if earlier ones fail. Exits non-zero if any
 # check failed. The groups share nothing they write, so they can run side by side; they do
 # share the CPU, memory and Docker (playwright, images and terraform are the heavy ones).
-# The bootstrap (venvs, npm ci, yarn install) always runs first, once, and only for what the
-# chosen groups need.
+# The bootstrap (venvs, npm ci, yarn install, the retire.js and Trivy databases) always runs
+# first, once, and only for what the chosen groups need.
 
 set -uo pipefail
 
@@ -204,6 +204,96 @@ if [ ! -f "$RETIRE_DB" ] || find "$RETIRE_DB" -mtime +7 | grep -q .; then
     fi
   fi
 fi
+fi
+
+# Trivy vulnerability database — download if absent or older than 6 hours, as often as
+# Trivy publishes one (aquasecurity/trivy-db builds every 6 hours). Trivy itself only
+# downloads one once the copy it has reaches its NextUpdate, 24 hours after that database
+# was built, so a local run could scan with a day-old database while CI got the new one
+# and failed on a CVE published in between (domutils CVE-2026-145164). The download goes
+# to a folder beside the cache and replaces db/ only once it succeeds: with no network the
+# scans run on the copy there is.
+trivy_db_fresh() {
+  [ -f "$1/db/metadata.json" ] && ! find "$1/db/metadata.json" -mmin +360 | grep -q .
+}
+# refresh_trivy_db <cache> [<fresh cache to copy from>]
+refresh_trivy_db() {
+  # Without a trailing /, the download folder goes beside the cache, where the sweep below
+  # looks, not inside it.
+  local cache="${1%/}" from="${2:-}" tmp out=""
+  from="${from%/}"
+  # A run stopped mid-download leaves its folder (1.8 GB) behind: clear those, once they
+  # are an hour old so another run's download in progress is left alone.
+  find "$(dirname "$cache")" -maxdepth 1 -name "$(basename "$cache").download.*" -mmin +60 \
+    -exec rm -rf {} + 2>/dev/null
+  trivy_db_fresh "$cache" && return 0
+  mkdir -p "$cache"
+  tmp="$(mktemp -d "$cache.download.XXXXXX")" \
+    || { echo -e "${CYAN}Cannot create a folder beside $cache — Trivy keeps the database it has${RESET}"; return 0; }
+  # Ctrl-C or kill mid-download: remove the folder, then stop as the script would have.
+  # $tmp is expanded now: it is this function's local.
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp'; exit 130" INT
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp'; exit 143" TERM
+  if [ -n "$from" ] && trivy_db_fresh "$from"; then
+    # The other cache was just refreshed: copy it (-p keeps its age; -c clones on APFS,
+    # so it takes no time or extra disk) rather than download it again. GNU cp has no -c:
+    # then a plain copy, into a clean folder (cp -R into one that exists nests).
+    echo -e "${CYAN}Copying the Trivy vulnerability database to $cache...${RESET}"
+    out="$(cp -pRc "$from/db" "$tmp/db" 2>&1)" \
+      || { rm -rf "$tmp/db"; out="$(cp -pR "$from/db" "$tmp/db" 2>&1)"; } \
+      || rm -rf "$tmp/db"
+  else
+    echo -e "${CYAN}Refreshing the Trivy vulnerability database ($cache)...${RESET}"
+    # --no-progress, not --quiet: --quiet hides the error too.
+    out="$(trivy fs --cache-dir "$tmp" --download-db-only --no-progress --skip-version-check 2>&1)" \
+      || rm -rf "$tmp/db"
+    # Trivy catches Ctrl-C itself and exits as a failure, so the trap above doesn't fire.
+    case "$out" in *"context canceled"*) rm -rf "$tmp"; exit 130 ;; esac
+  fi
+  # The error's last line has its cause (the network error, say).
+  # shellcheck disable=SC2016  # sed's $ (last line), not the shell's
+  out="$(printf '%s\n' "$out" | sed -n '/[^[:space:]]/h; ${x;s/^[[:space:]]*//;p;}')"
+  if [ -f "$tmp/db/metadata.json" ]; then
+    # The old db/ moves aside first, so the new one can't land inside it (mv into a folder
+    # that exists nests) unless another Trivy recreates db/ in between (handled below).
+    if [ -e "$cache/db" ] && ! mv "$cache/db" "$tmp/old"; then
+      echo -e "${CYAN}Cannot replace $cache/db — using the existing database (may be stale)${RESET}"
+    elif ! mv "$tmp/db" "$cache/db"; then
+      [ -e "$cache/db" ] || [ ! -e "$tmp/old" ] || mv "$tmp/old" "$cache/db"
+      echo -e "${CYAN}Cannot move the new Trivy database into $cache — the Trivy scans keep the one there is${RESET}"
+    elif [ -e "$cache/db/db" ]; then
+      # The new one landed inside the db/ the other Trivy wrote: keep that one.
+      rm -rf "$cache/db/db"
+      echo -e "${CYAN}Another Trivy wrote $cache/db during the refresh — keeping its copy${RESET}"
+    fi
+  elif [ -f "$cache/db/metadata.json" ]; then
+    echo -e "${CYAN}Trivy database refresh failed — using the existing one (may be stale): ${out:-no error given}${RESET}"
+  else
+    echo -e "${CYAN}Trivy database refresh failed and there is no local copy — the Trivy scans will try again: ${out:-no error given}${RESET}"
+  fi
+  rm -rf "$tmp"
+  trap - INT TERM
+}
+# A relative Trivy cache path: the scans resolve it from $ROOT (they cd there first), so
+# resolve it there for the refresh too, wherever check.sh was started from.
+for _trivy_var in TRIVY_CACHE_DIR TRIVY_IMAGES_CACHE_DIR; do
+  case "${!_trivy_var:-}" in ""|/*) ;; *) export "$_trivy_var=$ROOT/${!_trivy_var}" ;; esac
+done
+# TRIVY_SKIP_DB_UPDATE set to true: the user keeps their own database (a mirror, or none),
+# and Trivy refuses --download-db-only with it.
+case "${TRIVY_SKIP_DB_UPDATE:-}" in 1|t|T|true|TRUE|True) TRIVY_REFRESH=0 ;; *) TRIVY_REFRESH=1 ;; esac
+if [ "$TRIVY_REFRESH" = 1 ] && selected security images && command -v trivy >/dev/null 2>&1; then
+  # Trivy's default cache: os.UserCacheDir()/trivy.
+  if [ "$(uname)" = Darwin ]; then TRIVY_DEFAULT_CACHE="$HOME/Library/Caches/trivy"
+  else TRIVY_DEFAULT_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/trivy"; fi
+  refresh_trivy_db "${TRIVY_CACHE_DIR:-$TRIVY_DEFAULT_CACHE}"
+  # --parallel: the images group has a cache of its own (group_images), filled from this one.
+  if [ "$PARALLEL" = 1 ] && selected images; then
+    refresh_trivy_db "${TRIVY_IMAGES_CACHE_DIR:-$HOME/.cache/trivy-check-images}" \
+      "${TRIVY_CACHE_DIR:-$TRIVY_DEFAULT_CACHE}"
+  fi
 fi
 
 # ── tool discovery ────────────────────────────────────────────────────────────
@@ -669,8 +759,9 @@ if require_tool trivy TRIVY "brew install aquasecurity/trivy/trivy"; then
       bash -c "cd '$ROOT' && '$TRIVY' fs --format cyclonedx --output '$ROOT/sbom-frontend.cyclonedx.json' '$FRONTEND/' \
         && echo 'Frontend SBOM → sbom-frontend.cyclonedx.json'"
 
-  # --ignorefile: dev-tooling CVEs with no fix or no forceable one (brace-expansion,
-  # braces, node-forge, picomatch, zod via @expo/cli), none in the APK or IPA; frontend-app/.trivyignore
+  # --ignorefile: CVEs with no fix or no forceable one (brace-expansion, braces, node-forge,
+  # picomatch, zod via @expo/cli, plist via xcode, domutils via react-native-svg's unused css
+  # module), none in the APK or IPA; frontend-app/.trivyignore
   # has the rationale, and the yarn audit IGNORED_IDS list above the same exceptions.
   run "trivy (frontend-app CVE scan)" \
       bash -c "cd '$ROOT' && '$TRIVY' fs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln \

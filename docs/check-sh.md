@@ -45,7 +45,8 @@ and ends with a summary of what passed and what failed. Setup (the Python venvs,
   room. In parallel, `images` keeps its own Trivy cache (below), since two Trivy processes on one
   cache wait on its lock.
 - **Setup per group.** The backend venv always (it's quick, and lists the services); the
-  security venv and the retire.js database only for `security`; `yarn install` (frontend-app)
+  security venv and the retire.js database only for `security`; Trivy's database, downloaded again
+  once it is 6 hours old, for `security` and `images`; `yarn install` (frontend-app)
   for `app`, `security` and the Maestro groups; `npm ci` (frontend) for `frontend`,
   `playwright`, `security` and `api`. So `./check.sh terraform scripts` never reinstalls
   `node_modules`.
@@ -69,7 +70,9 @@ Set in front of the command: `NAME=value ./check.sh …`.
 |---|---|
 | `MONGODB_TEST_URI` | the throwaway Mongo replica set for `backend-test`. Unset, the compose `mongo` container is used, on the port compose published (`MONGO_PORT` in `.env`). With neither, the live tests skip and the coverage gates fail |
 | `REDIS_URL` | the same for Valkey (the compose `valkey`, `VALKEY_PORT`) |
-| `TRIVY_IMAGES_CACHE_DIR` | Trivy's cache for `images` (default `~/.cache/trivy-check-images`) |
+| `TRIVY_CACHE_DIR` | Trivy's cache for `security`, and for `images` without `--parallel` (default Trivy's own, `~/Library/Caches/trivy` on macOS). Its vulnerability database is downloaded again once it is 6 hours old. A relative path is taken from the repository root |
+| `TRIVY_IMAGES_CACHE_DIR` | Trivy's cache for `images` with `--parallel` (default `~/.cache/trivy-check-images`), its database copied from `TRIVY_CACHE_DIR`'s. A relative path is taken from the repository root |
+| `TRIVY_SKIP_DB_UPDATE=true` | leaves Trivy's databases as they are: no 6-hour refresh (and Trivy skips its own update) |
 
 Never point `MONGODB_TEST_URI` or `REDIS_URL` at a real cluster: the tests write and delete.
 
@@ -123,6 +126,7 @@ Measured on an Apple-silicon Mac, 2026-12-13, with warm caches, unless marked as
 |---|---|
 | `./check.sh`, with mongo and valkey running | **about 30 min** (25 min with the backend tests skipped, plus 6.5 min for `backend-test`) |
 | `./check.sh backend-test` | 6.5 min |
+| Trivy's vulnerability database, when it is over 6 hours old (`security`, `images`) | adds about 1–1.5 min, for the download (~1.8 GB unpacked) |
 | A first run, or after dependency changes | about 45–60 min, *estimate*: the venvs, `npm ci`, `yarn install`, Playwright's Chromium (~290 MB), Trivy's databases and the 9 service images built without Docker's layer cache, so it depends on the network |
 | `./check.sh --parallel` | about 15–20 min, *estimate, not timed*: the slowest groups (`playwright`, `images`, `terraform`) set it, and they compete for CPU and Docker |
 | The smoke set, Release test build | iOS ~14 min, Android ~18 min (the build included) |

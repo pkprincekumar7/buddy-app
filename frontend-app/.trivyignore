@@ -36,3 +36,12 @@ CVE-2026-112366
 # simple-plist (1.3.1, latest) loads plist ^3.0.5 with require().
 # Remove once simple-plist or xcode moves to plist >=5.0.1.
 CVE-2026-124078
+
+# CVE-2026-145164 / GHSA-67qx-9g9r-35qr, CVE-2026-145165 / GHSA-42h4-gpjh-8xhf: domutils
+# <4.1.0 (nested feed items in getFeed(), deep or wide documents in removeSubsets()). Only via
+# react-native-svg → css-select 5, which loads domutils ^3 with require(); the fix, 4.x, is
+# ES-module only on domhandler 6, so it can't be forced. css-select is loaded only by
+# react-native-svg/css (SvgCss, inlineStyles), which the app doesn't import, so the code isn't
+# in the APK or IPA. Remove once react-native-svg moves to css-select >=7 (domutils >=4.1.0).
+CVE-2026-145164
+CVE-2026-145165
