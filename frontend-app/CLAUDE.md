@@ -67,6 +67,11 @@ from the repository root, which writes both apps (CI checks it with `--check`).
     `experimental_backgroundImage: gradient.x`.
   - `bg-gradient-to-r from-x to-y` → `experimental_backgroundImage: css('linear-gradient(to right, hsl(var(--x)), hsl(var(--y)))')`.
   - `backdrop-blur-*` has no RN equivalent — drop it (keep the translucent background).
+  - The web is on Tailwind 4, the app on Tailwind 3 (NativeWind 4), and v4 renamed a few
+    utilities one step down. Port by meaning, not by name: web `shadow-xs` → `shadow-sm`, web
+    `shadow-sm` → `shadow`; `rounded-xs` → `rounded-sm`, `rounded-sm` → `rounded`; `outline-hidden`
+    → drop it (RN draws no outline); web `ring` (1px in v4) → `ring-1`. Web `!` goes at the end
+    (`text-foreground!`), the app's at the start (`!text-foreground`).
 - The app is **dark-only**, exactly like the web (`forcedTheme="dark"`). No light palette, no toggle.
 
 ## Typography
