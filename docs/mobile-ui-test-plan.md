@@ -571,8 +571,8 @@ it. Which runs happen is set by four repository variables:
 |---|---|
 | `MAESTRO_ANDROID_SMOKE` | `check.yml` runs the Android smoke set (15 flows) on pull requests, pushes to `main` and manual runs; on its weekly run only if `MAESTRO_ANDROID_FULL_WEEKLY` isn't `true` |
 | `MAESTRO_IOS_SMOKE` | the same on iOS |
-| `MAESTRO_ANDROID_FULL_WEEKLY` | `maestro.yml` runs every flow on Android on Mondays at 04:00 UTC |
-| `MAESTRO_IOS_FULL_WEEKLY` | the same on iOS |
+| `MAESTRO_ANDROID_FULL_WEEKLY` | `maestro.yml` runs every flow on Android, on 1 shard, on Mondays at 04:00 UTC (its own run) |
+| `MAESTRO_IOS_FULL_WEEKLY` | the same on iOS, at 04:05 UTC (a second run) |
 
 Repository variables (Settings → Secrets and variables → Actions → Variables), not environment
 ones; unset, or anything but `true`, is off. No secrets.
@@ -581,8 +581,8 @@ ones; unset, or anything but `true`, is off. No secrets.
 |---|---|---|
 | Pull request, push to `main`, manual `check.yml` | smoke set, if `MAESTRO_ANDROID_SMOKE` | smoke set, if `MAESTRO_IOS_SMOKE` |
 | `check.yml`'s Monday run (03:23 UTC) | smoke set, if `MAESTRO_ANDROID_SMOKE` and not `MAESTRO_ANDROID_FULL_WEEKLY` | smoke set, if `MAESTRO_IOS_SMOKE` and not `MAESTRO_IOS_FULL_WEEKLY` |
-| `maestro.yml`'s Monday run (04:00 UTC) | every flow, if `MAESTRO_ANDROID_FULL_WEEKLY` | every flow, if `MAESTRO_IOS_FULL_WEEKLY` |
-| Manual `maestro.yml` (Actions → Maestro → Run workflow) | always: `platform` both (default), android or ios; `suite` full (default) or smoke | the same |
+| `maestro.yml`'s Monday runs, one per platform | every flow on 1 shard at 04:00 UTC, if `MAESTRO_ANDROID_FULL_WEEKLY` | every flow on 1 shard at 04:05 UTC, if `MAESTRO_IOS_FULL_WEEKLY` |
+| Manual `maestro.yml` (Actions → Maestro → Run workflow) | always: `platform` android (default) or ios, one platform a run; `suite` full (default) or smoke; `shards` default or 1–5 | the same |
 
 | Job | Runs on | What runs |
 |---|---|---|
@@ -591,15 +591,17 @@ ones; unset, or anything but `true`, is off. No secrets.
 
 How it's wired, and why:
 
-- **The steps once.** `check.yml`'s `maestro` job is `uses: ./.github/workflows/maestro.yml`
-  with `suite: smoke`, so the smoke and full runs can't drift apart. One call, with `platform`
-  `both` or the one platform whose variable is on: GitHub lists a called workflow's skipped jobs
-  too, so a call per platform showed four jobs, two of them skipped. The jobs' names are fixed
+- **The steps once.** `check.yml`'s `maestro-android` and `maestro-ios` jobs are each
+  `uses: ./.github/workflows/maestro.yml` with their own `platform` and `suite: smoke`, so the
+  smoke and full runs can't drift apart. One call per platform, each when its variable is on, so
+  each passes or fails on its own; GitHub lists a called workflow's skipped jobs too, so each
+  call also shows the other platform's job as skipped. The jobs' names are fixed
   (`Mobile App on Android (Maestro)`), since GitHub doesn't evaluate a skipped job's name.
 - **Its own schedule told apart by the inputs.** In a called workflow `github.event_name` is the
   caller's, so `check.yml`'s Monday run would look like `maestro.yml`'s own. The jobs run when a
   `platform` was given (a manual run or `check.yml`); with none (`maestro.yml`'s own schedule)
-  only if that platform's `FULL_WEEKLY` variable is `true`.
+  only on that platform's own cron line (`github.event.schedule`: `0 4 * * 1` Android,
+  `5 4 * * 1` iOS) and if its `FULL_WEEKLY` variable is `true`.
 - **Concurrency per job**, `maestro-<platform>-<suite>-<shard>-<ref>`, with no workflow-level group:
   `github.workflow` in a called workflow is the caller's, and a group built from it would clash
   with `check.yml`'s. A newer smoke run cancels an older one; a second full run waits.
@@ -611,9 +613,8 @@ How it's wired, and why:
   request's own copy of `maestro.yml`.
 
 Results: `maestro test --format junit --output …`; the report, the stand-in's and the build's
-logs and the screenshots of failed flows are the job's artifact (`maestro-android-<shard>`,
-`maestro-ios` for the iOS smoke set, `maestro-ios-<shard>` for its every-flow shards, kept
-7 days). Maestro is the pinned release checked against its SHA-256
+logs and the screenshots of failed flows are the job's artifact (`maestro-android-<shard>`
+or `maestro-ios-<shard>`, `-1` for a single job, kept 7 days). Maestro is the pinned release checked against its SHA-256
 (`scripts/ci-install-maestro.sh`). Neither check is required yet: add the Android one to the
 branch rules once it has passed reliably for a while.
 
@@ -648,8 +649,8 @@ What this means for each job:
 |---|---|---|
 | Android smoke (`MAESTRO_ANDROID_SMOKE`) | Free | 3 shards, each building the app: ~75–90 min a pull request from the allowance (*estimate*; one job measured ~50), about 25 a month on GitHub Free with nothing else running. The other `check.yml` jobs share the same allowance, so watch it |
 | iOS smoke (`MAESTRO_IOS_SMOKE`) | Free, but macOS runners queue (5 at a time) | ~97 macOS min (measured), ~975 counted, a pull request: about 2 a month on GitHub Free. Turn it off, and run iOS by hand before a release |
-| Android every flow, weekly (`MAESTRO_ANDROID_FULL_WEEKLY`) | Free | 5 shards of ~24–29 min (measured), each building the app: ~125 min a run, ~500 a month: about a quarter of GitHub Free's allowance |
-| iOS every flow, weekly (`MAESTRO_IOS_FULL_WEEKLY`) | Free (3 of the 5 macOS runners at a time) | 3 shards of ~75–85 min (measured): ~225–255 macOS min, ~2,250–2,550 counted a run, ~9,000–10,200 a month, far more than the allowance. Turn it off |
+| Android every flow, weekly (`MAESTRO_ANDROID_FULL_WEEKLY`) | Free | 1 shard of ~77–94 min (*estimate* from the measured shards): ~85 min a run, ~340 a month: about a sixth of GitHub Free's allowance |
+| iOS every flow, weekly (`MAESTRO_IOS_FULL_WEEKLY`) | Free (1 of the 5 macOS runners) | 1 shard of ~150–205 min (*estimate*: one build of 35–70 min, then ~105–110 min of flows): ~1,500–2,050 counted a run, ~6,000–8,200 a month, far more than the allowance. Turn it off |
 
 Rules for both:
 

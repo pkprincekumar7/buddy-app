@@ -172,10 +172,12 @@ Start a run from Actions → **Maestro** → **Run workflow**:
 
 | Run | Branch | platform | suite | Title |
 |---|---|---|---|---|
-| Android, every flow | `main` | `android` | `full` | Maestro (android, full, manual) |
+| Android, every flow | `main` | `android` (the default) | `full` | Maestro (android, full, manual) |
 | iOS, every flow | `main` | `ios` | `full` | Maestro (ios, full, manual) |
-| Both | `main` | `both` | `full` | Maestro (both, full, manual) |
-| The smoke set | `main` | any | `smoke` | Maestro (…, smoke, manual) |
+| The smoke set | `main` | `android` or `ios` | `smoke` | Maestro (…, smoke, manual) |
+
+One platform a run: for both, start an Android run and an iOS run; they go side by side. With
+`shards` set to a number, the title shows it, for example Maestro (ios, full, 1 shard, manual).
 
 Before starting: the code to test is merged to `main`, and no other Maestro run is in
 progress.
@@ -208,9 +210,8 @@ progress.
 
 ### After a run
 
-Each shard uploads `maestro-android-<shard>` or `maestro-ios-<shard>` (`maestro-ios` for the
-iOS smoke set at the default count): `build.log` for a build failure, `report.xml` and the
-screenshots for a failed flow, `stand-in.log` for what the app asked the stand-in. After an Android failure, the job
+Each shard uploads `maestro-android-<shard>` or `maestro-ios-<shard>` (`-1` for a single job):
+`build.log` for a build failure, `report.xml` and the screenshots for a failed flow, `stand-in.log` for what the app asked the stand-in. After an Android failure, the job
 log also shows the runner's memory and any out-of-memory kills, and the artifact has the
 emulator's crash reports (`emulator-crash/`).
 

@@ -14,8 +14,8 @@ detail, is in [ci-cd.md](ci-cd.md).
 | Pull request into `main` or `develop` | yes | its smoke jobs, through `check.yml`, when their variables are on |
 | Push to `main` | yes | the same |
 | Push to `develop` (or any other branch) | **no**: open a pull request | no |
-| Monday 03:23 UTC (`check.yml`) / 04:00 UTC (`maestro.yml`) | yes, on `main` | every flow, per platform, when its `FULL_WEEKLY` variable is on |
-| Manual (Actions → workflow → Run workflow) | yes, any branch | yes: pick `platform` (both, android, ios) and `suite` (full, smoke) |
+| Monday 03:23 UTC (`check.yml`) / 04:00 UTC Android and 04:05 iOS (`maestro.yml`) | yes, on `main` | every flow on 1 shard, one run per platform, when its `FULL_WEEKLY` variable is on |
+| Manual (Actions → workflow → Run workflow) | yes, any branch | yes: pick `platform` (android, the default, or ios), `suite` (full, smoke) and `shards` (default, 1–5) |
 
 - **A newer run cancels an older one of the same kind.** `check.yml`'s concurrency group is the
   workflow, the event and the pull request number (the branch for a push, scheduled or manual
@@ -43,7 +43,8 @@ detail, is in [ci-cd.md](ci-cd.md).
 | Frontend Browser Tests (Playwright, the shards' summary) | the four shards | `ubuntu-latest` | 10 | unless cancelled |
 | Frontend App Lint | — | `ubuntu-latest` | 20 | always |
 | Frontend App Tests (Jest) | Frontend App Lint | `ubuntu-latest` | 15 | always |
-| **Maestro** (calls `maestro.yml` once, smoke; its `android` job on `ubuntu-latest`, its `ios` job on `xcode-27`) | Frontend App Lint | as called | smoke: Android 90, iOS 150 | a platform is on when its `MAESTRO_*_SMOKE` is `true` (on the Monday run, only if its `MAESTRO_*_FULL_WEEKLY` isn't); the call passes `both`, or the one platform that's on, and is skipped when neither is |
+| **Maestro (Android)** (calls `maestro.yml`, `platform: android`, smoke; on `ubuntu-latest`) | Frontend App Lint | as called | smoke: 90 | when `MAESTRO_ANDROID_SMOKE` is `true` (on the Monday run, only if `MAESTRO_ANDROID_FULL_WEEKLY` isn't) |
+| **Maestro (iOS)** (calls `maestro.yml`, `platform: ios`, smoke; on `xcode-27`) | Frontend App Lint | as called | smoke: 150 | when `MAESTRO_IOS_SMOKE` is `true` (on the Monday run, only if `MAESTRO_IOS_FULL_WEEKLY` isn't) |
 | Lambda@Edge Unit Tests | — | `ubuntu-latest` | 10 | always |
 | Terraform Lint | — | `ubuntu-latest` | 15 | always |
 | Terraform Test | — | `ubuntu-latest` | 15 | always |
@@ -70,8 +71,8 @@ START ─┬─ Backend Lint ─────────┬─ Backend Tests
        ├─ Browser Tests, shards 1-4 (parallel) ─ Frontend Browser Tests (Playwright)
        │
        ├─ Frontend App Lint ──┬─ Frontend App Tests (Jest)
-       │                      └─ Maestro ─┬─ maestro.yml: android (smoke)   if MAESTRO_ANDROID_SMOKE
-       │                                  └─ maestro.yml: ios (smoke)       if MAESTRO_IOS_SMOKE
+       │                      ├─ Maestro (Android) ─ maestro.yml: android (smoke)   if MAESTRO_ANDROID_SMOKE
+       │                      └─ Maestro (iOS) ───── maestro.yml: ios (smoke)       if MAESTRO_IOS_SMOKE
        │
        │   once Backend, Frontend and Frontend App Lint have all passed:
        │                      ├─ Security Scan ─ Upload Code Scanning Results × 3
@@ -89,9 +90,10 @@ START ─┬─ Backend Lint ─────────┬─ Backend Tests
   jobs, Backend Service List, the four shards, Lambda@Edge, both Terraform jobs, End-to-End
   Journeys and Dependency Review.
 - **Then** each test job after its lint, the service matrix, Image Scan, and the Maestro jobs
-  beside Jest. In the run they show as `Maestro / Mobile App on Android (Maestro)` and
-  `Maestro / Mobile App on iOS (Maestro)`; with one platform off, its job is listed as skipped
-  (GitHub lists a called workflow's skipped jobs too).
+  beside Jest. In the run they show as `Maestro (Android) / Mobile App on Android (Maestro)` and
+  `Maestro (iOS) / Mobile App on iOS (Maestro)`. Each call also lists the other platform's job
+  as skipped (GitHub lists a called workflow's skipped jobs too), and a platform whose variable
+  is off shows only its call as skipped.
 - **Limits.** A free plan runs 20 jobs at once, at most 5 of them on macOS; beyond that, jobs
   queue.
 
@@ -117,8 +119,8 @@ needed: the app talks only to the stand-in API on the runner.
 |---|---|---|
 | Pull request, push to `main`, manual `check.yml` | smoke set, if `MAESTRO_ANDROID_SMOKE` | smoke set, if `MAESTRO_IOS_SMOKE` |
 | `check.yml`'s Monday run | smoke set, if `MAESTRO_ANDROID_SMOKE` and not `MAESTRO_ANDROID_FULL_WEEKLY` | smoke set, if `MAESTRO_IOS_SMOKE` and not `MAESTRO_IOS_FULL_WEEKLY` |
-| `maestro.yml`'s Monday run | every flow, if `MAESTRO_ANDROID_FULL_WEEKLY` | every flow, if `MAESTRO_IOS_FULL_WEEKLY` |
-| Manual `maestro.yml` | always (`platform` android or both); `suite` full by default | always (`platform` ios or both) |
+| `maestro.yml`'s Monday runs (04:00 UTC Android, 04:05 iOS) | every flow on 1 shard, if `MAESTRO_ANDROID_FULL_WEEKLY` | every flow on 1 shard, if `MAESTRO_IOS_FULL_WEEKLY` |
+| Manual `maestro.yml` | `platform` android (the default); `suite` full by default; `shards` default or 1–5 | `platform` ios |
 
 ### Its jobs
 
@@ -129,11 +131,11 @@ needed: the app talks only to the stand-in API on the runner.
 
 | Setting | Value |
 |---|---|
-| Shards | side by side, `fail-fast: false`, each job building the app and running every n-th flow file by path (`MAESTRO_SHARD=<i>/<n>`, n the matrix's length): Android 5 for every flow and 3 for the smoke set; iOS 3 for every flow and 1 job for the smoke set (`shard: all`: its ~50-min build is most of the job, and macOS runners are 5 at a time). GitHub should append the shard to the job's name: `… (Maestro) (2)`, `… (Maestro) (all)` (expected; not yet seen on a run) |
+| Shards | side by side, `fail-fast: false`, each job building the app and running every n-th flow file by path (`MAESTRO_SHARD=<i>/<n>`, n the matrix's length): Android 5 for every flow and 3 for the smoke set; iOS 3 for every flow and 1 for the smoke set (its ~50-min build is most of the job, and macOS runners are 5 at a time). GitHub appends the shard to the job's name: `… (Maestro) (2)`, `… (Maestro) (1)` for a single job (`MAESTRO_SHARD=1/1`). A run by hand can pick 1–5 shards instead (`shards`); the Monday runs use 1. Every case is in [ci-cd.md](ci-cd.md#maestro-needs-frontend-app-lint-maestroyml), under the timeouts |
 | Timeout | Android: 90 min a smoke shard, 180 a shard of every flow. iOS: 150 for the smoke set (it took 97½), 240 a shard of every flow |
-| Concurrency | per job: `maestro-<platform>-<suite>-<shard>-<ref>`. A newer smoke run cancels an older one; a second full run waits. The platforms never cancel each other, so a manual `both` run has them side by side. (No workflow-level group: in a called workflow `github.workflow` is the caller's, and a group built from it would clash with `check.yml`'s.) |
+| Concurrency | per job: `maestro-<platform>-<suite>-<shard>-<ref>`. A newer smoke run cancels an older one; a second full run waits. The platforms never cancel each other: a manual Android run and a manual iOS run go side by side. (No workflow-level group: in a called workflow `github.workflow` is the caller's, and a group built from it would clash with `check.yml`'s.) |
 | Permissions | `contents: read` only |
-| Artifacts | one a job, kept 7 days: `maestro-android-1` to `-3` (smoke set) or `-5` (every flow), `maestro-ios` (smoke set), `maestro-ios-1` to `-3` (every flow): the JUnit report, the stand-in's and the build's logs, and screenshots of failed flows |
+| Artifacts | one a job, kept 7 days: `maestro-android-1` to `-3` (smoke set) or `-5` (every flow), `maestro-ios-1` (smoke set) or `-1` to `-3` (every flow) at the default counts; `-1` up to the count picked by hand, and `-1` alone on a Monday run: the JUnit report, the stand-in's and the build's logs, and screenshots of failed flows |
 | Xcode | 27.3 (build 27C47), as locally: Expo SDK 59's generated `ExpoModulesProvider.swift` uses Swift 6.3 module selectors (`ExpoFont::FontLoaderModule`), so it needs Swift 6.3: Xcode 26.4 or newer (26.3 fails on it). 27.3 is on GitHub's `xcode-27` image and is the build the Mac uses. actionlint 1.7.12 doesn't know that label yet, so `.github/actionlint.yaml` lists it. When GitHub drops 27.3 from the image, raise it here and in `build-ios-ipa.yml` together |
 
 ## How long a run takes
@@ -171,7 +173,7 @@ month: 5 shards of about 70 min), and keep the rest of the Monday run: its secur
 | Job | Where to look |
 |---|---|
 | Any | the job's log in the run (Actions → the run → the job) |
-| Maestro | the job's artifact (`maestro-android-<shard>`, `maestro-ios` for the iOS smoke set, `maestro-ios-<shard>`): `build.log` for a build failure, `report.xml` and the screenshots for a failed flow (`report-first.xml` too when Android flows were run again after Maestro's driver died), `stand-in.log` for what the app asked the stand-in |
+| Maestro | the job's artifact (`maestro-android-<shard>`, `maestro-ios-<shard>`): `build.log` for a build failure, `report.xml` and the screenshots for a failed flow (`report-first.xml` too when Android flows were run again after Maestro's driver died), `stand-in.log` for what the app asked the stand-in |
 | Playwright | `playwright-results-<shard>` (traces, screenshots), `playwright-coverage` |
 | Security | `sarif-reports`, and the repository's Security → Code scanning tab |
 

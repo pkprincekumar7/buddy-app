@@ -1,34 +1,45 @@
 name: Maestro
-# The run's title in the Actions list: the device, the flows and how the run started, e.g.
-# "Maestro (android, smoke, manual)". A Monday run has no inputs: its device comes from the
-# MAESTRO_*_FULL_WEEKLY variables (none when neither is on, and the run does nothing) and its
-# flows are every flow. A check.yml call keeps check.yml's title: GitHub ignores this one there.
+# The run's title in the Actions list: the device, the flows, the shards when a number was
+# picked, and how the run started, e.g. "Maestro (android, smoke, manual)" or "Maestro (ios, full,
+# 1 shard, manual)". The Monday runs are one per device, told apart by their cron line: every
+# flow on 1 shard, "Maestro (android, full, 1 shard, weekly)", or "Maestro (android, off,
+# weekly)" when that device's MAESTRO_*_FULL_WEEKLY variable is off and the run does nothing.
+# A check.yml call keeps check.yml's title: GitHub ignores this one there.
 run-name: >-
   Maestro (${{ inputs.platform
-  || (vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true' && vars.MAESTRO_IOS_FULL_WEEKLY == 'true' && 'both')
-  || (vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true' && 'android')
-  || (vars.MAESTRO_IOS_FULL_WEEKLY == 'true' && 'ios')
-  || 'none' }}, ${{ inputs.suite || 'full' }}, ${{ github.event_name == 'schedule' && 'weekly' || 'manual' }})
+  || (github.event.schedule == '0 4 * * 1' && 'android')
+  || (github.event.schedule == '5 4 * * 1' && 'ios')
+  || 'none' }}, ${{ github.event_name == 'schedule'
+  && (((github.event.schedule == '0 4 * * 1' && vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true')
+  || (github.event.schedule == '5 4 * * 1' && vars.MAESTRO_IOS_FULL_WEEKLY == 'true')) && 'full, 1 shard' || 'off')
+  || format('{0}{1}', inputs.suite || 'full', startsWith(inputs.shards, '1 ') && ', 1 shard'
+  || startsWith(inputs.shards, '2 ') && ', 2 shards'
+  || startsWith(inputs.shards, '3 ') && ', 3 shards'
+  || startsWith(inputs.shards, '4 ') && ', 4 shards'
+  || startsWith(inputs.shards, '5 ') && ', 5 shards'
+  || '') }}, ${{ github.event_name == 'schedule' && 'weekly' || 'manual' }})
 
 # The mobile app's device flows (docs/mobile-ui-test-plan.md, section 12.3), on an Android
 # emulator and an iOS simulator. Three ways in:
-#   - by hand (Actions → Maestro → Run workflow): pick the platform (both by default) and the
-#     suite (every flow by default);
-#   - from check.yml, the smoke set, once, on each platform whose MAESTRO_ANDROID_SMOKE /
-#     MAESTRO_IOS_SMOKE is `true` (`platform: both` when both are);
-#   - Mondays at 04:00 UTC, every flow on each platform whose MAESTRO_ANDROID_FULL_WEEKLY /
-#     MAESTRO_IOS_FULL_WEEKLY is `true`.
+#   - by hand (Actions → Maestro → Run workflow): pick the platform (android by default, or ios;
+#     one platform a run: start two runs for both) and the suite (every flow by default);
+#   - from check.yml, the smoke set: one call per platform (its maestro-android and maestro-ios
+#     jobs), each when that platform's MAESTRO_ANDROID_SMOKE / MAESTRO_IOS_SMOKE is `true`;
+#   - Mondays, every flow on 1 shard, one run per platform: Android at 04:00 UTC when
+#     MAESTRO_ANDROID_FULL_WEEKLY is `true`, iOS at 04:05 when MAESTRO_IOS_FULL_WEEKLY is. Each
+#     job runs only on its own cron line (github.event.schedule).
 # Shards run side by side (scripts/maestro.sh, MAESTRO_SHARD), each building the app and running
 # its share of the flows: Android 5 for every flow and 3 for the smoke set, iOS 3 for every flow
 # and 1 for the smoke set (its 50-min build is most of that job, and macOS runners are 5 at a
-# time). A run by hand can pick 1–5 shards instead (the shards input), for both platforms. A
+# time). A run by hand can pick 1–5 shards instead (the shards input); the Monday runs use 1. A
 # shard count is the length of its matrix list. GitHub appends the shard to each job's name
-# ("… (Maestro) (2)", the iOS smoke set's "(all)").
+# ("… (Maestro) (2)"); a single job is "(1)", with MAESTRO_SHARD=1/1.
 # The variables are repository variables (Settings → Secrets and variables → Actions →
 # Variables); unset means off. No secrets: the app talks only to the stand-in API on the runner.
 #
-# Called from check.yml, `github.event_name` is check.yml's event, so the jobs tell their own
-# schedule apart by the missing `platform` input, not by the event. There's no workflow-level
+# Called from check.yml, `github.event_name` and `github.event.schedule` are check.yml's, so the
+# jobs tell their own schedule apart by the missing `platform` input first (a call always
+# passes one), then by the cron line. There's no workflow-level
 # concurrency: in a called workflow `github.workflow` is the caller's, so a group built from it
 # would clash with check.yml's own. The jobs name their groups instead.
 
@@ -38,8 +49,8 @@ on:
       platform:
         description: Which device
         type: choice
-        options: [both, android, ios]
-        default: both
+        options: [android, ios]
+        default: android
       suite:
         description: Which flows (full is every flow, smoke the 15-flow smoke set)
         type: choice
@@ -65,15 +76,18 @@ on:
   workflow_call:
     inputs:
       platform:
-        description: android, ios or both
+        description: android or ios
         type: string
         required: true
       suite:
         description: full or smoke
         type: string
         required: true
+  # Two Monday runs, one per platform: a job runs only on its own line (the jobs' `if`). Keep
+  # these strings in step with the run-name and the jobs, which compare against them.
   schedule:
     - cron: "0 4 * * 1"
+    - cron: "5 4 * * 1"
 
 permissions:
   contents: read
@@ -83,7 +97,7 @@ jobs:
     # A fixed name: GitHub doesn't evaluate a skipped job's name, and each check.yml call
     # skips the other platform's job, so an expression here shows up unexpanded.
     name: Mobile App on Android (Maestro)
-    if: inputs.platform == 'android' || inputs.platform == 'both' || (!inputs.platform && vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true')
+    if: inputs.platform == 'android' || (!inputs.platform && github.event.schedule == '0 4 * * 1' && vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true')
     runs-on: ubuntu-latest
     # A shard: about 24–35 min for every flow (a fifth of them; runs of 2026-12-19 to 12-22:
     # 10–17 min of build, then 11–15 min of flows), about 14–25 min for the smoke set (a third;
@@ -93,10 +107,12 @@ jobs:
       # One failing shard doesn't stop the others: each reports its own flows.
       fail-fast: false
       matrix:
-        # The shards input's count (by hand), else 5 for every flow and 3 for the smoke set.
+        # 1 on the Monday run (no platform input; checked first, so always), else the shards
+        # input's count (by hand), else 5 for every flow and 3 for the smoke set.
         shard: >-
           ${{ fromJSON(
-          startsWith(inputs.shards, '1 ') && '[1]'
+          !inputs.platform && '[1]'
+          || startsWith(inputs.shards, '1 ') && '[1]'
           || startsWith(inputs.shards, '2 ') && '[1, 2]'
           || startsWith(inputs.shards, '3 ') && '[1, 2, 3]'
           || startsWith(inputs.shards, '4 ') && '[1, 2, 3, 4]'
@@ -243,7 +259,7 @@ jobs:
     # A fixed name: GitHub doesn't evaluate a skipped job's name, and each check.yml call
     # skips the other platform's job, so an expression here shows up unexpanded.
     name: Mobile App on iOS (Maestro)
-    if: inputs.platform == 'ios' || inputs.platform == 'both' || (!inputs.platform && vars.MAESTRO_IOS_FULL_WEEKLY == 'true')
+    if: inputs.platform == 'ios' || (!inputs.platform && github.event.schedule == '5 4 * * 1' && vars.MAESTRO_IOS_FULL_WEEKLY == 'true')
     # Xcode 27.3 (build 27C47), as locally: Expo SDK 59's generated ExpoModulesProvider.swift
     # names each module with a Swift 6.3 module selector (ExpoFont::FontLoaderModule), so it
     # needs Xcode 26.4 or newer; 26.3 fails on it. 27.3 is on the xcode-27 image, and is the
@@ -259,16 +275,17 @@ jobs:
       # One failing shard doesn't stop the others: each reports its own flows.
       fail-fast: false
       matrix:
-        # The shards input's count (by hand), else 3 for every flow and one job ("all") for the
-        # smoke set.
+        # 1 on the Monday run (no platform input; checked first, so always), else the shards
+        # input's count (by hand), else 3 for every flow and 1 for the smoke set.
         shard: >-
           ${{ fromJSON(
-          startsWith(inputs.shards, '1 ') && '[1]'
+          !inputs.platform && '[1]'
+          || startsWith(inputs.shards, '1 ') && '[1]'
           || startsWith(inputs.shards, '2 ') && '[1, 2]'
           || startsWith(inputs.shards, '3 ') && '[1, 2, 3]'
           || startsWith(inputs.shards, '4 ') && '[1, 2, 3, 4]'
           || startsWith(inputs.shards, '5 ') && '[1, 2, 3, 4, 5]'
-          || ((inputs.suite || 'full') == 'full' && '[1, 2, 3]' || '["all"]')
+          || ((inputs.suite || 'full') == 'full' && '[1, 2, 3]' || '[1]')
           ) }}
     concurrency:
       group: maestro-ios-${{ inputs.suite || 'full' }}-${{ matrix.shard }}-${{ github.ref }}
@@ -276,8 +293,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       MAESTRO_SUITE: ${{ inputs.suite || 'full' }}
-      # Empty for the smoke set: scripts/maestro.sh then runs every flow it picks.
-      MAESTRO_SHARD: ${{ matrix.shard != 'all' && format('{0}/{1}', matrix.shard, strategy.job-total) || '' }}
+      MAESTRO_SHARD: ${{ format('{0}/{1}', matrix.shard, strategy.job-total) }}
       MAESTRO_CLI_NO_ANALYTICS: "1"
       MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
 
@@ -371,7 +387,7 @@ jobs:
           }
           echo "Reduce Motion: on"
 
-      - name: Maestro flows (${{ env.MAESTRO_SUITE }}${{ matrix.shard != 'all' && format(', shard {0}', env.MAESTRO_SHARD) || '' }})
+      - name: Maestro flows (${{ env.MAESTRO_SUITE }}, shard ${{ env.MAESTRO_SHARD }})
         env:
           MAESTRO_BUILD: release
         run: bash scripts/maestro.sh ios
@@ -380,7 +396,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: maestro-ios${{ matrix.shard != 'all' && format('-{0}', matrix.shard) || '' }}
+          name: maestro-ios-${{ matrix.shard }}
           # A re-run of this job replaces the artifact an earlier attempt uploaded.
           overwrite: true
           path: frontend-app/build/maestro/ios/
