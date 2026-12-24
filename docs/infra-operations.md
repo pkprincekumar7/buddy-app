@@ -126,7 +126,7 @@ why edge always receives the **full** region list.
 
 ### If a Terraform job timed out or was cancelled
 
-Every workflow job has a `timeout-minutes` (CI-16): Terraform backend, frontend and scheduler 60/30/30, edge 90 (CloudFront and Lambda@Edge are slow), deploys 30–45. A timeout or a cancel sends Terraform an interrupt: it stops starting changes and saves the state, but GitHub kills the job about 10 seconds later, so a slow change still in flight can be cut off. State is written as the apply goes, so only that change is in doubt. To recover:
+Every workflow job has a `timeout-minutes` (CI-16): Terraform backend, frontend and scheduler 60/30/30, edge 90 (CloudFront and Lambda@Edge are slow), deploys 30–45, the frontend rollback 20. A timeout or a cancel sends Terraform an interrupt: it stops starting changes and saves the state, but GitHub kills the job about 10 seconds later, so a slow change still in flight can be cut off. State is written as the apply goes, so only that change is in doubt. To recover:
 
 1. Run `plan` again for the same environment (and region). Anything left undone shows up as a change; apply it as usual.
 2. If the run fails with **"Error acquiring the state lock"**, the killed run left its lock file. Make sure no other run is using that state, then, in the stack directory, initialised against that state:
@@ -177,7 +177,7 @@ registers a **new revision**:
 | Category | Examples |
 |---|---|
 | Compute | CPU, memory |
-| Plain env vars | Every service runtime: `SERVICE_NAME`, `APP_NAME`, `APP_ENV`, `AWS_REGION`, `MONGODB_DB_NAME` (= the service), `MONGODB_MAX_POOL_SIZE`, `REDIS_URL` + `REDIS_USERNAME` (its own RBAC user) + `REDIS_REPLICATION_GROUP_ID`, `INTERNAL_DNS_SUFFIX`, `INTERNAL_SIGNING_KID`, `INTERNAL_PUBLIC_KEYS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_LEVEL`, `PUBLIC_ORIGINS` (the web app's origin, `https://<cookie_domain>`: the cross-site cookie check, AUTH-05), the `JWT_*` verification settings (`JWT_KEY_ID`, `JWT_PUBLIC_KEYS`, `JWT_ISSUER`, `JWT_AUDIENCE`). HTTP runtimes: `BEHIND_PROXY`; auth's cookie settings (`COOKIE_SECURE`, `COOKIE_SAMESITE`; the cookies are host-only, so there's no domain to set). Auth and its worker: `DELETION_PARTICIPANTS`. Workers: their own `EVENTS_TOPIC_ARN` / `EVENTS_QUEUE_URL`. Generating services: `*_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_HOURLY_LIMIT`. Children and transform (HTTP and worker): `UPLOADS_BUCKET_NAME`, `UPLOADS_URL_TTL_SECONDS`; shared: `ASSETS_BUCKET_NAME`. The collector: `AOT_CONFIG_CONTENT` |
+| Plain env vars | Every service runtime: `SERVICE_NAME`, `APP_NAME`, `APP_ENV`, `AWS_REGION`, `MONGODB_DB_NAME` (= the service), `MONGODB_MAX_POOL_SIZE`, `REDIS_URL` + `REDIS_USERNAME` (its own RBAC user) + `REDIS_REPLICATION_GROUP_ID`, `INTERNAL_DNS_SUFFIX`, `INTERNAL_SIGNING_KID`, `INTERNAL_PUBLIC_KEYS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_LEVEL`, `PUBLIC_ORIGINS` (the web app's origin, `https://<cookie_domain>`: the cross-site cookie check, AUTH-05), the `JWT_*` verification settings (`JWT_KEY_ID`, `JWT_PUBLIC_KEYS`, `JWT_ISSUER`, `JWT_AUDIENCE`). HTTP runtimes: `BEHIND_PROXY`, `HTTP_KEEP_ALIVE_SECONDS` (the ALB idle timeout + 5 s); auth's cookie settings (`COOKIE_SECURE`, `COOKIE_SAMESITE`; the cookies are host-only, so there's no domain to set). Auth and its worker: `DELETION_PARTICIPANTS`. Workers: their own `EVENTS_TOPIC_ARN` / `EVENTS_QUEUE_URL`. Generating services: `*_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_HOURLY_LIMIT`, `LLM_SWITCH_PARAMETER` (the generation kill switch). Children and transform (HTTP and worker): `UPLOADS_BUCKET_NAME`, `UPLOADS_URL_TTL_SECONDS`; shared: `ASSETS_BUCKET_NAME`. The collector: `AOT_CONFIG_CONTENT` |
 | Secret references | ARN pointers (not values) into the runtime's own service secret, plus `INTERNAL_SIGNING_KEY` from its SSM SecureString. Auth: `MONGODB_URI`, `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `EMAIL_HMAC_PEPPER`. Generating workers: `MONGODB_URI` + the three LLM keys (their HTTP runtimes get `MONGODB_URI` only). Shared: `OPENAI_API_KEY`. The others: `MONGODB_URI`. The collector: none |
 | Infrastructure | log group, health check, execution/task role, network mode |
 | Image | the service's repository at `:latest` — a placeholder until the first deploy, which registers `<repo>@sha256:<digest>` (signed, CI-03); see below (the collector: the pinned `otel_collector_image`) |
@@ -185,6 +185,13 @@ registers a **new revision**:
 Every ECS **service** has `ignore_changes = [task_definition, desired_count]`. Terraform
 therefore registers the new revision but never switches a service to it. The revision stays idle
 until the next deploy.
+
+**A collector change** (a new `otel_collector_image` or collector config) is rolled out by
+`restart-live-backend` with `service: otel-collector` (or `all`), after the apply. Deploy and
+promote skip the collector on `all` and refuse it by name (`image_runtimes` in
+`scripts/ecs-services.sh`). Restart moves the collector to its family's latest ACTIVE revision,
+the one the apply registered, and forces a new deployment (`restart_one`). Every other service
+restarts on its current revision.
 
 ### `terraform-live-backend` (destroy)
 
@@ -282,7 +289,8 @@ current revision without registering one.
 | What changed | Run |
 |---|---|
 | Application code | `deploy-live-backend` (dev, sbx, stg). For prod: `promote-live-backend` and `promote-live-frontend` from stg |
-| Env var / model / CPU / memory (tfvars or GitHub secrets that feed env vars) | `terraform-live-backend` apply, **then** `deploy-live-backend` (apply registers, deploy activates) |
+| Env var / model / CPU / memory (tfvars or GitHub secrets that feed env vars) | `terraform-live-backend` apply, **then** `deploy-live-backend` (dev, sbx, stg) or `promote-live-backend` from stg (prod): apply registers, the rollout activates. `restart-live-backend` isn't enough: it restarts the current revision |
+| The collector (`otel_collector_image` or its config) | `terraform-live-backend` apply, then `restart-live-backend` with `service: otel-collector`: it rolls the collector onto its latest revision |
 | Secret values in Secrets Manager | `put-secret-value` (below), then `restart-live-backend` |
 
 ### Adding a backend service
@@ -297,7 +305,7 @@ with:
 |---|---|
 | `runtime_sizes` (its tier) | Task definition and ECS service (`modules/ecs-service`); autoscaling between the tier's `min_capacity` and `max_capacity` |
 | The environment and secret locals | Its env vars and secret keys: add the service's own extras to `service_http_environment`, `service_worker_environment` and `secret_keys` |
-| `task_policies` | Execution role (`<app>-<runtime>-exec-role-<env>-<region>`: only its service's secret and signing key) and task role (`<app>-<runtime>-task-role-<env>-<region>`: Valkey as its own user, metrics in `Superpower/<service>`, its own topic and queue for the worker, plus whatever is added here) |
+| `task_policies` | Execution role (`<app>-<runtime>-exec-role-<env>-<region>`: only its service's secret and signing key) and task role (`<app>-<runtime>-task-role-<env>-<region>`: Valkey as its own user, metrics in `Superpower/<service>` (not for shared), its own topic and queue for the worker, plus whatever is added here) |
 | — | ECR repository and secret (one per service), a service-token key pair, a Valkey RBAC user, its security group `<app>-<runtime>-sg-<env>`, its log group `/ecs/<app>/<runtime>/<env>`, Cloud Map registration on 8001 (if in `internal_services`), alarms (when `enable_all_alarms`) |
 | `deploy_order` (from the list) | Its place in the `ecs_services` SSM list, which the deploy / restart / promote workflows read. **No workflow logic change.** Add both runtime names to the name list in the `service` input description of `deploy-`, `restart-` and `promote-live-backend.yml`. That list is only help text, but CI (`scripts/check-service-lists.sh`) fails if it doesn't match. |
 
@@ -308,10 +316,12 @@ its events to `backend/common/events/catalogue.json` (topics, queues and subscri
 Then:
 1. Apply `terraform-live-backend` in every region of the environment, and fill the new service's
    secret (see [Secrets Manager](#secrets-manager--service-secrets)).
-2. Run `deploy-live-backend` with `service` = the new runtimes (or `all`).
+2. Run `deploy-live-backend` (dev, sbx, stg) or `promote-live-backend` from stg (prod) with
+   `service` = the new runtimes (or `all`).
 
-**HTTP routing.** Each HTTP runtime gets its own ALB target group, ingress from the ALB SG and
-`alb-healthy-hosts-<runtime>` alarm (`modules/alb`). The listener rules come from
+**HTTP routing.** Each HTTP runtime gets its own ALB target group and ingress from the ALB SG
+(`modules/alb`), and an `<app>-alb-healthy-hosts-<runtime>-<env>` alarm
+(`infra-live-backend/terraform/cloudwatch.tf`). The listener rules come from
 `shared/service-routes.json`: each rule has a priority, a target and 1–3 path patterns. There's
 no catch-all: an origin-verified request matching no rule gets a JSON 404 from the fixed rule
 at 50000.
@@ -398,9 +408,14 @@ own service's.
   (`INTERNAL_PUBLIC_KEYS`) and points `INTERNAL_SIGNING_KEY` at the private parameter.
   - **To rotate one,** bump the service's version in
     `infra-live-backend/terraform/service-token-versions.json` (for example `{"users": 2}`), run
-    `terraform-live-backend` apply, then `deploy-live-backend` for `all`: the others learn the new
-    public key from `INTERNAL_PUBLIC_KEYS` when they restart. The old pair is deleted.
-  - **A pair deleted by hand** is recreated (new keys) on the next apply; deploy `all` after it.
+    `terraform-live-backend` apply, then roll out `all`: `deploy-live-backend` (dev, sbx, stg) or
+    `promote-live-backend` from stg (prod). The others learn the new public key from
+    `INTERNAL_PUBLIC_KEYS` when they restart.
+  - ⚠ **Known gap: roll out straight after the apply.** `ensure_service_token_keys` deletes the
+    old pair before the plan. Until the rollout, an old-revision task that starts (a scale-out, a
+    replaced task, a rollback) can't read its signing key and fails to start.
+  - **A pair deleted by hand** is recreated (new keys) on the next apply; roll out `all` after it,
+    the same way.
   - **Running Terraform from a laptop,** create the pairs first, from
     `infra-live-backend/terraform` with that environment's AWS credentials (needs OpenSSL 3):
 
@@ -414,7 +429,7 @@ own service's.
 This is how a secret's value changes. **Repeat it for every active backend region.** `put-secret-value` replaces the whole JSON, so send every key:
 
 ```bash
-for region in ap-south-1 eu-west-1 us-east-1; do   # the regions this environment runs in
+for region in ap-south-1 eu-west-1 us-east-1; do   # the regions this environment runs in (stg, prod: ap-south-1 only)
   aws secretsmanager put-secret-value \
     --region "$region" \
     --secret-id "{app}/{env}/<service>-secrets" \
@@ -488,9 +503,11 @@ key or one of its own bucket URLs (as the client received it), keeps only the ke
 anything outside that child's own prefix with 422 (APP-08).
 
 - **Signed by** the API task role's own temporary credentials. There is no key pair, secret or
-  rotation to manage; the role just needs `s3:GetObject` on `uploads/*` (`iam.tf`).
+  rotation to manage. The policy is `uploads_policy` in `infra-live-backend/terraform/services.tf`:
+  children gets `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `uploads/*/*/avatar/*`,
+  transform on `uploads/*/*/ninety-day-plan/*`.
 - **SigV4 only.** The API's S3 client forces SigV4 and the regional endpoint
-  (`app/services/s3_uploads.py`), because botocore otherwise presigns with SigV2 in some regions,
+  (`backend/common/uploads.py`), because botocore otherwise presigns with SigV2 in some regions,
   which S3 rejects for newer buckets.
 - **Lifetime.** A URL can end before the TTL if the task role's credentials expire first. The SDK
   refreshes them shortly before expiry, so in the worst case a URL lives about 15 minutes. A
@@ -498,9 +515,9 @@ anything outside that child's own prefix with 422 (APP-08).
 - **No caching across reads.** Each response gets a newly signed URL, so the browser downloads
   the photo again after each refetch. Photos are fetched straight from the regional bucket, not
   through CloudFront.
-- **Deleted photos** stay reachable through an already-issued URL until it expires; after that
-  no new URL can be minted, because the key is gone from the document. The S3 object itself is
-  still not deleted (APP-07 / PRIV-02).
+- **Replaced or deleted photos** lose their S3 object: at once after the commit, or at the
+  worker's next sweep if that fails (`backend/common/upload_tracking.py`, APP-07). An
+  already-issued URL then fails.
 - **No setup step.** Environments start with a fresh database and uploads bucket, so there is
   nothing to migrate.
 
@@ -512,7 +529,7 @@ A new environment has no admin and an empty allow-list, and both are needed to a
 registration accepts only allow-listed emails, the allow-list API is admin-only, and
 `auth.seed` runs only with `APP_ENV=local`. So the first email goes on the allow-list by hand,
 and the first account is promoted with `auth.promote_admin` as a one-off ECS task (ECS Exec is
-off). After that, admins manage the allow-list and roles from the admin screens. Locally, see
+off in prod). After that, admins manage the allow-list and roles from the admin screens. Locally, see
 [getting-started.md](getting-started.md#admin-setup) instead.
 
 The commands below use one region (the one whose site you'll sign up on); any region works,
@@ -524,8 +541,8 @@ APP=superpower ENV=sbx REGION=ap-south-1
 EMAIL=admin@example.com   # the first admin's address
 ```
 
-**1. Deploy auth.** `terraform-live-backend` then `deploy-live-backend` (at least `auth`,
-`auth-worker`). Auth creates its database, collections, indexes and validators when it starts
+**1. Deploy auth.** `terraform-live-backend` then `deploy-live-backend` (dev, sbx, stg) or
+`promote-live-backend` from stg (prod), with at least `auth`, `auth-worker`. Auth creates its database, collections, indexes and validators when it starts
 (`ensure_collections`), so don't create any of them in Atlas by hand.
 
 **2. Allow-list the email.** An entry's `_id` is the HMAC-SHA256 of the lower-cased email,
@@ -574,9 +591,11 @@ authorized JavaScript origin of the OAuth client), and sign in.
 
 **4. Get the user id.** Signed in, open `/api/v1/auth/me` on the site; its `id` is the UUID.
 
-**5. Promote it** with a one-off task from auth's task definition. The task family and
-container come from the deploy manifest in SSM, and the subnets and security group from the
-running auth service, so nothing is copied by hand. `--user-id` (not the email) keeps the
+**5. Promote it** with a one-off task from auth's task definition. The container and
+service come from the deploy manifest in SSM, and the task definition, subnets and security group
+from the running auth service, so nothing is copied by hand. It uses the service's running
+revision, not the family: after an apply without a deploy, the family's latest revision points at
+a `:latest` image that doesn't exist. `--user-id` (not the email) keeps the
 address out of the task override and CloudTrail:
 
 ```bash
@@ -584,13 +603,14 @@ USER_ID=<uuid from step 4>
 CLUSTER="$APP-backend-$ENV"
 MANIFEST=$(aws ssm get-parameter --region us-east-1 --name "/$APP/$ENV/backend/$REGION/ecs_services" \
   --query Parameter.Value --output text)
-FAMILY=$(jq -r '.[] | select(.name == "auth") | .family' <<<"$MANIFEST")
 CONTAINER=$(jq -r '.[] | select(.name == "auth") | .container' <<<"$MANIFEST")
 SERVICE=$(jq -r '.[] | select(.name == "auth") | .service' <<<"$MANIFEST")
 NETWORK=$(aws ecs describe-services --region "$REGION" --cluster "$CLUSTER" --services "$SERVICE" \
   --query 'services[0].networkConfiguration' --output json)
+TASKDEF=$(aws ecs describe-services --region "$REGION" --cluster "$CLUSTER" --services "$SERVICE" \
+  --query 'services[0].taskDefinition' --output text)
 
-TASK=$(aws ecs run-task --region "$REGION" --cluster "$CLUSTER" --task-definition "$FAMILY" \
+TASK=$(aws ecs run-task --region "$REGION" --cluster "$CLUSTER" --task-definition "$TASKDEF" \
   --launch-type FARGATE --network-configuration "$NETWORK" \
   --overrides "$(jq -n --arg c "$CONTAINER" --arg u "$USER_ID" \
     '{containerOverrides: [{name: $c, command: ["python", "-m", "auth.promote_admin", "--user-id", $u]}]}')" \
@@ -610,8 +630,7 @@ admin role, and the admin screens appear.
 **Don't set `role: "admin"` in Atlas instead.** `promote_admin` does what a role change needs:
 a new `authz_version` (so the Valkey authz cache and old tokens stop carrying the old role), the
 account's sessions ended, `admin_count` set to 1 (which keeps `promote_admin` one-shot and stops
-the last admin being demoted), an `audit` row and the `audit.role_changed` log line the
-role-change alarm watches. A manual edit does none of them.
+the last admin being demoted), an `audit` row and the `audit.role_changed` log line. A manual edit does none of them.
 
 ---
 
@@ -759,9 +778,10 @@ Values are per environment where they differ (`tfvars/<env>.tfvars` in each modu
 |---|---|---|
 | 5 | Geo block — the blocked countries from `shared/routing.json` | Block (JSON `country_not_supported` body) |
 | 10 | AWS Common Rule Set (OWASP-style) | Managed |
+| 15 | Body size — over 8 KB, except the routes in `local.large_body_paths` | Block (413, JSON `body_too_large` body) |
 | 20 | AWS Known Bad Inputs | Managed |
 | 30 | AWS IP Reputation List | Managed |
-| 40 | Rate limit — 1,000 requests / 5 min per IP | Block |
+| 40 | Rate limit — 3,000 `/api/` requests / 5 min per IP | Block |
 
 ### Backend (`infra-live-backend/terraform/`, per region)
 
@@ -811,7 +831,7 @@ tfvars differs from the bucket name `infra-live-edge` wrote to SSM.
 | Name | Pattern | Example (`SUBDOMAIN=superpower`, `DOMAIN_NAME=example.com`) |
 |---|---|---|
 | Public app URL (CloudFront, one per environment) | non-prod `{SUBDOMAIN}-{env}.{DOMAIN_NAME}` · prod `{SUBDOMAIN}.{DOMAIN_NAME}` | `superpower-dev.example.com` · `superpower.example.com` |
-| Internal ALB (one per environment **and** region) | non-prod `{SUBDOMAIN}-internal-{env}-{region}.{DOMAIN_NAME}` · prod `{SUBDOMAIN}-internal-{region}.{DOMAIN_NAME}` | `superpower-internal-dev-ap-south-1.example.com` · `superpower-internal-eu-west-1.example.com` |
+| Internal ALB (one per environment **and** region) | non-prod `{SUBDOMAIN}-internal-{env}-{region}.{DOMAIN_NAME}` · prod `{SUBDOMAIN}-internal-{region}.{DOMAIN_NAME}` | `superpower-internal-dev-ap-south-1.example.com` · `superpower-internal-ap-south-1.example.com` |
 
 The region suffix on the internal name is required. Route 53 is a global namespace, so without it a
 second region's record would collide with the first region's. CloudFront is the only intended

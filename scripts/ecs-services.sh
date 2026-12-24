@@ -61,7 +61,7 @@ image_runtimes() {
   local services="$1" selection="${2:-all}" pinned runtimes
   pinned=$(jq -r '[.[] | select((.image_service // "") == "") | .name] | join(", ")' <<<"$services")
   if [ -n "$pinned" ] && [ "$selection" != "all" ]; then
-    echo "ERROR: $pinned runs an image Terraform pins (otel_collector_image), not one these workflows build. Change it in Terraform, apply, then run restart-live-backend." >&2
+    echo "ERROR: $pinned runs an image Terraform pins (otel_collector_image), not one these workflows build. Change it in Terraform, apply, then run restart-live-backend for it: that rolls it onto its latest revision." >&2
     return 1
   fi
   runtimes=$(jq -c '[.[] | select((.image_service // "") != "")]' <<<"$services")
@@ -390,13 +390,19 @@ wait_stable() {
   return 1
 }
 
-# roll_out CLUSTER SERVICE [TASK_DEFINITION_ARN] — point SERVICE at the new
+# roll_out CLUSTER SERVICE [TASK_DEFINITION] [force] — point SERVICE at the new
 # revision (or, without one, replace its tasks on the current revision) and wait
-# until the deployment that starts is complete.
+# until the deployment that starts is complete. TASK_DEFINITION is an ARN, or a
+# family name for its latest ACTIVE revision. "force" also forces a new
+# deployment when TASK_DEFINITION is the one already running, so the tasks are
+# replaced either way.
 roll_out() {
-  local cluster="$1" service="$2" td="${3:-}" result id
+  local cluster="$1" service="$2" td="${3:-}" force="${4:-}" result id
   local -a change=(--force-new-deployment)
-  [ -n "$td" ] && change=(--task-definition "$td")
+  if [ -n "$td" ]; then
+    change=(--task-definition "$td")
+    [ "$force" = "force" ] && change+=(--force-new-deployment)
+  fi
   # shellcheck disable=SC2016  # backticks are JMESPath literals, not shell
   result=$(aws ecs update-service --cluster "$cluster" --service "$service" "${change[@]}" \
     --query '{serviceName: service.serviceName, status: service.status, desiredCount: service.desiredCount, deployment: service.deployments[?status==`PRIMARY`] | [0].id}' \
@@ -408,6 +414,34 @@ roll_out() {
     return 1
   fi
   wait_stable "$cluster" "$service" "$id"
+}
+
+# restart_one CLUSTER SERVICE_ENTRY_JSON — what restart-live-backend does for one
+# service. A service that runs one of the app's images restarts on its current
+# revision: Terraform's own revisions name <repo>:latest, which isn't built, so
+# only deploy and promote move it to a new one. A pinned runtime (the
+# collector, image_service empty) is rolled onto its family's latest ACTIVE
+# revision, the one the last apply registered: the ECS service ignores
+# task_definition and deploy and promote leave it out, so this is how a change
+# to otel_collector_image or its config reaches it.
+restart_one() {
+  local cluster="$1" entry="$2" service family
+  service=$(jq -r '.service // empty' <<<"$entry" 2>/dev/null) || service=""
+  if [ -z "$service" ]; then
+    echo "ERROR: no service entry to restart (got '$entry')." >&2
+    return 1
+  fi
+  if [ -z "$(jq -r '.image_service // ""' <<<"$entry")" ]; then
+    family=$(jq -r '.family // empty' <<<"$entry")
+    if [ -z "$family" ]; then
+      echo "ERROR: $service has no task definition family in the ecs_services list." >&2
+      return 1
+    fi
+    echo "$service runs a pinned image: rolling it onto the latest revision of $family."
+    roll_out "$cluster" "$service" "$family" force
+  else
+    roll_out "$cluster" "$service"
+  fi
 }
 
 # deploy_one CLUSTER SERVICE_ENTRY_JSON IMAGE_FOR — register one service's
