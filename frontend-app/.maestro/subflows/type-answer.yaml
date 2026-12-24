@@ -1,12 +1,15 @@
 # Types an answer (input TEXT) into the focused reflection box, then clears it and types it
-# again, up to three more times, while it hasn't arrived whole: Maestro types faster than a
+# again, up to six more times, while it hasn't arrived whole: Maestro types faster than a
 # person, and on a slow CI simulator iOS drops or moves letters in a box whose text the app
 # keeps in its state (run 50614258329: "Answer 3" saved as "Aner 3s"; run 50639149663:
 # Answer 2 needed one retry and Answer 3 came out "Anwer 3" twice, the box holding
-# "Anwer 3 "). The box's text is its element's text on both platforms.
+# "Anwer 3 "; run 51278598677: Answers 3 and 4 needed one retry each, and Answer 5 failed all
+# four tries, as "Answer 5swer", "Answer ", then "Anser 5"). The box's text is its element's
+# text on both platforms.
 # eraseText deletes only what is before the cursor, and iOS can leave the cursor short of the
 # end, so each retry first taps the box (id reflection-answer, three rows tall) at its centre,
-# below the one line of text, which puts the cursor at the end.
+# below the one line of text, which puts the cursor at the end. The waits let the app's
+# re-render from the tap and the erase finish before the next keys arrive.
 # TEXT is typed as it is but checked as a regular expression of the box's whole text, so
 # keep it plain: no . ? * + ( ) [ ] { } | ^ $ or \.
 appId: com.superpowerapp
@@ -15,10 +18,12 @@ appId: com.superpowerapp
 - repeat:
     while:
       notVisible: ${TEXT}
-    times: 3
+    times: 6
     commands:
       - tapOn:
           id: reflection-answer
+      - waitForAnimationToEnd
       - eraseText: 30
+      - waitForAnimationToEnd
       - inputText: ${TEXT}
 - assertVisible: ${TEXT}
