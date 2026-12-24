@@ -182,8 +182,10 @@ progress.
 
 ### Android full
 
-- 5 shards on Linux runners at once, about 14–15 flows each.
-- About 24–29 min a shard; the run about 28–30 min (50580333133: all 73 passed). Limit: 180 min.
+- 5 shards on Linux runners at once, about 14–15 flows each. A run by hand can pick 1–5 shards
+  (the `shards` input; iOS too), each option with its approximate minutes.
+- About 23–34 min a shard (50580333133: all 73 passed, the run about 28–30 min; 51113259835:
+  27–34 min). Limit: 180 min.
 - On CI only: the dialog watcher closes another app's "isn't responding" dialog (it did in 3 of
   the 5 shards of that run), and if Maestro's driver on the device dies while the emulator is
   still there, its flows run once more, 30 s later.
@@ -207,8 +209,8 @@ progress.
 ### After a run
 
 Each shard uploads `maestro-android-<shard>` or `maestro-ios-<shard>` (`maestro-ios` for the
-iOS smoke set): `build.log` for a build failure, `report.xml` and the screenshots for a failed
-flow, `stand-in.log` for what the app asked the stand-in. After an Android failure, the job
+iOS smoke set at the default count): `build.log` for a build failure, `report.xml` and the
+screenshots for a failed flow, `stand-in.log` for what the app asked the stand-in. After an Android failure, the job
 log also shows the runner's memory and any out-of-memory kills, and the artifact has the
 emulator's crash reports (`emulator-crash/`).
 
