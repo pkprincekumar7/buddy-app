@@ -47,21 +47,20 @@ on:
         default: full
       # By hand only: check.yml's smoke call and the Monday run keep the default counts. The
       # jobs read the leading number (1–5), so the times in brackets can change freely. Times
-      # are full / smoke a shard, for the slowest shard, worked out from the measured runs:
-      # Android about 16 min of setup and build (it varies, 10–20), then about 0.9 min a flow
-      # (51113259835 full, 50905998400 and 50899440926 smoke); iOS about 55 min for full and 60
-      # for smoke (it saves caches), then about 0.85 min a flow full and 1.1 smoke (50666503336
-      # full, 51074744795 smoke).
+      # are full / smoke a shard, rounded up to leave room for a slow runner, from the runs of
+      # 2026-12-19 to 12-24 (successful shards): Android about 16 min of setup and build (11–21),
+      # then about 0.84 min a flow full and 0.68 smoke; iOS about 60 min of setup and build
+      # (36–76, slower lately), then about 1.45 min a flow full and 1.35 smoke.
       shards:
         description: "Parallel shards (each builds the app; times are full / smoke)"
         type: choice
         options:
           - "default (Android 5 / 3, iOS 3 / 1)"
-          - "1 shard (Android ~82 / ~30 min, iOS ~120 / ~77 min)"
-          - "2 shards (Android ~50 / ~23 min, iOS ~90 / ~68 min)"
-          - "3 shards (Android ~40 / ~20 min, iOS ~78 / ~66 min)"
-          - "4 shards (Android ~33 / ~19 min, iOS ~72 / ~64 min)"
-          - "5 shards (Android ~30 / ~18 min, iOS ~68 / ~63 min)"
+          - "1 shard (Android ~85 / ~30 min, iOS ~180 / ~90 min)"
+          - "2 shards (Android ~60 / ~25 min, iOS ~120 / ~75 min)"
+          - "3 shards (Android ~45 / ~20 min, iOS ~105 / ~75 min)"
+          - "4 shards (Android ~35 / ~20 min, iOS ~100 / ~75 min)"
+          - "5 shards (Android ~30 / ~20 min, iOS ~95 / ~70 min)"
         default: "default (Android 5 / 3, iOS 3 / 1)"
   workflow_call:
     inputs:
@@ -86,9 +85,9 @@ jobs:
     name: Mobile App on Android (Maestro)
     if: inputs.platform == 'android' || inputs.platform == 'both' || (!inputs.platform && vars.MAESTRO_ANDROID_FULL_WEEKLY == 'true')
     runs-on: ubuntu-latest
-    # A shard: about 23–34 min for every flow (a fifth of them; runs 50580333133 and
-    # 51113259835: 9–17 min of build, then 11–16 min of flows), about 13–24 min for the smoke
-    # set (a third; runs 50905998400 and 50899440926: 3–5 min of flows).
+    # A shard: about 24–35 min for every flow (a fifth of them; runs of 2026-12-19 to 12-22:
+    # 10–17 min of build, then 11–15 min of flows), about 14–25 min for the smoke set (a third;
+    # runs 50905998400 and 50899440926: 3–4 min of flows).
     timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 180 || 90 }}
     strategy:
       # One failing shard doesn't stop the others: each reports its own flows.
@@ -251,9 +250,10 @@ jobs:
     # build the Mac uses. Pinned rather than the image's default, so an image update can't
     # change the build unannounced.
     runs-on: xcode-27
-    # A full-suite shard: about 75–85 min (the build, then a third of the flows; measured, run
-    # 50614258329; 71–80 min in 50666503336). The smoke set took 97½ min on 2026-12-13 (a
-    # 50-min build) and 77 min in 51074744795, so 150 leaves room for a slower runner.
+    # A full-suite shard: about 72–119 min (the build, then a third of the flows: 33–36 min of
+    # them, once 43½; runs of 2026-12-20 to 12-24, the build slower lately). The smoke set took
+    # 97½ min on 2026-12-13 (a 50-min build), 86 on 12-19 and 77 in 51074744795, so 150 leaves
+    # room for a slower runner.
     timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 240 || 150 }}
     strategy:
       # One failing shard doesn't stop the others: each reports its own flows.
