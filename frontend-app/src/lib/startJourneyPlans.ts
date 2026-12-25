@@ -14,12 +14,7 @@
  */
 
 export type PlanFieldKind =
-  | 'text'
-  | 'area'
-  | 'date'
-  | 'count'
-  | 'num'
-  | 'photo';
+  'text' | 'area' | 'date' | 'count' | 'num' | 'photo';
 
 export interface PlanField {
   k: string;

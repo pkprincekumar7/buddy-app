@@ -1,7 +1,7 @@
 import { childPath, childSubtitle } from '@/lib/childPaths';
 
 const progress = (conversation: boolean) =>
-  ({ conversation } as unknown as Parameters<typeof childPath>[0]['progress']);
+  ({ conversation }) as unknown as Parameters<typeof childPath>[0]['progress'];
 
 describe('childPath', () => {
   it('resumes setup until the onboarding chat is done', () => {

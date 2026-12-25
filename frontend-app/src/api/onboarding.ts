@@ -48,12 +48,10 @@ export const onboarding = {
         // No answers to resume (locked: no profile yet; or none saved): the chat starts from
         // the top. Any other failure is the caller's to show: starting afresh would look as if
         // saved answers were lost.
-        if (
-          !(
-            err instanceof ApiError &&
-            (err.code === 'circle_locked' || err.status === 404)
-          )
-        )
+        if (!(
+          err instanceof ApiError &&
+          (err.code === 'circle_locked' || err.status === 404)
+        ))
           throw err;
         console.warn('[onboarding] No saved answers:', err.code ?? err.status);
         return null;
@@ -80,8 +78,8 @@ export function answersFrom(
       Array.isArray(value)
         ? value
         : typeof value === 'string'
-        ? value.split(',')
-        : []
+          ? value.split(',')
+          : []
     )
       .map(item => (typeof item === 'string' ? item.trim() : ''))
       .filter(item => item !== '');

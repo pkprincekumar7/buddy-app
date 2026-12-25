@@ -145,8 +145,8 @@ export function power(
     borderColor: on
       ? fill('discover')
       : opened
-      ? rgb('kids-gold', 0.6)
-      : fill('discover', 0.4),
+        ? rgb('kids-gold', 0.6)
+        : fill('discover', 0.4),
     alignItems: 'center',
     justifyContent: 'center',
     experimental_backgroundImage: on
@@ -361,8 +361,8 @@ export function questLog(
       state === 'done'
         ? fill('teal')
         : state === 'today'
-        ? rgb('kids-off')
-        : fill(c),
+          ? rgb('kids-off')
+          : fill(c),
     boxShadow:
       state === 'done'
         ? undefined
@@ -1074,8 +1074,8 @@ export function stepDot(state: 'done' | 'now' | 'next'): ViewStyle {
     state === 'done'
       ? rgb('kids-gold')
       : state === 'now'
-      ? fill('discover')
-      : null;
+        ? fill('discover')
+        : null;
   return {
     width: 36,
     height: 8,
@@ -1197,8 +1197,8 @@ export function sortCard(state: 'shown' | 'right' | 'wrong'): ViewStyle {
       state === 'right'
         ? rgb('kids-gold')
         : state === 'wrong'
-        ? rgb('kids-wrong')
-        : fill('discover', 0.5),
+          ? rgb('kids-wrong')
+          : fill('discover', 0.5),
     experimental_backgroundImage: `linear-gradient(180deg, ${rgb(
       'kids-world-card',
       0.95,
@@ -1315,11 +1315,11 @@ export function gameBox(open: boolean, found: boolean): ViewStyle {
           0.9,
         )})`
       : open
-      ? undefined
-      : `linear-gradient(160deg, ${rgb('kids-orb-sky', 0.35)}, ${rgb(
-          'kids-orb-cyan-lo',
-          0.5,
-        )})`,
+        ? undefined
+        : `linear-gradient(160deg, ${rgb('kids-orb-sky', 0.35)}, ${rgb(
+            'kids-orb-cyan-lo',
+            0.5,
+          )})`,
     backgroundColor: open && !found ? rgb('kids-world-deep', 0.7) : undefined,
     boxShadow: found ? `0 0 26px ${rgb('kids-gold', 0.45)}` : undefined,
   };
@@ -1339,10 +1339,10 @@ export function gameNode(
       state === 'done'
         ? rgb('kids-gold')
         : state === 'next'
-        ? fill('discover')
-        : state === 'wrong'
-        ? fill('connect')
-        : fill('discover', 0.35),
+          ? fill('discover')
+          : state === 'wrong'
+            ? fill('connect')
+            : fill('discover', 0.35),
     experimental_backgroundImage:
       state === 'done'
         ? `radial-gradient(circle, ${rgb('kids-gold')}, ${shade('transform')})`

@@ -264,8 +264,8 @@ export default function Connect() {
     igDest < 2
       ? 'Join Superpower link sticker added'
       : igDest === 3
-      ? 'Join link included in the message'
-      : 'Join link included in the caption';
+        ? 'Join link included in the message'
+        : 'Join link included in the caption';
   const shareIg = () => setIg('compose');
   const igShare = () => setIg('sent');
   const igBack = () => setIg('compose');
@@ -283,8 +283,8 @@ export default function Connect() {
     twBody.length > TW_MAX
       ? TW_RING_OVER
       : twBody.length > TW_MAX - 40
-      ? rgb('constellation-gold')
-      : rgb('twitter-sky');
+        ? rgb('constellation-gold')
+        : rgb('twitter-sky');
   const twRingOffset =
     TW_RING_CIRCUMFERENCE * (1 - Math.min(twBody.length / TW_MAX, 1));
   const twPostDisabled = twBody.trim().length === 0 || twBody.length > TW_MAX;

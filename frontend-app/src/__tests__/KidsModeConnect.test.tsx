@@ -103,7 +103,7 @@ const loaded = <K extends 'worlds' | 'quests'>(key: K, data: unknown) =>
     isLoading: false,
     isFetching: false,
     refetch: jest.fn(),
-  } as Loaded<K>);
+  }) as Loaded<K>;
 
 beforeEach(() => {
   mockWorlds = loaded('worlds', WORLDS);

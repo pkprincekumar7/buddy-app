@@ -56,7 +56,7 @@ const asset = (fields: Partial<ImagePicker.ImagePickerAsset> = {}) =>
         ...fields,
       },
     ],
-  } as unknown as ImagePicker.ImagePickerResult);
+  }) as unknown as ImagePicker.ImagePickerResult;
 
 describe('ChildProfileStep', () => {
   it('lists every missing field', () => {

@@ -23,7 +23,7 @@ const child = (release: boolean) =>
     id: 'c1',
     name: 'Rahul',
     progress: { conversation: true, release },
-  } as unknown as Child);
+  }) as unknown as Child;
 const quests = (logs: Record<string, number>): KidQuests => ({
   default_interest: null,
   interests: ['football'],

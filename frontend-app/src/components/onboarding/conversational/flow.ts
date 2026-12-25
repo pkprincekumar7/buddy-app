@@ -157,10 +157,10 @@ export function buildResumeSummary(
     const answer = Array.isArray(val)
       ? val.join(', ')
       : typeof val === 'string'
-      ? val
-      : typeof val === 'number'
-      ? String(val)
-      : '';
+        ? val
+        : typeof val === 'number'
+          ? String(val)
+          : '';
     if (!answer) continue;
     const label = FIELD_LABELS[step.field] ?? step.field;
     items.push({ label, answer });

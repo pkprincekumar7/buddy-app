@@ -35,15 +35,15 @@ export default function VoiceInput({
   const label = isPending
     ? 'Requesting microphone…'
     : isRecording
-    ? 'Stop recording'
-    : 'Start voice input';
+      ? 'Stop recording'
+      : 'Start voice input';
   const glyph = buttonClassName
     ? isRecording
       ? color['error-medium']
       : hsl('muted-foreground', 0.7)
     : isRecording
-    ? color.foreground
-    : color['muted-foreground'];
+      ? color.foreground
+      : color['muted-foreground'];
 
   return (
     <Pressable
@@ -60,8 +60,8 @@ export default function VoiceInput({
           isRecording
             ? 'bg-error-medium'
             : isPending
-            ? 'bg-warning'
-            : 'bg-ghost-strong',
+              ? 'bg-warning'
+              : 'bg-ghost-strong',
         )
       }
       style={({ pressed }) => pressed && { transform: [{ scale: 0.97 }] }}

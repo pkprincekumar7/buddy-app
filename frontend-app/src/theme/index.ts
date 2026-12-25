@@ -196,8 +196,8 @@ export function css(value: string): string {
       alphaStr === undefined
         ? undefined
         : alphaStr.endsWith('%')
-        ? parseFloat(alphaStr) / 100
-        : parseFloat(alphaStr);
+          ? parseFloat(alphaStr) / 100
+          : parseFloat(alphaStr);
     if (String(fn).toLowerCase() === 'rgb' && rgbSuffix) return rgb(name, a);
     return hsl(name, a);
   });

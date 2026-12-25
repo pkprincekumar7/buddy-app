@@ -156,8 +156,8 @@ export function Bursts({ list, size }: { list: Burst[]; size: number }) {
             b.tone === 'wrong'
               ? 'wrong'
               : b.tone === 'cyan'
-              ? 'discover'
-              : 'gold'
+                ? 'discover'
+                : 'gold'
           }`,
         ),
         width: d,

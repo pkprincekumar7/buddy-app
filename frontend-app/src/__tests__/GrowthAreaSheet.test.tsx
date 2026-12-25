@@ -42,7 +42,7 @@ const worlds = (runs: KidWorlds['runs']): KidWorlds =>
       { min: 0, label: 'Keep practising', color: 'violet' },
     ],
     runs,
-  } as unknown as KidWorlds);
+  }) as unknown as KidWorlds;
 const run = (total: number, scores: number[], at: string) => ({
   total,
   scores,

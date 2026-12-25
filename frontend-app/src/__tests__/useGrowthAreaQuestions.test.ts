@@ -29,7 +29,7 @@ const doc = (areaId: string, parentQuestions: unknown) =>
   ({
     area_id: areaId,
     parent_questions: parentQuestions,
-  } as unknown as GrowthAreaDoc);
+  }) as unknown as GrowthAreaDoc;
 
 /** A generation the test settles by hand. */
 function deferred() {

@@ -56,8 +56,8 @@ export function generateAvatarDataUri(
     background === 'random'
       ? nameToColor(name)
       : /^(#|hsl|rgb|oklch|color)/.test(background)
-      ? background
-      : `#${background}`;
+        ? background
+        : `#${background}`;
   const fontSize = Math.round(size * 0.42);
 
   const svg = [
