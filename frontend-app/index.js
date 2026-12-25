@@ -6,7 +6,7 @@
 // request and response on ReadableStream, which Hermes doesn't have and nothing else here
 // installs. Without it every API call fails with "Property 'ReadableStream' doesn't exist".
 // It only adds the stream globals that are missing.
-import 'web-streams-polyfill';
+import 'web-streams-polyfill/polyfill';
 import './global.css';
 import { AppRegistry, LogBox } from 'react-native';
 import Config from 'react-native-config';
