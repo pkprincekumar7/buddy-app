@@ -8,11 +8,11 @@ jsonschema==4.26.0
 opentelemetry-api==1.46.2
 opentelemetry-sdk==1.46.2
 opentelemetry-exporter-otlp-proto-http==1.46.2
-opentelemetry-instrumentation-fastapi==0.67b1
-opentelemetry-instrumentation-pymongo==0.67b1
-opentelemetry-instrumentation-httpx==0.67b1
-opentelemetry-instrumentation-botocore==0.67b1
-opentelemetry-instrumentation-redis==0.67b1
+opentelemetry-instrumentation-fastapi==0.67b2
+opentelemetry-instrumentation-pymongo==0.67b2
+opentelemetry-instrumentation-httpx==0.67b2
+opentelemetry-instrumentation-botocore==0.67b2
+opentelemetry-instrumentation-redis==0.67b2
 # Runs the import-boundary contract tests in common/tests (build plan 0.1).
 import-linter==2.18
 # Local SNS, SQS and S3 (build plan 0.3): in-process in tests (mock_aws), and the compose
