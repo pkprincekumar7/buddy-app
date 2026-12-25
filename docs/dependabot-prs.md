@@ -68,7 +68,7 @@ What happens:
    first.
 4. Back on EC2 it prints `✓ Authentication complete.` and `✓ Logged in as pkprincekumar7`.
 
-Without a typed prompt (`gh auth login` alone), the same answers are: **GitHub.com**,
+Run with no options (`gh auth login` alone), it asks instead; the same answers are: **GitHub.com**,
 **HTTPS**, **Authenticate Git with your GitHub credentials? Yes**, **Login with a web
 browser**. That way doesn't add the `workflow` scope; add it afterwards with
 `gh auth refresh --hostname github.com --scopes workflow` (same code-and-URL steps).
@@ -151,7 +151,9 @@ date with `main` before merging it.
 2. **One PR per lock file at a time**:
    - `frontend/package-lock.json`: the `web` group (minor and patch) first, then each major
      on its own.
-   - `frontend-app/yarn.lock`: the patch group first, then the minor group, then each major.
+   - `frontend-app/yarn.lock`: the patch and minor groups first (`mobile-platform-patches`,
+     `mobile`), then `mobile-platform` (minor and major updates of the Expo and React Native
+     packages, which move together), then each other major on its own.
    - `backend/**/requirements*.txt`: the `python` group. If two are open, keep the newest and
      close the older one.
 3. **Majors last**, one at a time. Read the changelog first: some need a change to the code
@@ -176,8 +178,8 @@ It's ready when all of these hold:
   git fetch origin && git merge-base --is-ancestor origin/main <PR head SHA> && echo "up to date"
   ```
 
-- **Checks**: everything passed or was skipped. A **cancelled** check isn't a pass: re-run
-  it. A check still running shows as passed on the run's page but not on the PR's.
+- **Checks**: everything passed or was skipped, and nothing is still pending. A **cancelled**
+  check isn't a pass: re-run it.
 - **Conflicts**: `mergeable` is `MERGEABLE`.
 - **The change**: `gh pr diff <PR> --repo pkprincekumar7/buddy-app` shows only what the title
   says.
@@ -208,7 +210,8 @@ Dependabot only rebases on its own when a PR **conflicts**. A PR that merges cle
 behind `main` needs the comment.
 
 If there's no 👍 after a minute, Dependabot hasn't picked it up. Sending the comment again
-doesn't help (three in a row did nothing on #329). Rebase it yourself instead.
+doesn't help (three in a row did nothing on #329, one did nothing on #325). Rebase it
+yourself instead.
 
 ### Second choice: rebase it yourself
 
@@ -267,6 +270,8 @@ What it does:
 5. Shows the commits and files about to be pushed, then force-pushes with
    `--force-with-lease`, which refuses if someone pushed to the branch in the meantime.
 6. Switches back to the branch you started on, deletes the local copy and watches the checks.
+   If GitHub hasn't started them yet, `gh` prints `no checks reported` and stops: wait a few
+   seconds and run `gh pr checks <PR> --repo pkprincekumar7/buddy-app --watch` yourself.
 
 It needs git 2.23 or later (for `git switch`) and `gh` signed in as an account that can push
 to the repository, with the `workflow` scope (section 0.2):
@@ -344,6 +349,7 @@ After each merge, `main`'s Check runs on the merge commit. Then bring the next P
 | CodeQL (python) | `##[error]Not Found - https://docs.github.com/rest/actions/workflow-runs#get-a-workflow-run`, after the analysis had finished | A GitHub API call from the CodeQL action returned 404; the JavaScript job in the same run had none | `gh run rerun <run id> --repo pkprincekumar7/buddy-app --failed`. If it fails the same way twice, look closer |
 | Backend Lint, Backend Services | pip `ResolutionImpossible`: `opentelemetry-sdk 1.46.2 depends on opentelemetry-semantic-conventions==0.67b2`, `opentelemetry-instrumentation-botocore 0.67b1` on `==0.67b1` | Dependabot bumped the OpenTelemetry API/SDK but not the `0.67bN` instrumentation packages, which must move together | On the PR's branch, bump every `opentelemetry-instrumentation-*` to the matching `0.67bN` in `backend/requirements-dev.txt` and each service's `requirements.txt` |
 | Frontend App Lint | Prettier (check only) failed | A Prettier major formats differently | On the PR's branch: `cd frontend-app && yarn install --frozen-lockfile && ./node_modules/.bin/prettier --write "src/**/*.{ts,tsx}"` (the files CI checks), commit, push |
+| Frontend Browser Tests (a shard, and the Playwright summary job) | A test timed out (KID-03 in `mouse.move`), or failed then passed on retry (marked flaky) | Timing on a slow runner, not the PR | If the PR doesn't touch `frontend/`: `gh run rerun <run id> --repo pkprincekumar7/buddy-app --failed`. If it fails the same way again, look closer |
 
 Things Dependabot doesn't update, to change by hand on the same PR:
 
@@ -359,7 +365,7 @@ Before merging a major, check how the code uses the package and what the runtime
 | Kind | Example | What to do |
 |---|---|---|
 | Works as it is | `globals` 15 → 17: `frontend/eslint.config.ts` uses only `globals.browser`, lint passed | Merge after the minor/patch group for the same lock file |
-| Needs a code change | `web-streams-polyfill` 3 → 4: in v4 `import 'web-streams-polyfill'` no longer installs the globals | Change `frontend-app/index.js` to `import 'web-streams-polyfill/polyfill';` on the PR's branch, and test streaming on a device or with Maestro (Jest won't catch it) |
+| Needs a code change | `web-streams-polyfill` 3 → 4: in v4 `import 'web-streams-polyfill'` no longer installs the globals | Change `frontend-app/index.js` to `import 'web-streams-polyfill/polyfill';` on the PR's branch. Then make any API call in the app on a device or simulator, or run Maestro: expo's `fetch` needs `ReadableStream` for every request, and Jest won't catch a missing one |
 | Needs a reformat | Prettier 2 → 3 in `frontend-app` | Section 6 |
 | Ahead of the runtime | `@types/node` 22 → 24 while every workflow and `frontend/Dockerfile` use Node 22 | Close, and ignore the major (below). It moves with the Node upgrade |
 | Ahead of the toolchain | `@babel/runtime` 7 → 8 while Expo 59 and `@babel/core` are on Babel 7 | Close and ignore until Expo moves to Babel 8; Jest passing doesn't show the app builds |
@@ -380,17 +386,42 @@ gh pr close <older PR> --repo pkprincekumar7/buddy-app --comment "Superseded by 
 
 ## 8. Worked example: 25 December 2026
 
-After `develop` was merged into `main`, 13 Dependabot PRs were open:
+After `develop` was merged into `main`, 14 Dependabot PRs were open. #237 was closed first,
+leaving 13. By the end of the day none were open: 10 merged, 4 closed.
 
-1. Merged in this order: #321 (GitHub Actions patch updates), #317 (nginx in
-   `frontend/Dockerfile`), #316 (`mongo` and nginx in `docker-compose.yml`, plus the same
-   `mongo` pin in `scripts/ci-start-mongo.sh` by hand), #329 (`web` group in `frontend`).
-2. #329 didn't react to `@dependabot rebase` and was rebased by hand. Its CodeQL (python)
-   failed with the 404 above and passed on re-run.
-3. Left: #320 (`globals`), #324 and #322 (`frontend-app` patches), #325 (Prettier 3, needs a
-   reformat), #327 (`web-streams-polyfill` 4, needs the import change), #330 (`python`
-   group, needs the OpenTelemetry pins). To close: #328 (superseded by #330), #326
-   (`@babel/runtime` 8), #319 (`@types/node` 24).
+| Order | PR | What it updated | How it went |
+|---|---|---|---|
+| 1 | #321 | GitHub Actions (patch updates) | Merged as it was |
+| 2 | #317 | nginx in `frontend/Dockerfile` | Merged as it was |
+| 3 | #316 | `mongo` and nginx in `docker-compose.yml` | The same `mongo` pin added to `scripts/ci-start-mongo.sh` by hand (section 6), then merged |
+| 4 | #329 | `web` group in `frontend` (17 minor/patch) | Ignored `@dependabot rebase` three times; rebased by hand. CodeQL (python) failed with the 404 in section 6 and passed on re-run |
+| 5 | #320 | `globals` 15 → 17 | Merged as it was (section 7) |
+| 6 | #324 | `mobile` group in `frontend-app` | Rebased with `rebase-pr 324`, then merged |
+| 7 | #322 | `async-storage` 3.1.1 → 3.2.1 | Dependabot rebased it by itself, unasked, once #324's merge made its `yarn.lock` conflict. Merged without a push |
+| 8 | #325 | Prettier 2 → 3 in `frontend-app` | Ignored `@dependabot rebase`; rebased with `rebase-pr 325`. Prettier then failed on 49 files, so a reformat commit followed (section 6) |
+| 9 | #327 | `web-streams-polyfill` 3 → 4 | This time `@dependabot rebase` worked (👍 within seconds). Import changed to `web-streams-polyfill/polyfill` (section 7). Its first run had flaky browser tests (below) |
+| 10 | #330 | `python` group (17 updates) | Rebased, and every `opentelemetry-instrumentation-*` bumped from `0.67b1` to `0.67b2` (section 6). End-to-End Journeys passed with all services on the new packages |
+| Closed | #237 | tailwindcss 3 → 4 | `main` was already on 4 |
+| Closed | #328 | older `python` group | Superseded by #330 |
+| Closed | #326 | `@babel/runtime` 8 | `@dependabot ignore this major version` (section 7). Dependabot replied "I won't notify you about version 8.x.x again" and closed it |
+| Closed | #319 | `@types/node` 24 | The same, for 24.x.x |
+
+What the day showed:
+
+- **`@dependabot rebase` is hit and miss.** It worked on #327, was ignored on #329 and #325,
+  and #322 was rebased unasked. Look for the 👍 within a minute; without it, use `rebase-pr`.
+- **Merging one `frontend-app` PR makes the next one's `yarn.lock` conflict.** Merge them
+  one at a time and bring each up to date before the next (#324 → #322 → #325 → #327).
+- **`git commit -am` takes every changed tracked file.** On #325 it also took a `README.md`
+  change meant for `develop`. Run `git status --short` before committing.
+- **The browser tests can be flaky.** On #327's first run, shard 2/4 failed with KID-03
+  (the draw game, `mouse.move` timing out twice) and TRN-02 (passed on retry). Both are for
+  `frontend/`, which doesn't use the package the PR changed. The next push passed. What to
+  do is in section 6.
+- **CI doesn't run the mobile app.** Maestro is skipped on PRs and on `main` unless
+  `MAESTRO_ANDROID_SMOKE` / `MAESTRO_IOS_SMOKE` are `true`. After a native module or
+  polyfill change (#322, #327), run the smoke set by hand:
+  `gh workflow run maestro.yml --repo pkprincekumar7/buddy-app --ref main -f platform=android -f suite=smoke`.
 
 ## 9. One PR from start to merge
 
@@ -438,10 +469,21 @@ number.
    gh pr checkout <PR> --repo pkprincekumar7/buddy-app
    ```
 
-   Make the change, then commit and push to the same branch:
+   If the PR is behind `main`, rebase first, so the rebase and the fix go out in one push and
+   CI runs once:
 
    ```bash
-   git add -A && git commit -m "fix: <what you changed>" && git push
+   git fetch origin main && git rebase origin/main
+   ```
+
+   Make the change, check that only the files you meant to change are listed, and add those
+   by name (not `git add -A` or `git commit -a`, which take everything):
+
+   ```bash
+   git status --short
+   ```
+   ```bash
+   git add <files> && git commit -m "fix: <what you changed>" && git push --force-with-lease
    ```
    ```bash
    git switch develop
