@@ -9,20 +9,10 @@
 // circle instead of staying pinned on Discover. null once every step —
 // including Connect — has been visited, so nothing is pointed at.
 export type ActiveDimension =
-  | 'discover'
-  | 'grow'
-  | 'transform'
-  | 'release'
-  | 'connect'
-  | null;
+  'discover' | 'grow' | 'transform' | 'release' | 'connect' | null;
 
 export type SpokeKey =
-  | 'connect'
-  | 'transform'
-  | 'release'
-  | 'grow'
-  | 'startAgain'
-  | 'discover';
+  'connect' | 'transform' | 'release' | 'grow' | 'startAgain' | 'discover';
 
 /** Spoke end points — web `SP` (mobile): `M350 350 L{x} {y}`. */
 export const SPOKE_END: Record<SpokeKey, { x: number; y: number }> = {

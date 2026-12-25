@@ -39,7 +39,7 @@ export default function RecentMoods({
   if (!activity) return null;
 
   const trimmed = childName.trim();
-  const name = trimmed ? trimmed.split(/\s+/)[0] ?? trimmed : 'Your child';
+  const name = trimmed ? (trimmed.split(/\s+/)[0] ?? trimmed) : 'Your child';
   const days = recentMoodDays(activity.moods, day, DAYS_SHOWN);
   const checkedIn = days.filter(d => d.mood).length;
   const streak = moodStreak(activity.moods, day);

@@ -23,7 +23,7 @@ const child = (id: string, name: string, done = true, age = 9) =>
     age,
     avatar_url: null,
     progress: { conversation: done },
-  } as unknown as Child);
+  }) as unknown as Child;
 
 const clients: QueryClient[] = [];
 afterEach(() => clients.splice(0).forEach(c => c.clear()));

@@ -137,7 +137,7 @@ export default function ChildProfileStep({
     age: initialData?.age ?? '',
     gender: initialData?.gender ?? '',
     school: initialData?.school ?? '',
-    avatarId: initialData?.avatarUrl ? '' : initialData?.avatarId ?? '',
+    avatarId: initialData?.avatarUrl ? '' : (initialData?.avatarId ?? ''),
   });
   const [avatarTab, setAvatarTab] = useState<'boy' | 'girl'>(
     GIRL_AVATARS.some(a => a.id === initialData?.avatarId) ? 'girl' : 'boy',
@@ -159,7 +159,7 @@ export default function ChildProfileStep({
     // Photo takes precedence: if avatarUrl is set, suppress avatarId so only one is active.
     const effectiveAvatarId = initialData.avatarUrl
       ? ''
-      : initialData.avatarId ?? '';
+      : (initialData.avatarId ?? '');
     setForm({
       name: initialData.name ?? '',
       age: initialData.age ?? '',
@@ -406,8 +406,8 @@ export default function ChildProfileStep({
                         avatarTab === g
                           ? 'text-primary-foreground'
                           : pressed
-                          ? 'text-foreground'
-                          : 'text-muted-foreground',
+                            ? 'text-foreground'
+                            : 'text-muted-foreground',
                       )}
                       style={WIDER_10}
                     >
@@ -581,8 +581,8 @@ export default function ChildProfileStep({
                           active
                             ? 'text-primary'
                             : pressed
-                            ? 'text-foreground'
-                            : 'text-muted-foreground',
+                              ? 'text-foreground'
+                              : 'text-muted-foreground',
                         )}
                       >
                         {g}

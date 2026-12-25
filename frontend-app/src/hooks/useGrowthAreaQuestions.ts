@@ -244,17 +244,17 @@ export function useGrowthAreaQuestions({
     run(target);
   }, [area, run]);
 
-  const questions = area ? questionCache[area.id] ?? null : null;
+  const questions = area ? (questionCache[area.id] ?? null) : null;
   const areaId = area?.id;
   const status: StageStatus = !areaId
     ? 'idle'
     : questions
-    ? 'ready'
-    : failed[areaId]
-    ? 'error'
-    : generating === areaId || queued === areaId
-    ? 'loading'
-    : 'idle';
+      ? 'ready'
+      : failed[areaId]
+        ? 'error'
+        : generating === areaId || queued === areaId
+          ? 'loading'
+          : 'idle';
 
   return {
     questions,

@@ -385,8 +385,8 @@ function SortGame({ cfg, onDone }: GrowGameProps) {
                     feedback?.ok === true
                       ? 'right'
                       : feedback?.ok === false
-                      ? 'wrong'
-                      : 'shown',
+                        ? 'wrong'
+                        : 'shown',
                   ),
                   piece.card,
                   {
@@ -502,10 +502,10 @@ function MemoryGame({ cfg, onDone }: GrowGameProps) {
     phase === 'show'
       ? 'Watch…'
       : phase === 'input'
-      ? 'Your turn!'
-      : oops
-      ? 'Oops! Watch again'
-      : 'Nice!';
+        ? 'Your turn!'
+        : oops
+          ? 'Oops! Watch again'
+          : 'Nice!';
   return (
     <Frame grow flash={oops}>
       {size => (
@@ -705,8 +705,8 @@ function TimingGame({ cfg, onDone }: GrowGameProps) {
                     {flash.beat === 'perfect'
                       ? 'Perfect!'
                       : flash.beat === 'good'
-                      ? 'Good'
-                      : 'Miss'}
+                        ? 'Good'
+                        : 'Miss'}
                   </Text>
                 </Animated.View>
               ) : null}
@@ -909,8 +909,8 @@ function ReactGame({ cfg, onDone }: GrowGameProps) {
               {st.phase === 'wait'
                 ? 'Wait for it…'
                 : st.phase === 'go'
-                ? 'Now!'
-                : 'Done!'}
+                  ? 'Now!'
+                  : 'Done!'}
             </Caption>
           </>
         )}

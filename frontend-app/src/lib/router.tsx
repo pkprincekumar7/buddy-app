@@ -105,8 +105,8 @@ export function parsePath(to: string): { name: PageName; params: RouteParams } {
   const name: PageName = !page
     ? 'Home'
     : PAGE_SET.has(page)
-    ? (page as PageName)
-    : 'NotFound';
+      ? (page as PageName)
+      : 'NotFound';
   const params: RouteParams = {};
   if (childId) params.childId = childId;
   // Stale /GrowthAreas/:id/Activity/... links all land on the map (web App.tsx).
@@ -229,7 +229,7 @@ export function useParams<
 >(): T {
   const { params } = useActiveRoute();
   return useMemo(
-    () => ({ childId: params.childId, sub: params.sub } as unknown as T),
+    () => ({ childId: params.childId, sub: params.sub }) as unknown as T,
     [params],
   );
 }

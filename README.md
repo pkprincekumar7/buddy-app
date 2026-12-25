@@ -16,6 +16,7 @@ Web frontend: **Tailwind CSS v4** + **shadcn/ui** (Radix UI primitives), **TanSt
 | API routes reference | [docs/api.md](docs/api.md) |
 | Frontend pages and routing | [docs/frontend.md](docs/frontend.md) |
 | GitHub Actions workflows, AWS OIDC, secrets | [docs/ci-cd.md](docs/ci-cd.md) |
+| Dependabot PRs: merge order, rebasing (`rebase-pr`), merging, failures seen | [docs/dependabot-prs.md](docs/dependabot-prs.md) |
 | Adding an environment (dev/qa/stg/perf/prod…) across AWS accounts and regions | [docs/environments.md](docs/environments.md) |
 | First stg apply and deploy, and the checks that need a running environment | [docs/stg-first-deploy.md](docs/stg-first-deploy.md) |
 | Where personal data is stored and which processors receive it (residency matrix) | [docs/data-residency.md](docs/data-residency.md) |

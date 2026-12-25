@@ -315,14 +315,14 @@ export function normalizeRecommendations(raw: unknown): GrowthRecommendation[] {
       typeof o.title === 'string'
         ? o.title
         : typeof o.t === 'string'
-        ? o.t
-        : '';
+          ? o.t
+          : '';
     const detail =
       typeof o.detail === 'string'
         ? o.detail
         : typeof o.b === 'string'
-        ? o.b
-        : '';
+          ? o.b
+          : '';
     const trimmedTitle = title.trim();
     const trimmedDetail = detail.trim();
     const source = readSource(o.source);

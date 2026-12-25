@@ -121,7 +121,7 @@ export default function DiscoverPowers({
   const [playing, setPlaying] = useState<number | null>(null);
   const [box, setBox] = useState(0);
   const opened = new Set(activity.flipped_powers);
-  const game = playing === null ? null : powers.powers[playing] ?? null;
+  const game = playing === null ? null : (powers.powers[playing] ?? null);
   const firstName = childName.trim().split(/\s+/)[0] ?? childName;
   const at = (percent: number) => (percent / 100) * box;
   const reduced = useReducedMotion();
@@ -143,22 +143,20 @@ export default function DiscoverPowers({
   // Each power unfolds from the centre of the orbit to its place (web kids-unfold).
   const unfold = useMemo(
     () =>
-      POWER_SLOTS.map(
-        (slot): CSSAnimationKeyframes => ({
-          from: {
-            opacity: 0,
-            transform: [
-              { translateX: ((50 - slot.x) / 100) * box },
-              { translateY: ((50 - slot.y) / 100) * box },
-              { scale: 0.15 },
-            ],
-          },
-          to: {
-            opacity: 1,
-            transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],
-          },
-        }),
-      ),
+      POWER_SLOTS.map((slot): CSSAnimationKeyframes => ({
+        from: {
+          opacity: 0,
+          transform: [
+            { translateX: ((50 - slot.x) / 100) * box },
+            { translateY: ((50 - slot.y) / 100) * box },
+            { scale: 0.15 },
+          ],
+        },
+        to: {
+          opacity: 1,
+          transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],
+        },
+      })),
     [box],
   );
 

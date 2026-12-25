@@ -142,7 +142,7 @@ export default function AppHeader({
     ? kids.list.find(c => c.id === view.childId)
     : undefined;
   const parentName = displayName(user) ?? 'You';
-  const profileName = childView ? viewChild?.name ?? 'Child' : parentName;
+  const profileName = childView ? (viewChild?.name ?? 'Child') : parentName;
   const profileInitial = getInitials(profileName).charAt(0);
 
   return (

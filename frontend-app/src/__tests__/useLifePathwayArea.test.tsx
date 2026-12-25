@@ -36,7 +36,7 @@ const area = (areaId: string, ms: unknown) =>
   ({
     area_id: areaId,
     life_pathway_milestones: ms,
-  } as unknown as TransformArea);
+  }) as unknown as TransformArea;
 
 /** Lets a generation that settles at once run its course inside act. */
 const flush = () => act(async () => {});

@@ -769,8 +769,8 @@ export default function GrowthAreaSheet({
     answered > 0 && world
       ? `From your answers and ${who}’s games`
       : answered > 0
-      ? 'From your answers'
-      : `From ${who}’s games`;
+        ? 'From your answers'
+        : `From ${who}’s games`;
 
   return (
     <Portal onRequestClose={requestClose}>
@@ -1330,8 +1330,8 @@ export default function GrowthAreaSheet({
                             isSaving
                               ? 'Saving…'
                               : isLastQuestion
-                              ? 'Finish'
-                              : 'Next'
+                                ? 'Finish'
+                                : 'Next'
                           }
                           onPress={() => void goNext()}
                           disabled={isSaving}
