@@ -15,6 +15,7 @@ version was set up and removed on 2026-11-15, and what it taught is folded in be
 | 4. Writes | done 2026-11-16: 78 tests (`flows/onboarding`, `grow`, `transform`, `parent`, `kid-circles`), every write checked against its body; stateful stand-ins for grow and transform (`e2e/data/grow.ts`, `transform.ts`); 234/234 under `--repeat-each=3`; 2 more gaps as `test.fail` (Connect's sample wins, no delete-account); the profile form's labels tied to their fields |
 | 5. Auth and admin | done 2026-11-16: 28 tests (`auth.spec.ts`): AUTH-01 to 04, 07, 08, ADM-01/02 and DIS-02/03 (not in the earlier phases); 2 more gaps as `test.fail` (sign-in ignores the page asked for; /Register opened directly bounces); the admin page's and the profile's unnamed buttons named |
 | 6. Layout and a11y | done 2026-11-16: `layout.spec.ts` (21 pages × 3 widths: ALL-01, ALL-02, ALL-05) and `dialogs.spec.ts` (12 dialogs: ALL-04); app fixes: accessible names (profile button, Discover circle, Grow areas), the chat's hidden voice button inert, Connect's shares opening from the keyboard; gaps as `test.fail`: the profile form's contrast, focus not returned by state-opened dialogs, the profile menu not taking focus |
+| Now | about 50 component tests in 9 Vitest files; about 520 browser tests in 18 spec files (`npx playwright test --list`) |
 | Gaps fixed | 2026-11-16: all 12 gaps the phases found, fixed in the app (both apps where they share the code) and their tests turned into ordinary ones: focus return (`ReturnFocus`), the profile menu's focus, sign-in returning to the page, /Register opened directly, Account settings / the profile form / the chat / child view Release load errors with Try again, the app error reloading a failed page load, Connect's real wins only, Delete account, the profile form's contrast |
 
 Contents
@@ -43,7 +44,7 @@ locally and in CI. Coverage is measured, not claimed (section 10): the target is
 lines in `frontend/src`** run by the tests, and **every row of the flow inventory** (section 8)
 pointing at a test.
 
-**In scope.** All 22 routes in `frontend/src/App.tsx`; their loading, empty, error and locked
+**In scope.** Every route in `frontend/src/App.tsx` (section 8.1); their loading, empty, error and locked
 states; every action that changes something (checked against what the app sends); the child
 view's circles and all 14 games; sign-in and account; the admin page; layout at phone, tablet
 and desktop widths; basic accessibility.
@@ -82,7 +83,7 @@ Pure functions in `src/lib` (wins, streaks, game scoring, plans) get plain unit 
 ## 3. Tools and versions
 
 Pin exact versions (`--save-exact`) and use releases **at least two weeks old**. What worked on
-2026-11-15 (Vite 8, React 19, Node 22/24):
+2026-11-15 (Vite 8, React 19, Node 22/24); the current pins are in `frontend/package.json`:
 
 | Package | Version | For |
 |---|---|---|
@@ -137,7 +138,8 @@ frontend/
   e2e/
     fixtures.ts             the `test` with the stubbed API (section 5)
     data/                   typed builders and scenarios (section 5)
-    helpers/                layout, motion, clock, media, Google stubs (section 6)
+    helpers/                page.ts (layout, motion, media, Google stubs), games.ts (section 6)
+    smoke.spec.ts           phase 0: a smoke test per scenario
     nav.spec.ts             phase 1
     games/discover.spec.ts  phase 2
     games/grow.spec.ts
@@ -145,6 +147,10 @@ frontend/
     flows/*.spec.ts         phase 4
     auth.spec.ts            phase 5
     layout.spec.ts          phase 6
+    dialogs.spec.ts         phase 6
+    coverage-options.mjs    coverage settings and the port (section 10)
+    coverage-floor.mjs      fails below the coverage floor
+    coverage-merge.mjs      merges CI's shards' coverage (section 12)
     FLOWS.md                the flow inventory, kept with the tests (section 8)
 ```
 
@@ -179,41 +185,21 @@ import { afterEach } from 'vitest';
 afterEach(() => cleanup());
 ```
 
-`frontend/playwright.config.ts`:
+`frontend/playwright.config.ts` (read the file for the details):
 
-```ts
-import { defineConfig, devices } from '@playwright/test';
-
-// Browser tests (`npm run test:e2e`): the real app in Chrome against a stubbed API.
-const PORT = 5288;
-
-export default defineConfig({
-  testDir: 'e2e',
-  fullyParallel: true,
-  forbidOnly: !!process.env['CI'],
-  retries: process.env['CI'] ? 1 : 0,
-  reporter: process.env['CI'] ? 'github' : 'list',
-  use: {
-    baseURL: `http://127.0.0.1:${PORT}`,
-    // The installed Chrome locally; CI installs Playwright's own Chromium.
-    channel: process.env['CI'] ? undefined : 'chrome',
-    trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
-  },
-  projects: [
-    { name: 'phone', use: { ...devices['Desktop Chrome'], viewport: { width: 375, height: 812 } } },
-    // Phase 6 adds: tablet 768x1024 and desktop 1280x800, for the layout specs only
-    // (`testMatch: /layout\.spec/`), so the flow tests don't run three times.
-  ],
-  webServer: {
-    // --host: Vite on Node 24 listens on ::1 for "localhost"; the URL check uses 127.0.0.1.
-    command: `npx vite --host 127.0.0.1 --port ${PORT} --strictPort`,
-    url: `http://127.0.0.1:${PORT}`,
-    reuseExistingServer: !process.env['CI'],
-    timeout: 120_000,
-  },
-});
-```
+- four projects, all Desktop Chrome: `phone` (375 × 812, every spec but `layout.spec.ts`),
+  and `layout-phone` (375 × 812), `layout-tablet` (768 × 1024) and `layout-desktop`
+  (1280 × 800), which run only `layout.spec.ts`;
+- Playwright's own Chromium when it's installed (always in CI), else the installed Google
+  Chrome (`channel: 'chrome'`);
+- `SLOWMO`: a pause before each action, 800 ms on a run you start, 0 in CI and
+  `test:e2e:ci`; `VIEWPORT` (`WIDTHxHEIGHT` or `full`) changes the flow tests' size for a
+  headed run;
+- `workers: '100%'` in CI, one retry in CI, `forbidOnly` in CI;
+- with `COVERAGE`, the `monocart-reporter` reporter, its options in `e2e/coverage-options.mjs`
+  (which also sets the port, `E2E_PORT` 5288);
+- `webServer`: `npx vite --host 127.0.0.1 --port 5288 --strictPort`, with `VITE_API_URL=''`
+  and a test `VITE_GOOGLE_CLIENT_ID`.
 
 `frontend/tsconfig.e2e.json` (also add it to `tsconfig.json`'s `references`, and
 `vitest.config.ts` to `tsconfig.node.json`'s `include`):
@@ -235,18 +221,21 @@ export default defineConfig({
     "esModuleInterop": true,
     "types": ["node"]
   },
-  "include": ["e2e", "playwright.config.ts"]
+  "include": ["e2e", "playwright.config.ts", "src/api/generated", "src/lib/startJourneyPlans.ts"]
 }
 ```
 
 `frontend/package.json` scripts:
 
 ```json
-"typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.e2e.json --noEmit",
+"typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.e2e.json --noEmit && tsc -p ../frontend-app/e2e-stand-in/tsconfig.json --noEmit",
 "test": "vitest run",
 "test:watch": "vitest",
 "test:e2e": "playwright test",
-"test:e2e:coverage": "COVERAGE=1 playwright test"
+"test:e2e:coverage": "COVERAGE=1 playwright test",
+"test:e2e:ci": "SLOWMO=0 COVERAGE=1 playwright test && node e2e/coverage-floor.mjs",
+"test:e2e:shard": "SLOWMO=0 COVERAGE=1 COVERAGE_RAW=1 playwright test",
+"test:e2e:merge": "node e2e/coverage-merge.mjs"
 ```
 
 `frontend/.gitignore` additions: `test-results/`, `playwright-report/`, `blob-report/`,
@@ -338,6 +327,7 @@ Named starting points, each a full stub table, so a test says where it starts in
 | `childMidway` | Discover and Grow done, Transform open, no plan |
 | `childWithPlan` | Everything through Transform, a 90-day plan, a tracker |
 | `everythingDone` | All circles done, wins shown, moods, quests logged |
+| `twoChildren` | Two children: one with everything done, one still in setup |
 | `tenChildren` | The 10-child limit |
 | `admin` | `role: 'admin'`: only the admin page |
 | `signedOut` | `/auth/me` 401, refresh 401 |
@@ -380,13 +370,17 @@ first N calls and then `done`/`failed`; drive the poll timer with Playwright's c
 | `stubMedia(page)` | `HTMLMediaElement.play` resolves; `speechSynthesis.speak` records the text; `getUserMedia`/`MediaRecorder` give a silent stream | For the ambient track, read-aloud (TTS) and voice input (`components/shared/VoiceInput.tsx`, `/speech/transcriptions`) |
 | `stubGoogle(page)` | Answers `accounts.google.com/gsi/client` with a fake `window.google.accounts.id` that calls the app's callback with a fake credential | Login's Google button; the app then calls `POST /auth/google`, which is stubbed |
 | `stubUploads(page)` | Answers the presigned S3 PUT (`POST …/presign` → `{ url, fields? }`) | Child avatar, plan photos |
+| `stubSpeechRecognition(page, outcome)` | A fake `webkitSpeechRecognition` (after `stubMedia`): hears a transcript, fails with an error code, throws, or keeps listening | Voice input's in-browser path |
+| `spoken(page)` | What the app asked `speechSynthesis` to say, in order | After `stubMedia`; Read to me |
 | `axe(page)` (phase 6) | Runs `@axe-core/playwright`, fails on serious/critical | Accessibility |
 
-Game helpers (phase 2), one per mechanic, so each game test is a few lines:
-`tapWhenVisible(locator)`, `holdFor(locator, ms)` (Brave Voice), `drawLine(page, box, points)`
-(Imagination, Light Painting: `mouse.down/move/up`), `dragBasket(page, xPct)` (catch games),
-`answerSort(left|right)`, `repeatPattern(pads)` (memory, reading the lit order from the
-frozen random sequence).
+Game helpers (phase 2, `helpers/games.ts`), so each game test is a few lines: `RANDOM` (the
+fixed `Math.random` sequence), `POWER_OF` and `power(page, name)` (a Discover game's power),
+`openPower(page, name)` (Enter on the power: they float, so a click can miss),
+`winDiscover(page, game)` (wins any Discover game), `drawZigzag(page, area, rows)` (the draw
+games), `growGame(title)` (a Grow game's world and index), `pauseClock(page)` and
+`tick(page, ms)` (the fake clock, advanced in steps), and `playGrow(page, title, quality)`
+(plays a Grow game to a good or a poor score).
 
 ---
 
@@ -543,7 +537,7 @@ each row's test name; a row with no test is a known gap. IDs are used in the tes
 
 ### 8.3 Endpoints the stubs must cover
 
-From `frontend/src/api` (57 plus `/auth/refresh`); each needs a builder (section 5.2).
+From `frontend/src/api` (59 plus `/auth/refresh`); each needs a builder (section 5.2).
 
 - auth: `GET /auth/me`, `POST /auth/login`, `POST /auth/register`, `POST /auth/google`,
   `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/logout-all`, `DELETE /auth/account`,
@@ -553,7 +547,8 @@ From `frontend/src/api` (57 plus `/auth/refresh`); each needs a builder (section
 - users: `GET/PATCH /users/me/profile`, `GET/PATCH /users/me/preferences`, `GET /users/profiles`
 - children: `GET/POST /children`, `GET/PATCH/DELETE /children/{id}`,
   `POST /children/{id}/avatar/presign`, `POST /children/{id}/connect/visit`,
-  `GET /children/{id}/kids`, `POST /children/{id}/kids/events`
+  `GET /children/{id}/kids`, `POST /children/{id}/kids/events`,
+  `GET /children/{id}/intros`, `POST /children/{id}/intros/{key}`
 - onboarding: `GET/PUT /children/{id}/onboarding`
 - discover: `GET /children/{id}/personality`, `POST …/personality/generation`,
   `GET …/personality/generation/{job_id}`, `GET …/personality/powers`, `POST …/personality/viewed`
@@ -605,9 +600,9 @@ natural commit point. Estimates are coding time.
 | **Total** | | | **~200** | **11–14 h** by hand; about 5–8 h of Claude Code session time |
 
 Run time (measured 2026-11-16, all six phases, ~450 browser tests): component tests a few
-seconds; browser tests about 3 minutes locally on 7 workers, 5 with coverage; in CI every core
-(`workers: '100%'`): an estimated 10 minutes on a 4-core runner, not yet measured (the job's limit is 35). Shard with
-`--shard` if it grows.
+seconds; browser tests about 3 minutes locally on 7 workers, 5 with coverage. Now about 520
+browser tests (`npx playwright test --list`): one CI runner took about 13 minutes, so CI runs
+them in 4 shards, each with a 25-minute limit (section 12).
 
 Suggested order inside each phase: the happy path first, then each failure; write the
 inventory row's test name into `FLOWS.md` as each test lands.
@@ -628,8 +623,9 @@ inventory row's test name into `FLOWS.md` as each test lands.
 - **Targets**: lines 85–90%, and every inventory row with a test. Look at the report for
   unrun branches after each phase; each is either a missing test or dead code.
 - Don't gate CI on the percentage until phase 4 is done; then fail below the reached level
-  (a ratchet), so it can only go up. **In place since phase 4**: CI and `check.sh` run
-  `npm run test:e2e:ci` (coverage, then `e2e/coverage-floor.mjs`), floor 92% of lines as
+  (a ratchet), so it can only go up. **In place since phase 4**: `check.sh` runs
+  `npm run test:e2e:ci` (coverage, then `e2e/coverage-floor.mjs`); CI runs the shards, merges
+  their coverage and runs the same floor check (section 12). Floor 92% of lines as
   `coverage-summary.json` counts them (the console table shows about 2 points more); raised
   from 90% with the CON-02, dashboard, voice and journey tests (2026-11-29, 92.6% reached).
 
@@ -673,22 +669,25 @@ hides 42px sideways", so the approach catches real regressions.
 
 ## 12. CI and `check.sh`
 
-In `.github/workflows/check.yml`, jobs of their own once **Frontend Lint** passes: Vitest in
-**Frontend Tests (Vitest)** (`frontend-test`), and Playwright in **Frontend Browser Tests
-(Playwright)** (`frontend-e2e`), whose steps are these (pinned actions as the rest of the
-workflow; `actionlint` passed on this):
+In `.github/workflows/check.yml` (pinned actions as the rest of the workflow):
+
+| Job | Needs | Limit | What it runs |
+|---|---|---|---|
+| **Frontend Tests (Vitest)** (`frontend-test`) | `frontend-lint` | 15 min | `npm test` |
+| **Frontend Browser Tests (shard N/4)** (`frontend-e2e-shard`) | nothing (starts at once) | 25 min each | shards 1–4: `npm run test:e2e:shard -- --shard="$SHARD/4"`, then uploads the shard's raw coverage (and screenshots and traces on failure) |
+| **Frontend Browser Tests (Playwright)** (`frontend-e2e`) | `frontend-e2e-shard` | 10 min | fails if a shard failed; `npm run test:e2e:merge` (`e2e/coverage-merge.mjs`) over the shards' coverage, then `node e2e/coverage-floor.mjs`; uploads the merged report |
+
+Each shard installs Playwright's Chromium from `frontend/`, cached by Playwright's version
+(check.yml's own steps are the reference):
 
 ```yaml
-      - name: Component tests (Vitest)
-        run: npm test
-
       - name: Playwright version
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright's Chromium
         id: playwright-cache
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -701,22 +700,17 @@ workflow; `actionlint` passed on this):
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
 
-      - name: Browser tests (Playwright)
-        run: npm run test:e2e
-
-      - name: Upload Playwright screenshots and traces
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-results
-          path: frontend/test-results/
-          retention-days: 7
-          if-no-files-found: ignore
+      - name: Browser tests (Playwright), shard ${{ matrix.shard }}/4
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: npm run test:e2e:shard -- --shard="$SHARD/4"
 ```
 
-Also extend the job's Prettier step to `e2e/` and the config files. `check.sh` mirrors CI, so
-add the same two commands there (`npm test`, `npm run test:e2e`), the browser tests skipped
-with a message when no Chromium is installed.
+Frontend Lint's Prettier step covers `e2e/` and the config files. In `check.sh`, the
+`frontend` group runs `npm test`; the `playwright` group runs `npm run test:e2e:ci` in one
+run (no shards). It installs Playwright's Chromium first, falls back to an installed Google
+Chrome when that fails (offline), and fails when neither exists: the browser tests are never
+skipped.
 
 ---
 

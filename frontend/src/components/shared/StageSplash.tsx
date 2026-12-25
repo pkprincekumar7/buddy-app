@@ -156,7 +156,7 @@ function VideoSplash({
         videoRef.current?.pause();
         finish('skipped');
       }}
-      className="absolute bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-6 rounded-full px-5 py-2.5 text-sm font-semibold tracking-wide"
+      className="absolute right-6 bottom-[max(1.5rem,env(safe-area-inset-bottom))] rounded-full px-5 py-2.5 text-sm font-semibold tracking-wide"
       style={{
         background: 'rgb(0 0 0 / .45)',
         border: '1px solid rgb(255 255 255 / .35)',

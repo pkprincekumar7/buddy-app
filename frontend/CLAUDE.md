@@ -1,6 +1,6 @@
 # frontend — Coding Standards
 
-React 19 + Vite + TypeScript + Tailwind CSS 3 + shadcn/radix-ui + `@tanstack/react-query` +
+React 19 + Vite + TypeScript + Tailwind CSS 4 + shadcn/radix-ui + `@tanstack/react-query` +
 `react-router` + `framer-motion` + `next-themes`, on Node 22. `../frontend-app` is a React Native
 port of this app, kept feature-for-feature in sync: a change here is carried over there (see
 `../frontend-app/CLAUDE.md`). These are the standards to follow when writing or editing code in
@@ -23,9 +23,17 @@ a file against this same list.
   space** — escape it as `_` (e.g. `border-[rgb(var(--x-rgb)_/_.2)]`). A raw space silently
   splits the class into invalid tokens with no build-time or type-time error — this has caused a
   real, hard-to-spot bug here before.
+- Tailwind only generates classes found in `index.html` and the `.ts`/`.tsx` files under `src/`
+  (`tailwind.config.ts`'s `content`; `index.css` turns off automatic detection with
+  `source(none)`). A class name written anywhere else, such as a new `.js` or `.json` file, gets
+  no CSS: keep class names in those files, or add the path to `content`.
 - When the same combination of Tailwind classes (or the same block of markup) repeats across a
   file or multiple files, extract it into a shared `@layer components` class (see `.card-surface`
-  in `index.css`) or a shared component — don't copy-paste it.
+  in `index.css`) or a shared component — don't copy-paste it. Tailwind 4 caveats: an
+  `@layer components` class can't be used in `@apply` or with variants (`hover:`, `md:`) — make
+  it an `@utility` for that — and any utility on the same element beats it whatever the
+  specificity (utilities outrank the components layer), so add the state's utility too (e.g.
+  `focus:border-…` next to `.form-input` on a shadcn `<Input>`).
 - A value that belongs in Tailwind's theme (a font family, etc.) is registered once in
   `tailwind.config.ts`'s `theme.extend` and applied via `className`, not repeated as a raw inline
   `style={{...}}` value at every call site. `fontFamily: 'Orbitron, sans-serif'` /
@@ -82,19 +90,22 @@ a file against this same list.
 ## Routing
 
 `src/pages.config.ts`'s `PAGES` map gives each main page its route (`/<Name>`, lazy-loaded) inside
-the layout. Everything else is declared by hand in `src/App.tsx`: `/Kids/:childId/:area` (the
-lazy `KidsMode`), `/GrowthAreas/:childId` and the redirects from its old `Activity`, `Game` and
-`GreatInsights` sub-routes, the `/Admin` tree, and `/Login` and `/Register`. Look in both places
-before adding or renaming a route.
+the layout. Everything else is declared by hand in `src/App.tsx`: `/`, each page's
+`/<Name>/:childId` route (`/Onboarding`, `/ConversationalOnboarding`, `/PersonalityJourney` and its
+`/DimensionCircles`, `/PersonalityProfile`, `/LifePathway`, `/Observations`, `/Connect`),
+`/Kids/:childId/:area` (the lazy `KidsMode`), `/GrowthAreas/:childId` and the redirects from its old
+`Activity`, `Game` and `GreatInsights` sub-routes, the admins' routes (`AdminRoutes`: `/Admin`, and
+`/AccountSettings` again, since admins don't get `PAGES`), and `/Login` and `/Register`. Look in
+both places before adding or renaming a route.
 
 ## Stage splashes and intros
 
 - An entry video ("intro") plays once per child, on any device. `lib/intros.ts` reads and saves
-  which intros are done through the children service (`GET/POST /api/v1/children/{id}/intros`),
-  keeps a copy for this tab in sessionStorage (`lib/seenThisSession.ts`), and sends a failed
-  save again the next time that child's intros are read. The keys are `circles`, `grow`,
-  `transform`, `kids_grow`, `kids_transform`, `discover` and `kids_discover` (`IntroKey` in
-  `api/children.ts`).
+  which intros are done through the children service (`GET /api/v1/children/{id}/intros`,
+  `POST …/intros/{key}`), keeps a copy for this tab in sessionStorage (`lib/seenThisSession.ts`),
+  and sends a failed save again the next time that child's intros are read. The keys are
+  `circles`, `grow`, `transform`, `kids_grow`, `kids_transform`, `discover` and `kids_discover`
+  (`IntroKey` in `api/children.ts`).
 - Use `useStageSplash(delay, { childId, key })`, which returns `[show, endSplash, waiting]`, with
   `<StageSplash waiting={waiting} onReady={endSplash} …>`. `onReady` says how the splash ended
   (`SplashEnd`): `ended` or `skipped` is saved on the server, `failed` (the video wouldn't load)
@@ -243,7 +254,7 @@ the plan behind it.
 ```
 npm run dev                 # vite
 npm run lint                # eslint (lint:fix to fix)
-npm run typecheck           # tsc: app, vite/node config, e2e, ../frontend-app/e2e-stand-in
+npm run typecheck           # tsc 7: app, vite/node config, e2e, ../frontend-app/e2e-stand-in
 npm test                    # vitest (test:watch to watch)
 SLOWMO=0 npm run test:e2e   # playwright, full speed
 npm run test:e2e:ci         # playwright with coverage, then the floor check (as CI)
@@ -253,6 +264,23 @@ node ../scripts/sync-api-clients.mjs   # regenerate src/api/generated in both ap
 ```
 
 The repo's pre-commit hook (`frontend/.husky/pre-commit`, installed by `npm install`) runs
-lint-staged when anything under `frontend/src/` is staged: `eslint --fix --max-warnings 0`, then
-`prettier --write`, on `.ts`/`.tsx`, and `prettier --write` on `.css`. A warning blocks the commit,
-so fix it rather than skipping the hook. (The same hook runs ruff on staged backend files.)
+lint-staged when anything under `frontend/src/` is staged: `eslint --fix --max-warnings 0
+--no-warn-ignored`, then `prettier --write`, on `.ts`/`.tsx`, and `prettier --write` on `.css`. A
+warning blocks the commit, so fix it rather than skipping the hook (`--no-warn-ignored` keeps a
+staged file ESLint ignores, `src/components/ui/**` or `src/api/generated/**`, from counting as
+one). (The same hook runs ruff on staged backend files.)
+
+Two TypeScripts are installed, as TypeScript 7's release notes recommend: `tsc` is TypeScript 7
+(`@typescript/native` → `typescript@7`), and the package `typescript` is TypeScript 6.0
+(`@typescript/typescript6`, binary `tsc6`). typescript-eslint (typed linting) and openapi-typescript
+(`sync-api-clients.mjs`) load `typescript` for the TypeScript 6 compiler API, which TypeScript 7
+doesn't have (7.1's own API is new and unstable). The `overrides` entry lets openapi-typescript,
+which asks for TypeScript 5, use 6.0. Once both support TypeScript 7 (typescript-eslint#10940),
+drop the 6.0 alias and that `overrides` entry together. TypeScript 7 removed `baseUrl`: `paths`
+are relative to the tsconfig.
+
+In the editor, `node_modules/typescript/lib` has no `tsserver.js`, so VS Code's "Use Workspace
+Version" finds nothing there and keeps its bundled TypeScript. For the project's 6.0, point
+`typescript.tsdk` at `frontend/node_modules/@typescript/old/lib` (an internal folder of
+`@typescript/typescript6`: check it's still there after upgrading that package); for 7, install
+Microsoft's TypeScript 7 extension (`TypeScriptTeam.native-preview`).

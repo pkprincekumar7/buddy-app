@@ -15,14 +15,14 @@ React 19 + TypeScript + Vite frontend for the Superpower platform.
 npm install
 
 # Copy environment file and fill in your values
-cp .env.example .env.local
+cp .env.example .env
 ```
 
 **Environment variables** (see `.env.example` for the full list):
 
 | Variable                | Required | Description                                                                                   |
 | ----------------------- | -------- | --------------------------------------------------------------------------------------------- |
-| `VITE_GOOGLE_CLIENT_ID` | Yes      | Google OAuth client ID for Sign-In                                                            |
+| `VITE_GOOGLE_CLIENT_ID` | No       | Google OAuth client ID for Sign-In; leave empty to hide the Google button                     |
 | `VITE_API_URL`          | No       | API base URL — leave empty to use the Vite dev-server proxy (`/api → localhost:8088`, the gateway) |
 
 > `ASSETS_BUCKET_NAME` (the local assets bucket, public for `app-assets/*`; see `local/aws-manual`) makes the dev server and the container's nginx proxy `/app-assets/*` to it. It's read by the proxy only (not a `VITE_` variable), so it's never exposed to the client.
@@ -54,13 +54,14 @@ npm run test:e2e:ci         # as CI: full speed, with coverage, then the 92% flo
 - **Component tests** sit next to their code as `*.test.ts(x)` under `src/`. Use them for what one component shows and does with some data; jsdom has no layout.
 - **Browser tests** live in `e2e/`. Playwright starts its own Vite server (port 5288) and answers every `/api/v1` call from `e2e/fixtures.ts`, typed by the generated API clients. A test starts from a scenario (`api.use('childMidway')`; the default is `everythingDone`, see `e2e/data/scenarios.ts`) and changes only what it needs (`api.set('GET /children/{id}/kids', { body })`, `api.fail(...)`). A request with no stub fails the test, naming the route; other hosts are blocked. `e2e/FLOWS.md` lists every flow and its tests.
 - The tests use Playwright's own Chromium when it's installed (once, **from `frontend/`** so it matches the project's Playwright: `npx playwright install chromium`), as CI does; without it they fall back to the installed Google Chrome, which stalled with several workers on macOS. On a failure, `test-results/` has a screenshot and a trace (`npx playwright show-trace <trace.zip>`).
-- One file or one test: `npm run test:e2e -- e2e/smoke.spec.ts`, `npm run test:e2e -- -g "KID-08"`, `npm test -- -t "Connect"`. Watch it in a window: `--headed --workers=1`. A run you start pauses 800 ms before each step; `SLOWMO=300` sets another pause, `SLOWMO=0` none. CI and `npm run test:e2e:ci` (what `check.yml` and `check.sh` run) never pause. `VIEWPORT=1280x800` (or `VIEWPORT=full` with `--headed`) shows the flow tests at another size than a phone's; some expect the phone layout.
+- One file or one test: `npm run test:e2e -- e2e/smoke.spec.ts`, `npm run test:e2e -- -g "KID-08"`, `npm test -- -t "Connect"`. Watch it in a window: `--headed --workers=1`. A run you start pauses 800 ms before each step; `SLOWMO=300` sets another pause, `SLOWMO=0` none. CI and `npm run test:e2e:ci` (what `check.sh` runs; `check.yml` runs the same suite in 4 shards) never pause. `VIEWPORT=1280x800` (or `VIEWPORT=full` with `--headed`) shows the flow tests at another size than a phone's; some expect the phone layout.
 
 ## Tech stack
 
-- **React 19** + **TypeScript 5** (strict mode)
+- **React 19** + **TypeScript 7** (strict mode; TypeScript 6.0 kept alongside for ESLint and the
+  API client generator, see `CLAUDE.md`)
 - **Vite 8** (build + dev server)
-- **Tailwind CSS 3** + **shadcn/ui** (Radix UI primitives)
+- **Tailwind CSS 4** + **shadcn/ui** (Radix UI primitives)
 - **TanStack Query 5** (server state)
 - **React Router 8** (client-side routing)
 - **Framer Motion 11** (animation), **next-themes** (dark only), **Sonner** (toasts)

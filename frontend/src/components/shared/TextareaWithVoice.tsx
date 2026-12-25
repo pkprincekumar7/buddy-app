@@ -36,7 +36,7 @@ const TextareaWithVoice = forwardRef<HTMLTextAreaElement, TextareaWithVoiceProps
           className={className}
           {...props}
         />
-        <div className="absolute bottom-3 right-3">
+        <div className="absolute right-3 bottom-3">
           <VoiceInput
             onTranscript={handleTranscript}
             isRecording={isRecording}

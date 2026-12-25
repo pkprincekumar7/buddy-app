@@ -23,6 +23,7 @@
 #                          area's flows spread across the shards (CI's shards: Android 5 for
 #                          every flow and 3 for the smoke set, iOS 3 for every flow)
 #   IOS_SIMULATOR=<name>   with no booted simulator, say which to boot (default: iPhone 17)
+#   MAESTRO_RETRY_MAX=<n>  CI only (CI=true): the most failed flows run once more (default 5)
 #
 # Debug builds use Metro for the JavaScript: a Metro already on port 8081 is used, or one is
 # started and stopped again. Reports and failure screenshots go to frontend-app/build/maestro/.
@@ -59,6 +60,8 @@ if [ -n "$SHARD" ]; then
   ((SHARD_I >= 1 && SHARD_I <= SHARD_N)) || fail "MAESTRO_SHARD: shard $SHARD_I doesn't exist in $SHARD_N"
   [ -z "${MAESTRO_FLOWS:-}" ] || fail "MAESTRO_SHARD and MAESTRO_FLOWS can't be used together"
 fi
+[[ "${MAESTRO_RETRY_MAX:-5}" =~ ^[0-9]+$ ]] ||
+  fail "MAESTRO_RETRY_MAX must be a whole number, not '${MAESTRO_RETRY_MAX:-}'"
 [ "$PORT" = 5299 ] || fail "the test build's API_URL (frontend-app/.env.e2e) is port 5299; STAND_IN_PORT can't differ"
 
 # ── tools ─────────────────────────────────────────────────────────────────────
@@ -233,59 +236,145 @@ fi
 # ── the flows ─────────────────────────────────────────────────────────────────
 args=(--device "$DEVICE" test --format junit --output "$OUT/report.xml" --test-output-dir "$OUT")
 
-# The flows in the report that failed because Maestro's driver on the device died
-# (DeviceServerDiedException), one per line; the first line says whether any flow failed for
-# another reason ("other") or not ("only").
-driver_deaths() {
-  python3 - "$OUT/report.xml" <<'PY'
+# The report's flows (testcase file= paths, relative to .maestro) by outcome. "failed": the
+# first line is "unnamed" if a failed flow has no file= (it couldn't be run again), else
+# "died" if every failure was Maestro's driver on the device dying (DeviceServerDiedException),
+# else "other"; then each failed flow. "passed": each flow that passed. "count": how many flows
+# the report has; "files": every flow in it. A flow counts as passed only with no <failure> or
+# <error> and, where it has one, a status of SUCCESS or WARNING (so a cancelled flow is failed).
+report_flows() { # failed|passed|count|files, report
+  python3 - "$1" "$2" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
-other, died = False, []
-for case in ET.parse(sys.argv[1]).iter("testcase"):
+mode, path = sys.argv[1], sys.argv[2]
+other, failed, passed, cases = False, [], [], 0
+for case in ET.parse(path).iter("testcase"):
+    cases += 1
+    flow = case.get("file") or ""
     failure = case.find("failure")
     if failure is None:
         failure = case.find("error")
-    if failure is None:
+    status = (case.get("status") or "SUCCESS").upper()
+    if failure is None and status in ("SUCCESS", "WARNING"):
+        passed.append(flow)
         continue
-    if "DeviceServerDiedException" in (failure.text or ""):
-        died.append(case.get("file") or "")
-    else:
+    failed.append(flow)
+    text = "" if failure is None else (failure.get("message") or "") + (failure.text or "")
+    if "DeviceServerDiedException" not in text:
         other = True
-print("other" if other else "only")
-print("\n".join(d for d in died if d))
+if mode == "count":
+    print(cases)
+elif mode == "files":
+    print("\n".join(sorted(passed + failed)))
+elif mode == "failed":
+    print("unnamed" if not all(failed) else "other" if other else "died")
+    print("\n".join(f for f in failed if f))
+else:
+    print("\n".join(f for f in passed if f))
 PY
 }
 
-# Runs the flows given. CI, Android: if Maestro's driver on the device died while the emulator
-# is still there, the flows it took down run once more. On a busy emulator just after boot the
-# driver died 5 s in and Maestro doesn't start it again, so every flow in the shard failed in
-# under a second (run 50575566509, shard 3). An emulator that's gone isn't retried: nothing
-# would run. The first attempt's report is kept as report-first.xml.
+# The most flows a CI retry runs again. More failures than this is more likely a real break
+# than a slow device, and on iOS (1-3 min a flow) re-running them all could pass the job's
+# time limit. Flows that failed only because Maestro's driver died are always retried: that
+# fails every flow left in the shard at once (run 50575566509, shard 3).
+RETRY_MAX="${MAESTRO_RETRY_MAX:-5}"
+
+# Runs the flows given. On CI, the flows that failed run once more, 30 s later, and the step
+# passes if they all pass then. On the slow CI devices a flow can fail with its element on
+# screen moments later: the wait ran out first (run 51636025883: REL-02 and TRN-02, iOS). A
+# flow that passes only on the retry is named as flaky: a ::warning:: in the run and a line
+# in the job summary, so it isn't hidden. Not retried: more than RETRY_MAX failures (unless
+# all were the driver dying), or a device that's gone (nothing would run). Only when the
+# flows given are flow files (CI's shards) and the report has every one of them: a flow
+# Maestro never got to isn't in the report, so retrying only the failed ones could pass the
+# step with it never run. The first attempt's report is kept as report-first.xml.
 run_flows() {
-  local status=0 deaths first retry=()
+  local status=0 failed kind retry=() flow flaky=() booted
+  # A report left by an earlier run must not be read as this one's (a local CI=true run).
+  rm -f "$OUT/report.xml" "$OUT/report-first.xml"
   maestro "${args[@]}" "$@" || status=$?
-  if ((status == 0)) || [ "$PLATFORM" != android ] || [ "${CI:-}" != true ] ||
-    [ ! -f "$OUT/report.xml" ]; then
+  if ((status == 0)) || [ "${CI:-}" != true ] || [ ! -f "$OUT/report.xml" ]; then
     return "$status"
   fi
-  deaths=$(driver_deaths) || return "$status"
-  first=${deaths%%$'\n'*}
+  for flow in "$@"; do
+    if [[ "$flow" != *.yaml ]]; then
+      echo "Not retrying: the flows were given as $flow, not as flow files."
+      return "$status"
+    fi
+  done
+  if [ "$(report_flows count "$OUT/report.xml" 2>/dev/null)" != "$#" ]; then
+    echo "Not retrying: the report doesn't have all $# flows (see $OUT/report.xml)."
+    return "$status"
+  fi
+  failed=$(report_flows failed "$OUT/report.xml") || return "$status"
+  kind=${failed%%$'\n'*}
+  if [ "$kind" = unnamed ]; then
+    echo "Not retrying: a failed flow has no file in the report."
+    return "$status"
+  fi
   while IFS= read -r flow; do
     [ -n "$flow" ] && retry+=("$flow")
-  done < <(tail -n +2 <<<"$deaths")
+  done < <(tail -n +2 <<<"$failed")
   ((${#retry[@]})) || return "$status"
-  if [ "$(adb -s "$DEVICE" get-state 2>/dev/null)" != device ]; then
-    echo "Maestro's driver died and the emulator is gone: not retrying."
+  if [ "$kind" = other ] && ((${#retry[@]} > RETRY_MAX)); then
+    echo "${#retry[@]} flows failed, more than $RETRY_MAX (MAESTRO_RETRY_MAX): not retrying."
     return "$status"
   fi
-  echo "Maestro's driver on the device died: running its ${#retry[@]} flows once more, in 30 s."
-  sleep 30 # let a busy emulator settle first
+  if [ "$PLATFORM" = android ] && [ "$(adb -s "$DEVICE" get-state 2>/dev/null)" != device ]; then
+    echo "The emulator is gone: not retrying."
+    return "$status"
+  fi
+  if [ "$PLATFORM" = ios ]; then
+    # Read whole first: with pipefail, grep -q stopping early could fail the pipe.
+    booted=$(xcrun simctl list devices booted 2>/dev/null) || booted=
+    if ! grep -qF "$DEVICE" <<<"$booted"; then
+      echo "The simulator isn't booted any more: not retrying."
+      return "$status"
+    fi
+  fi
+  if [ "$kind" = died ]; then
+    echo "Maestro's driver on the device died: running its ${#retry[@]} flows once more, in 30 s."
+  else
+    echo "Failed flows (${#retry[@]}): running them once more, in 30 s."
+  fi
+  printf '  %s\n' "${retry[@]}"
+  sleep 30 # let a busy device settle first
   mv "$OUT/report.xml" "$OUT/report-first.xml"
   status=0
   maestro "${args[@]}" "${retry[@]}" || status=$?
-  if [ "$first" = other ]; then
-    echo "Flows that failed for other reasons on the first attempt: see report-first.xml."
-    return 1
+  if ((status == 0)) && [ "$(report_flows files "$OUT/report.xml" 2>/dev/null)" != \
+    "$(printf '%s\n' "${retry[@]}" | LC_ALL=C sort)" ]; then
+    echo "The retry's report doesn't hold exactly the ${#retry[@]} flows run again (see $OUT/report.xml)."
+    status=1
+  fi
+  if [ -f "$OUT/report.xml" ]; then
+    local retried
+    retried=$(printf '%s\n' "${retry[@]}")
+    while IFS= read -r flow; do
+      # Only a flow that was run again: one the report has but wasn't retried isn't flaky.
+      [ -n "$flow" ] && grep -qxF -- "$flow" <<<"$retried" && flaky+=("$flow")
+    done < <(report_flows passed "$OUT/report.xml")
+  fi
+  if ((${#flaky[@]})); then
+    local title="Flaky Maestro flow" heading="Flaky Maestro flows" why="failed"
+    if [ "$kind" = died ]; then
+      title="Maestro flow retried after its driver died"
+      heading="Maestro flows retried after the driver died" why="failed when Maestro's driver died"
+    fi
+    for flow in "${flaky[@]}"; do
+      echo "::warning title=$title ($PLATFORM)::$flow $why, then passed on the retry (report-first.xml has the first failure)."
+    done
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+      {
+        echo "### $heading ($PLATFORM${SHARD:+, shard $SHARD})"
+        echo
+        echo "Passed only on the retry; they $why on the first attempt (see report-first.xml):"
+        echo
+        # shellcheck disable=SC2016 # Markdown code marks, not an expansion
+        printf -- '- `%s`\n' "${flaky[@]}"
+      } >>"$GITHUB_STEP_SUMMARY"
+    fi
   fi
   return "$status"
 }

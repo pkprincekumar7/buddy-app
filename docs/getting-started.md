@@ -2,7 +2,7 @@
 
 ## Quick start (Docker)
 
-The backend is a set of services, each with its own worker and its own MongoDB database (design: [auth-users-split.md](auth-users-split.md)). `docker compose up` runs all of them locally, behind a gateway that routes each `/api/*` path as the ALB does in AWS.
+The backend is a set of services, each but `shared` with its own worker and its own MongoDB database (design: [auth-users-split.md](auth-users-split.md)). `docker compose up` runs all of them locally, behind a gateway that routes each `/api/*` path as the ALB does in AWS.
 
 1. Make `.env` from the example (`.env.example`; the committed `.env.test` is layered on top of it for the test mode, see [Manual and test modes](#manual-and-test-modes)):
 
@@ -68,7 +68,7 @@ Notes:
 - After changing `VITE_GOOGLE_CLIENT_ID` or `VITE_API_URL`, rebuild the frontend image so Vite embeds them (`docker compose build frontend`, then `up -d`). Pass the same env files as the running stack to every `up`: a plain `docker compose up -d` recreates the containers in manual mode.
 - There are no schema migrations: each service creates its collections, `$jsonSchema` validators and indexes on startup.
 - The services serve no `/docs` page; each HTTP service's spec is committed in `backend/openapi/<service>.json`.
-- `shared` (no database) transcribes with `OPENAI_API_KEY` and links the APK from `ASSETS_BUCKET_NAME` in Moto; without them those routes answer `503`.
+- `shared` (no database) transcribes with `OPENAI_API_KEY` and links the APK from `ASSETS_BUCKET_NAME` (Moto's in test mode, your bucket in manual mode); without them those routes answer `503`.
 - `discover-worker`, `grow-worker`, `transform-worker` and `release-worker` generate with the LLM keys in `.env`; without one, each job fails at once with a clear error (the personality shows `failed`; a growth area keeps what it had).
 - Changing `EMAIL_HMAC_PEPPER` makes every local email key unmatchable: seed and register again (or start from an empty `auth` database).
 - `backend/.venv/bin/python scripts/check-local-stack.py` checks that Mongo, Valkey and Moto do what the services rely on.
@@ -88,7 +88,7 @@ The same stack runs in two modes, chosen by the env files `docker compose` reads
 
 - `.env.test` (committed, no secrets) only switches back what `.env` points at Atlas and AWS; the keys (JWT, pepper, LLM keys) stay in `.env`. Every `docker-compose.yml` default is the test value, so a variable `.env` leaves out falls back to local, never to Atlas or AWS.
 - One time, for the manual mode: an Atlas project of your own (not sbx's) with its M0, the 8 users and this machine's IP on the access list; an uploads bucket in ap-south-1 for manual testing only (Block Public Access, SSE-S3, plain HTTP denied, CORS for `http://localhost:5173`), not an environment's, whose CORS and policy Terraform owns; and a profile in `~/.aws` (region in `config`, an access key in `credentials`) for an IAM user that can reach only that bucket (and the assets bucket's Android prefix, for the APK link). The key stays in `~/.aws`, never in `.env`; the services read it through the read-only mount. The IAM policy, the bucket policies, CORS and the step-by-step setup are in [local/aws-manual](../local/aws-manual/README.md).
-- Moto runs in both modes, for the events: start it and run `scripts/local-aws-setup.py` either way.
+- Moto runs in both modes, for the events; the one-shot `moto-setup` sets it up (`scripts/local-aws-setup.py`) on every `up` either way.
 - The automated tests never use either mode's databases: they read `MONGODB_TEST_URI` (the `mongo` container) and Moto, so the `mongo` container runs in both modes.
 
 ### First run: what to seed
@@ -102,7 +102,7 @@ Nothing else needs seeding:
 
 - **Collections, `$jsonSchema` validators and indexes:** each service creates its own at startup (no migrations). On Atlas, each service's user needs `readWrite` plus the `collMod` action on its database for that ([Manual and test modes](#manual-and-test-modes)).
 - **The app's content** (growth areas, the 90-day plans, observations' wording) is in the apps' code, not the database.
-- **The events' topics and queues** are Moto's, from `scripts/local-aws-setup.py` (Quick start, step 3), in both modes. Moto keeps them in memory: after restarting it, run the script again, or the workers can't publish or consume.
+- **The events' topics and queues** are Moto's, made by `moto-setup` (`scripts/local-aws-setup.py`, Quick start, step 3), in both modes. Moto keeps them in memory: if the `moto` container alone restarts, run `docker compose up -d` again with the same env files, so `moto-setup` makes them again, or the workers can't publish or consume.
 - **Generation** (personality, growth areas, plans, observations) uses the LLM keys in `.env`: real provider calls.
 - **The APK download link** answers "no build yet" until `ASSETS_BUCKET_NAME` has an APK under `app-assets/applications/android/` and a `latest.json` there naming it. The build-android-apk workflow publishes both to an environment's assets bucket; locally, upload them yourself (`{"key": "app-assets/applications/android/<file>.apk"}` is the pointer). Only needed to test that link.
 
@@ -144,7 +144,7 @@ The apps call the API on their own origin through these proxies; the services se
 
 ### The apps' clients for the services
 
-Both apps call the services through typed clients (`src/api/services.ts`), generated from the services' specs in `backend/openapi/`. After a service's spec changes (`python backend/tools/export-openapi.py --service <service> > backend/openapi/<service>.json`), regenerate them; `check.sh` and CI fail while they're stale:
+Both apps call the services through typed clients (`src/api/services.ts`), generated from the services' specs in `backend/openapi/`. After a service's spec changes (`backend/.venv/bin/python backend/tools/export-openapi.py --service <service> > backend/openapi/<service>.json`), regenerate them; `check.sh` and CI fail while they're stale:
 
 ```bash
 node scripts/sync-api-clients.mjs
@@ -175,16 +175,16 @@ Each service has its own database, named after it: `auth`, `users`, `children`, 
 mongosh "mongodb://localhost:27017/?directConnection=true"
 ```
 
-**Collections**, by database (plus `outbox` and `tombstones` in each service that publishes events):
+**Collections**, by database (plus `outbox`, `tombstones` and `guards` in each service that publishes events):
 
 | Database | Collections |
 |---|---|
 | `auth` | `auth` (accounts: email, role, lock, provider), `sessions`, `email_index`, `allowed_emails`, `deletions`, `audit`, `admin_count`, `worker_state` |
 | `users` | `users` (profiles) |
-| `children` | `children`, `pending_uploads` |
+| `children` | `children`, `pending_uploads`, `child_intros` |
 | `onboarding` | `conversations`, `child_access` |
 | `discover` | `personalities`, `jobs`, `child_access`, copied inputs |
-| `grow` | `growth_areas`, `jobs`, `child_access`, copied inputs |
+| `grow` | `growth_areas`, `jobs`, `child_access`, `world_runs`, copied inputs |
 | `transform` | `plans`, `jobs`, `pending_uploads`, `child_access`, copied inputs |
 | `release` | `observations`, `jobs`, `child_access`, copied inputs |
 

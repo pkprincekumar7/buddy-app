@@ -25,5 +25,5 @@ appId: com.superpowerapp
 - tapOn: Try again
 - extendedWaitUntil:
     visible: Choose an area to explore
-    timeout: 20000
+    timeout: 30000
 - runFlow: ../../subflows/finish.yaml

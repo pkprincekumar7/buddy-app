@@ -33,6 +33,7 @@ from common.events.testing import (
     seeded_outbox_left,
     sns_envelope,
 )
+from common.mongo import MongoClient
 from users import worker
 from users.app import main
 from users.app.runtime import Runtime
@@ -261,7 +262,7 @@ def test_the_lifespan_shares_one_runtime_and_closes_it(
             assert main.app.state.runtime is runtime  # still open for the public app
         assert main.app.state.runtime is None
         # The lifespan prepared the collections before serving; drop the test database.
-        client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri)
+        client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri)
         assert {"outbox", "tombstones", USERS} <= set(
             await client[env["MONGODB_DB_NAME"]].list_collection_names()
         )

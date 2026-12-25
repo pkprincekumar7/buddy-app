@@ -13,7 +13,7 @@ appId: com.superpowerapp
 - tapOn: Account settings
 - extendedWaitUntil:
     visible: Address line 1
-    timeout: 15000
+    timeout: 30000
 - assertVisible:
     text: Save profile
     enabled: false
@@ -34,10 +34,11 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: Save profile
     direction: DOWN
+    timeout: 60000
 - tapOn: Save profile
 - extendedWaitUntil:
     visible: Profile saved\.
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

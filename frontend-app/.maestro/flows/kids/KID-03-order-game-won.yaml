@@ -19,7 +19,7 @@ appId: com.superpowerapp
 - tapOn: 'Order: play its game'
 - extendedWaitUntil:
     visible: Tap the stars in order, 1 to 6\.
-    timeout: 10000
+    timeout: 30000
 - tapOn: Star 1
 # A pause, so the round is always slower than the saved best (7 s): Maestro alone can tap
 # the six stars in 6 s on a fast machine, and that's a new best (a local run: 6.2 s). The
@@ -35,7 +35,7 @@ appId: com.superpowerapp
 - tapOn: Star 6
 - extendedWaitUntil:
     visible: You did it!
-    timeout: 10000
+    timeout: 30000
 - assertVisible: 'BEST: 7.0S'
 - tapOn: Done
 # Once more if it's still open: on CI's iOS simulator the app got the tap on Done but the
@@ -51,7 +51,7 @@ appId: com.superpowerapp
           optional: true
 - extendedWaitUntil:
     notVisible: You did it!
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

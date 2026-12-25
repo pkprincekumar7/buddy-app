@@ -395,6 +395,29 @@ roll_out cluster svc arn:td:99 >/dev/null && grep -q -- '--service svc --task-de
 reset_polls; printf '%s\n' "$STABLE" > "$FAKE/states"
 roll_out cluster svc >/dev/null && grep -q -- '--service svc --force-new-deployment' "$FAKE/calls" \
   && ok "roll_out without one forces a new deployment (restart)" || fail "roll_out without a task definition"
+reset_polls; printf '%s\n' "$STABLE" > "$FAKE/states"
+roll_out cluster svc fam force >/dev/null && grep -q -- '--service svc --task-definition fam --force-new-deployment' "$FAKE/calls" \
+  && ok "roll_out with force also forces a new deployment" || fail "roll_out with force"
+
+# -- restart_one ---------------------------------------------------------------
+reset_polls; printf '%s\n' "$STABLE" > "$FAKE/states"
+restart_one cluster '{"name":"users","service":"sp-users-prod","family":"sp-users-prod","image_service":"users"}' >/dev/null \
+  && grep -q -- '--service sp-users-prod --force-new-deployment' "$FAKE/calls" \
+  && ! grep -q -- '--service sp-users-prod --task-definition' "$FAKE/calls" \
+  && ok "restart_one keeps an app service on its current revision" || fail "restart_one app service"
+reset_polls; printf '%s\n' "$STABLE" > "$FAKE/states"
+restart_one cluster '{"name":"otel-collector","service":"sp-otel-collector-prod","family":"sp-otel-collector-prod","image_service":""}' >/dev/null \
+  && grep -q -- '--service sp-otel-collector-prod --task-definition sp-otel-collector-prod --force-new-deployment' "$FAKE/calls" \
+  && ok "restart_one rolls the collector onto its family's latest revision" || fail "restart_one collector"
+reset_polls
+if out=$(restart_one cluster '{"name":"otel-collector","service":"sp-otel-collector-prod","image_service":""}' 2>&1); then fail "a pinned runtime with no family is an error"; else
+  [[ "$out" == *"has no task definition family"* ]] && ! grep -q 'update-service' "$FAKE/calls" 2>/dev/null \
+    && ok "a pinned runtime with no family is an error, and updates nothing" || fail "no family" "$out"; fi
+reset_polls
+if out=$(restart_one cluster '' 2>&1); then fail "an empty entry is an error"; else
+  [[ "$out" == *"no service entry to restart"* ]] && ! grep -q 'update-service' "$FAKE/calls" 2>/dev/null \
+    && ok "an empty entry is an error, and updates nothing" || fail "empty entry" "$out"; fi
+
 reset_polls
 if out=$(FAKE_NO_DEPLOYMENT=1 roll_out cluster svc arn:td:99 2>&1); then fail "no deployment id is an error"; else
   [[ "$out" == *"returned no PRIMARY deployment"* ]] && ok "no deployment id is an error" || fail "no deployment message" "$out"; fi

@@ -46,12 +46,12 @@ export function ConfirmModal({
                 several, so with asChild the inner Slot doesn't recognise it and throws
                 "React.Children.only expected to receive a single React element child". */}
             <AlertDialogPrimitive.Content
-              className="w-full max-w-sm outline-none"
+              className="w-full max-w-sm outline-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               <motion.div
                 {...MODAL_SCALE}
-                className="border-edge-strong w-full rounded-2xl bg-surface-elevated p-8"
+                className="w-full rounded-2xl bg-surface-elevated p-8 border-edge-strong"
               >
                 <ReturnFocus />
                 {/* Icon */}

@@ -165,7 +165,7 @@ module.exports = {
           strong: edge(0.12),
           bright: edge(0.18),
         },
-        // Web .bg-ghost* / .bg-subtle / .bg-na-dim tints.
+        // Web .bg-ghost* / .bg-subtle-tint / .bg-na-dim tints.
         ghost: {
           DEFAULT: edge(0.02),
           md: edge(0.04),

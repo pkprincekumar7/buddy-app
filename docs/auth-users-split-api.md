@@ -2,16 +2,18 @@
 
 > **Historical (2026-10-31):** written while the old backend (`backend/app/`) still ran. It was removed in build plan 8.6, so its **"Today"** notes describe that removed code, not the current services. For the current code, see [getting-started.md](getting-started.md) and `backend/CLAUDE.md`.
 
-**Status:** proposal, companion to [auth-users-split.md](auth-users-split.md). Implemented so far: the users endpoints (build plan 3.1, `backend/users/`) and every auth endpoint: sign-in (3.2), `GET /internal/authz` (3.3), the admin endpoints (3.4), account deletion and the email lookup (3.5), in `backend/auth/`; the children endpoints (4.1, `backend/children/`) and the Connect visit (5.7); the onboarding endpoints (5.1, `backend/onboarding/`); the discover endpoints (5.2, `backend/discover/`); the grow endpoints (5.3, `backend/grow/`); the transform endpoints (5.4, `backend/transform/`); the release endpoints (5.5, `backend/release/`); the shared endpoints (5.6, `backend/shared/`). The rest isn't built yet.
+**Status:** proposal, companion to [auth-users-split.md](auth-users-split.md). Implemented so far: the users endpoints (build plan 3.1, `backend/users/`) and every auth endpoint: sign-in (3.2), `GET /internal/authz` (3.3), the admin endpoints (3.4), account deletion and the email lookup (3.5), in `backend/auth/`; the children endpoints (4.1, `backend/children/`) and the Connect visit (5.7); the onboarding endpoints (5.1, `backend/onboarding/`); the discover endpoints (5.2, `backend/discover/`); the grow endpoints (5.3, `backend/grow/`); the transform endpoints (5.4, `backend/transform/`); the release endpoints (5.5, `backend/release/`); the shared endpoints (5.6, `backend/shared/`).
 **Scope:** one entry per endpoint in [section 13.4](auth-users-split.md#134-full-api-list) of the proposal, with what it accepts, what it does and what it returns. Entries are added one at a time; the list in 13.4 stays the index.
 
 **Conventions for every entry:**
 - **Authz changes** (logout-all, refresh reuse detection, lock, unlock, role change, account deletion) are one `findOneAndUpdate` with `$inc: {authz_version: 1}` on `auth.auth`. The cache entry `authz:{id}` is then written with the returned version, through the versioned write (proposal 9.3).
 - **Paths** are relative to the site origin. Public endpoints sit under `/api/v1/` on port 8000; internal ones under `/internal/` on port 8001 (proposal 13.2).
+- **Health:** every service serves `GET /health` on port 8000 and `GET /internal/ping` on port 8001, both unauthenticated.
 - **Errors** use FastAPI's shape, `{"detail": …}`. Where the client must tell errors apart, `detail` is `{"code": "…", "msg": "…"}`.
+  - **The authorizer's `403`s have no code.** A role without the permission is `403` with the plain detail `Forbidden`; a locked account on a signed-in route is `403` with a plain message. Only login, Google sign-in and refresh return the coded `account_locked`.
 - **Request bodies** are capped before they're read: `413 body_too_large` over 1 MiB (shared's speech-to-text: 10.5 MiB), whether `Content-Length` says so or a chunked body gets there.
 - **A child's `{id}`** in any path is a UUID (`422` otherwise), so it can't add a query or a segment to the internal calls it's passed on to.
-- **"Today"** notes describe the current backend (`backend/app/routers/…`), so the differences are visible.
+- **"Today"** notes describe the removed backend (`backend/app/routers/…`), so the differences are visible.
 - **Circle endpoints** (`/api/v1/children/{id}/…`) share these rules:
   - **Ownership:** only the child's parent; an admin with `children:read:any` can read, from admin tools only. **An admin read must pass `?location=`** (the child's owner's location, from the account listing): the admin's own token location may be another zone, and every read is targeted by location. Anyone else, or a child that doesn't exist or is soft-deleted, gets `404 child_not_found`. The check uses the circle's `child_access` copy, with read-through on a miss (proposal 7.5). An admin's read is audited whether it's allowed or refused (`404`, or `422 location_required`).
   - **An owner's odd answer** (a `200` that isn't the expected shape, e.g. during a deploy) is treated like an unreachable owner: `503 …_unavailable` with `Retry-After`, never a `500`.
@@ -20,6 +22,7 @@
   - **Start:** `POST` returns `202 Accepted` with `{"job_id", "status"}`. The server builds the prompt from its own data and local copies; the client sends no prompt (proposal 8).
   - **One at a time:** if the same kind is already `pending` or `processing` for that child (and area), the existing job is returned with `200 OK` instead of starting another.
   - **Limits:** 10 starts per minute per user, plus the shared hourly LLM limit per user across every circle (`LLM_HOURLY_LIMIT`, default 200, in Valkey), which returns `429 llm_limit`. A start that finds the job already running gives its slot back, so two clicks at once count once.
+  - **Kill switch:** while generation is switched off (`common.generation`, an SSM parameter per stack), a start that would create a job is `503 generation_paused`; one that finds a job running still returns it.
   - **Kind and type:** `kind` is the short name the API uses (`plan`, `life_pathway`, …); the stored job's `type` keeps today's job-type name (`generate_ninety_day_plan`, …). Each circle's entry maps one to the other.
   - **Polling:** `GET …/generation/{job_id}` returns `{"job_id", "kind", "status", "error", "created_at", "completed_at"}`, with `status` `pending`, `processing`, `completed` or `failed`. A job of another child is `404 job_not_found`. When `completed`, the result is already stored, so the client reloads the circle's `GET`.
   - **Retries:** the worker retries the LLM call with backoff, as today (`llm_attempt`, `retry_after`). A job that still fails is `failed`, with a short `error`, and the client may start again. A job whose processing crashes, or that stalled on every attempt, is `failed` too (`crashed (…)`, `gave up: …`) rather than held `processing`. A text longer than its schema's `maxLength` is clipped at a word, with "…", rather than failing the job: providers don't enforce lengths, and today's app stores the answer unchecked. "Generated once" (discover's personality, grow's question sets) is checked again when the job is stored, so a job finishing meanwhile can't be followed by a second one.
@@ -115,6 +118,12 @@
 - [GET /api/v1/downloads/apk](#get-apiv1downloadsapk)
 - [GET /api/health](#get-apihealth)
 
+**Child view** (not described here: see [child-view-build-plan.md](child-view-build-plan.md), and [api.md](api.md) for the intros):
+- children: `GET /api/v1/children/{id}/kids` (60/min), `POST /api/v1/children/{id}/kids/events` (120/min), `GET /api/v1/children/{id}/intros` (60/min), `POST /api/v1/children/{id}/intros/{key}` (60/min)
+- discover: `GET /api/v1/children/{id}/personality/powers` (60/min)
+- grow: `GET /api/v1/children/{id}/growth-areas/worlds` (60/min), `POST /api/v1/children/{id}/growth-areas/worlds/{world}/runs` (60/min)
+- transform: `GET /api/v1/children/{id}/transform/quests` (60/min), `PUT /api/v1/children/{id}/transform/quests/current` (60/min), `POST /api/v1/children/{id}/transform/quests/log` (120/min)
+
 ✳ = first defined in proposal 13.4 or in this file, rather than elsewhere in the proposal.
 
 ---
@@ -139,7 +148,7 @@ Creates a parent account with email and password, creates its profile, and signs
 | Field | Type | Required | Rules |
 |---|---|---|---|
 | `email` | string | ✅ | ≤ 255 characters, a valid address (no deliverability check). Normalised with `auth.emails.normalise()`: trimmed and lower-cased, nothing else (proposal 6.3). |
-| `password` | string | ✅ | 8–128 characters, at least one letter and one digit, not one character repeated. Same policy as today. |
+| `password` | string | ✅ | 8–128 characters and at most 72 bytes in UTF-8 (bcrypt's limit; fewer characters with accents or emoji), at least one letter and one digit, not one character repeated. Otherwise the same policy as today. |
 | `first_name` | string | ✅ | 1–100 characters after trimming |
 | `middle_name` | string | — | ≤ 100 characters |
 | `last_name` | string | — | ≤ 100 characters |
@@ -184,6 +193,7 @@ The registration saga (proposal 10.1). Each numbered step either succeeds or the
 |---|---|---|
 | Step 5 | Delete the `email_index` reservation | `500 registration_failed` |
 | Step 6 (users unreachable, or it returns 5xx) | Call `DELETE /internal/users/{user_id}` (users may have created the profile before the call timed out), then delete `auth.auth`, then the reservation. If the users call fails too, keep the reservation, so the reaper can clean up from it. | `503 registration_unavailable`, with `Retry-After: 5` |
+| Step 6 (users returns 4xx) | As above | `500 registration_failed` |
 | Step 7 | As step 6, plus delete the users profile with `DELETE /internal/users/{user_id}` | `503 registration_unavailable` |
 | Step 8 (Valkey) | None: the account exists. The first request fills the cache from auth (proposal 9.3). | `201` as normal |
 | An undo step itself | Leave it. The `auth-worker` reaper removes `reserved` rows older than 15 minutes, and the `auth.auth` and users documents left behind (users through `DELETE /internal/users/{user_id}`). Login needs an `active` row, so a half-made account can't sign in. | As in the row above |
@@ -224,8 +234,8 @@ The access token carries `sub`, `location`, `role` (`"parent"`), `iss`, `aud`, `
 | `409` | `email_taken` | The email has an active account, or another registration for it is in progress |
 | `422` | (FastAPI validation list) | A field is missing, too long or invalid; or the password fails the policy; or `country_code` is unknown |
 | `429` | — | More than 5 requests a minute from this IP |
-| `500` | `registration_failed` | The credentials couldn't be saved |
-| `503` | `registration_unavailable` | The users service didn't respond; nothing was kept, so retry after `Retry-After` |
+| `500` | `registration_failed` | The credentials couldn't be saved, or users refused the profile with a 4xx (undone) |
+| `503` | `registration_unavailable` | The users service was unreachable or returned a 5xx; nothing was kept, so retry after `Retry-After` |
 
 The `409` tells the caller that an account exists. That's accepted, as today, because registration is limited to allow-listed emails. The dummy bcrypt check stops the timing from revealing more than the status code already does.
 
@@ -255,7 +265,7 @@ Signs in with email and password.
 | **Service** | auth |
 | **Routing** | Edge: `PURE_BYPASS_PATHS`, so it lands in the bootstrap region with no location check. ALB: rule 120 (`/api/v1/auth/*`). |
 | **Access** | Public |
-| **Rate limit** | 10 per minute per IP, as today. Also **5 failures per 15 minutes per email key and IP**: after that, attempts for that email from that IP are refused for 15 minutes (proposal 9.1). Counting per key *and* IP stops anyone from locking a known user out from elsewhere. Counters are in Valkey; if Valkey is down they fall back to per task (9.3). |
+| **Rate limit** | 10 per minute per IP, as today. Also **5 failures per 15 minutes per email key and IP**: after that, attempts for that email from that IP are refused for 15 minutes (proposal 9.1). Counting per key *and* IP stops anyone from locking a known user out from elsewhere. Across all IPs, **10 failures in 15 minutes for one email** slow that email's logins to one a minute, from any IP, until the window ends. Counters are in Valkey; if Valkey is down they fall back to per task (9.3). |
 | **Success** | `200 OK` |
 | **Today** | Same path and body; reads `email_index` then `users` |
 
@@ -344,6 +354,7 @@ Signs in with a Google ID token, creating the account on first use.
 | `422` | `country_code_required` | New account without `country_code` |
 | `429` | — | Rate limit |
 | `503` | `registration_unavailable` | New account, and the users service didn't respond (as in register) |
+| `503` | `google_unavailable` | Google sign-in isn't configured (no `GOOGLE_CLIENT_ID`) |
 
 **Differences from today:** names split into `first_name` / `last_name` instead of `full_name`; the saga and HMAC keys as in register; error codes; `503` instead of `500` when the profile can't be created.
 
@@ -473,7 +484,7 @@ Read from `auth.auth` with `{_id: sub, location}`: one targeted read.
 
 ### Errors
 
-`401` with no valid token, or one that's revoked; `403 account_locked` (proposal 9.3).
+`401` with no valid token, or one that's revoked; `403` for a locked account, with no code (conventions; proposal 9.3).
 
 **Differences from today:** `full_name` moves to `GET /api/v1/users/me/profile`; `auth_provider`, `location` and `created_at` are added.
 
@@ -586,7 +597,7 @@ Lists accounts. For admins. To find one account by email, use [POST /api/v1/auth
 
 ### Errors
 
-`401`; `403 forbidden` without the permission; `422` for bad query values.
+`401`; `403` without the permission; `422` for bad query values.
 
 ---
 
@@ -619,7 +630,7 @@ Normalise, HMAC, read `email_index`, then read `auth.auth`: two point reads. No 
 
 ### Errors
 
-`401`; `403 forbidden`; `404 account_not_found`; `422`.
+`401`; `403`; `404 account_not_found`; `422`.
 
 ---
 
@@ -659,7 +670,7 @@ Locking an already locked account succeeds with the same body.
 
 ### Errors
 
-`400 cannot_lock_self`; `401`; `403 forbidden`; `404 account_not_found`; `409 last_admin`; `409 account_deleting` (the account is being deleted); `409 account_changed` (it kept changing; try again).
+`400 cannot_lock_self`; `401`; `403`; `404 account_not_found`; `409 last_admin`; `409 account_deleting` (the account is being deleted); `409 account_changed` (it kept changing; try again); `422` (an `id` that isn't a UUIDv4, or a bad `location`).
 
 ---
 
@@ -671,6 +682,7 @@ Unlocks an account. For admins.
 |---|---|
 | **Service** | auth |
 | **Access** | Permission `accounts:lock`. Audited. |
+| **Rate limit** | 60 per minute per user |
 | **Success** | `200 OK` |
 | **Today** | `PATCH /api/v1/admin/users/{user_id}/unlock?location=…` |
 
@@ -692,7 +704,7 @@ Same path and `location` query as lock.
 
 ### Errors
 
-`401`; `403 forbidden`; `404 account_not_found`.
+`401`; `403`; `404 account_not_found`; `409 account_deleting` (the account is being deleted); `409 account_changed` (it kept changing; try again); `422` (an `id` that isn't a UUIDv4, or a bad `location`), as in lock and role.
 
 ---
 
@@ -704,6 +716,7 @@ Changes an account's role. For admins.
 |---|---|
 | **Service** | auth |
 | **Access** | Permission `accounts:role`. Audited; every role change also raises an alarm (proposal 11.3). |
+| **Rate limit** | 60 per minute per user |
 | **Success** | `200 OK` |
 | **Today** | None: admins are promoted by hand in mongosh |
 | **Used by** | A new role control on the admin screen of both apps (proposal 16, step 7) |
@@ -732,9 +745,9 @@ Setting the same role again succeeds and changes nothing.
 
 ### Errors
 
-`401`; `403 forbidden`; `404 account_not_found`; `409 last_admin`; `409 account_deleting` (the account is being deleted); `409 account_changed` (it kept changing; try again); `422` for an unknown role.
+`401`; `403`; `404 account_not_found`; `409 last_admin`; `409 account_deleting` (the account is being deleted); `409 account_changed` (it kept changing; try again); `422` for an unknown role, an `id` that isn't a UUIDv4, or a bad `location`.
 
-The first admin of an environment isn't created here: it's created by the `backend/tools/promote-admin` command (proposal 11.4).
+The first admin of an environment isn't created here: it's created by `backend/auth/promote_admin.py` (proposal 11.4).
 
 ---
 
@@ -746,6 +759,7 @@ Lists the registration allow-list. For admins.
 |---|---|
 | **Service** | auth |
 | **Access** | Permission `allowed_emails:read` |
+| **Rate limit** | 60 per minute per user |
 | **Success** | `200 OK` |
 | **Today** | `GET /api/v1/admin/allowed-emails` |
 
@@ -791,7 +805,7 @@ Checks whether one email is on the allow-list. For admins. A `POST`, so the emai
 | **Used by** | "Check email" on the admin screen, in both apps, and before removing an entry by email |
 | **Today** | `GET /api/v1/admin/allowed-emails/{email}` (email in the path) |
 
-**Request:** `{"email": "…"}`, ≤ 255 characters, normalised. **Processing:** compute the HMAC key and read `allowed_emails`: one point read. **Response:** the entry, in the same shape as a list item, including its `key` for [DELETE](#delete-apiv1authallowed-emailskey). **Errors:** `401`; `403 forbidden`; `404 not_allowed`; `422`.
+**Request:** `{"email": "…"}`, ≤ 255 characters, normalised. **Processing:** compute the HMAC key and read `allowed_emails`: one point read. **Response:** the entry, in the same shape as a list item, including its `key` for [DELETE](#delete-apiv1authallowed-emailskey). **Errors:** `401`; `403`; `404 not_allowed`; `422`.
 
 ---
 
@@ -803,6 +817,7 @@ Adds an email to the allow-list. For admins.
 |---|---|
 | **Service** | auth |
 | **Access** | Permission `allowed_emails:write`. Audited. |
+| **Rate limit** | 60 per minute per user |
 | **Success** | `201 Created` |
 | **Today** | `POST /api/v1/admin/allowed-emails` |
 
@@ -822,7 +837,7 @@ Insert `allowed_emails {_id: HMAC key, key_version, email_hint, added_by: <admin
 
 ### Errors
 
-`401`; `403 forbidden`; `409 already_allowed`; `422 invalid_email`.
+`401`; `403`; `409 already_allowed`; `422 invalid_email`.
 
 ---
 
@@ -834,24 +849,25 @@ Removes an email from the allow-list. For admins.
 |---|---|
 | **Service** | auth |
 | **Access** | Permission `allowed_emails:write`. Audited. |
+| **Rate limit** | 60 per minute per user |
 | **Success** | `204 No Content` |
 | **Today** | `DELETE /api/v1/admin/allowed-emails/{email}` |
 
 `key` is the entry's HMAC key, from the list or from [POST …/allowed-emails/search](#post-apiv1authallowed-emailssearch) (64 hex characters; anything else is `422`). The path takes the key, not the email, so no email ever appears in URLs or access logs.
 
-Existing accounts aren't affected: the allow-list gates registration only. **Errors:** `401`; `403 forbidden`; `404 not_allowed`; `422`.
+Existing accounts aren't affected: the allow-list gates registration only. **Errors:** `401`; `403`; `404 not_allowed`; `422`.
 
 ---
 
 ## GET /internal/authz/{user_id}
 
-Returns a user's authorisation state, and refills the Valkey authz cache. Called by any service whose cache lookup missed (proposal 9.3).
+Returns a user's authorisation state, and refills the Valkey authz cache. Called by a service whose cache lookup missed (proposal 9.3).
 
 | | |
 |---|---|
 | **Service** | auth |
 | **Routing** | Cloud Map, `auth.{app}-{env}.internal:8001` (proposal 13.2). Never routed by the public ALB. |
-| **Access** | A service token with `aud = "auth-internal"`, from any service |
+| **Access** | A service token with `aud = "auth-internal"`, from a service in `AUTHZ_CALLERS` (users, children, onboarding, discover, grow, transform, release, shared); any other service gets `403` |
 | **Success** | `200 OK` |
 | **Today** | None: every request reads `users` itself |
 
@@ -859,12 +875,11 @@ Returns a user's authorisation state, and refills the Valkey authz cache. Called
 
 | Part | Field | Required | Rules |
 |---|---|---|---|
-| Path | `user_id` | ✅ | The token's `sub` |
-| Query | `location` | ✅ | The token's `location`, for a targeted read |
+| Path | `user_id` | ✅ | The token's `sub`. A non-UUIDv4 id is `404` |
 
 ### Processing
 
-1. Read `auth.auth {_id, location}`: one indexed read.
+1. Read `auth.auth {_id}`: one indexed read.
 2. Write `authz:{user_id}` to this region's Valkey (TTL 1 h) through the versioned write, so it can't overwrite a newer entry (proposal 9.3), unless Valkey is down. Callers then keep the answer in their own 30-second in-process cache (9.3).
 
 ### Response
@@ -880,7 +895,8 @@ Returns a user's authorisation state, and refills the Valkey authz cache. Called
 | Status | When | What the caller does |
 |---|---|---|
 | `401` | Missing or invalid service token | Fail closed: `503` to its own caller |
-| `404` | No such account (deleted) | Rejects the request with `401` |
+| `403` | A valid token from a service not in `AUTHZ_CALLERS` | Fail closed: `503` to its own caller |
+| `404` | No such account (deleted), or a non-UUIDv4 id | Rejects the request with `401` |
 | `5xx` or no answer | auth is down | Fail closed: `503` (proposal 9.3) |
 
 ---
@@ -897,7 +913,7 @@ Returns a user's email, for a service that must contact them, such as a future n
 | **Success** | `200 OK` |
 | **Today** | None |
 
-**Request:** path `user_id`, query `location`, as above.
+**Request:** path `user_id`, and query `location` (the user's location, for a targeted read).
 
 **Response:**
 
@@ -946,7 +962,7 @@ No `email` (auth holds it: `GET /api/v1/auth/me`) and no `full_name`: clients jo
 
 ### Errors
 
-`401`; `404 profile_not_found` (no such user, or not allowed to see it).
+`401`; `404 profile_not_found` (no such user, or not allowed to see it); `422 location_required` (an admin without `?location=`).
 
 ---
 
@@ -988,7 +1004,7 @@ Ids with no profile are left out, not reported as errors.
 
 ### Errors
 
-`401`; `403 forbidden`; `422`.
+`401`; `403`; `422 invalid_ids`.
 
 ---
 
@@ -1024,7 +1040,7 @@ An empty body or an unknown field is `422`.
 
 ### Errors
 
-`401`; `404 profile_not_found`; `422`.
+`401`; `404 profile_not_found`; `422` (validation, or `location_required` for an admin without `?location=`).
 
 ---
 
@@ -1035,7 +1051,7 @@ Returns app preferences.
 | | |
 |---|---|
 | **Service** | users |
-| **Access** | The user themself (`me`), or `profiles:read:any` (with `?location=`, the owner's). Others get `404`. |
+| **Access** | The user themself (`me`), or `profiles:read:any` (with `?location=`, the owner's; `422 location_required` without it). Others get `404`. |
 | **Rate limit** | 60 per minute per user, as today |
 | **Success** | `200 OK` |
 | **Today** | `GET /api/v1/user/preferences` |
@@ -1057,7 +1073,7 @@ Updates app preferences.
 | | |
 |---|---|
 | **Service** | users |
-| **Access** | The user themself, or `profiles:write:any` (with `?location=`, the owner's). Others get `404`. |
+| **Access** | The user themself, or `profiles:write:any` (with `?location=`, the owner's; `422 location_required` without it). Others get `404`. |
 | **Rate limit** | 30 per minute per user, as today |
 | **Success** | `200 OK` with all preferences |
 | **Today** | `PATCH /api/v1/user/preferences` |
@@ -1095,7 +1111,7 @@ Creates or replaces a profile. Called only by auth, in the registration saga (pr
 
 ### Processing
 
-An upsert on `{_id: user_id, location}`, setting `preferences` to the defaults on insert. A retry with the same body changes nothing, so the saga can retry safely. A different `location` for an existing profile is `409 location_mismatch`: location never changes. An id with a `user:` tombstone (account deletion, or the `DELETE` below) is `409 profile_deleted`: the tombstone check and the insert run in one transaction behind the user's write guard, so a slow `PUT` auth has already given up on can't create the profile after auth's undo `DELETE` answered.
+`user_id` must be a UUIDv4 (`422 invalid_user_id` otherwise). An upsert on `{_id: user_id, location}`, setting `preferences` to the defaults on insert. A retry with the same body changes nothing, so the saga can retry safely. A different `location` for an existing profile is `409 location_mismatch`: location never changes. An id with a `user:` tombstone (account deletion, or the `DELETE` below) is `409 profile_deleted`: the tombstone check and the insert run in one transaction behind the user's write guard, so a slow `PUT` auth has already given up on can't create the profile after auth's undo `DELETE` answered.
 
 ---
 
@@ -1111,7 +1127,7 @@ Deletes a profile. Called only by auth, to undo registration step 6 when a later
 | **Success** | `204 No Content`, also when there was no profile |
 | **Today** | None |
 
-Query `location` is required. In one transaction it deletes the profile and writes a `user:` tombstone (ids only, expiring with the others) and its write guard, so a `PUT` still in flight is refused afterwards (`409 profile_deleted`); the user id is never used again. A call with the wrong `location` for an existing profile changes nothing. **This isn't account deletion** (no event): that's the event-driven saga, where users deletes the profile on `user.deletion_requested` and publishes `user.data_deleted` (proposal 10.3).
+`user_id` must be a UUIDv4 (`422 invalid_user_id` otherwise), and query `location` is required. In one transaction it deletes the profile and writes a `user:` tombstone (ids only, expiring with the others) and its write guard, so a `PUT` still in flight is refused afterwards (`409 profile_deleted`); the user id is never used again. A call with the wrong `location` for an existing profile changes nothing. **This isn't account deletion** (no event): that's the event-driven saga, where users deletes the profile on `user.deletion_requested` and publishes `user.data_deleted` (proposal 10.3).
 
 ---
 
@@ -1255,13 +1271,13 @@ Any subset of these fields; `null` clears an optional one.
 | `avatar_id` | string \| null | ≤ 100. Setting it clears `avatar_key`. |
 | `avatar_key` | string \| null | The key returned by avatar/presign. Setting it clears `avatar_id`. |
 
-Unknown fields are `422`.
+Unknown fields are `422`, and so are an empty body and both `avatar_id` and `avatar_key` set.
 
 ### Processing
 
 1. **Checking `avatar_key`:**
    - it must start with this child's **avatar** prefix, `uploads/{location}/{child_id}/avatar/` (`422 invalid_avatar_key`). Plan photos live under `…/ninety-day-plan/`, so a plan photo can't be set as the avatar, and replacing the avatar can never delete transform's object;
-   - `HeadObject` must find it, with an allowed image type and at most **5 MB** (`422 avatar_not_uploaded` or `avatar_too_large`). The upload's signed policy already capped it at 5 MB; this checks it again, whatever S3 was told.
+   - `HeadObject` must find it, with an allowed image type and at most **5 MB** (`422 avatar_not_uploaded`, `unsupported_image_type` or `avatar_too_large`). The upload's signed policy already capped it at 5 MB; this checks it again, whatever S3 was told.
 2. **Update:** apply the changes and increment `version`. If `name`, `age` and `gender` are now all present for the first time, set `progress.profile = true`.
 3. **Event, in the same transaction:** one `child.changed` with the full snapshot, if `name`, `age`, `gender` or `progress` changed (proposal 7.4). Transform clears the child's Life Pathway milestones when `age` or `gender` differs from its copy, as today's `_LIFE_PATHWAY_INPUTS` does. A `school` or avatar change alone publishes nothing: no other service holds them.
 
@@ -1269,7 +1285,7 @@ A replaced or cleared photo's old object is deleted from S3 after the update com
 
 ### Errors
 
-`401`; `403 parents_only`; `404 child_not_found`; `409 child_changed` (changed by another request each of 3 tries; try again); `422`.
+`401`; `403 parents_only`; `404 child_not_found`; `409 child_changed` (changed by another request each of 3 tries; try again); `422` (validation, `invalid_avatar_key`, `avatar_not_uploaded`, `unsupported_image_type`, `avatar_too_large`); `503 uploads_not_configured` for an `avatar_key` without an uploads bucket.
 
 ---
 
@@ -1579,7 +1595,7 @@ No body. `kind` is always `personality`.
 
 ### Errors
 
-Circle errors (as in GET); `409 already_generated`; `429 llm_limit` (with `Retry-After`); `503 generation_unavailable` (the job couldn't be stored); `404 child_not_found` for a child or account being deleted.
+Circle errors (as in GET); `409 already_generated`; `429 llm_limit` (with `Retry-After`); `503 generation_paused`; `503 generation_unavailable` (the job couldn't be stored); `404 child_not_found` for a child or account being deleted.
 
 **Differences from today:** no prompt or `write_back` from the client.
 
@@ -1587,7 +1603,7 @@ Circle errors (as in GET); `409 already_generated`; `429 llm_limit` (with `Retry
 
 ## GET /api/v1/children/{id}/personality/generation/{job_id}
 
-**Service:** discover (ALB rule 20). Returns a personality job's status. Follows the generation rules (conventions); rate limit 60 per minute per user. Used by Discover while `status` is `generating`. **Today:** `GET /api/v1/jobs/{job_id}`.
+**Service:** discover (ALB rule 20). Returns a personality job's status. Follows the generation rules (conventions); rate limit 300 per minute per user. Used by Discover while `status` is `generating`. **Today:** `GET /api/v1/jobs/{job_id}`.
 
 ---
 
@@ -1663,6 +1679,7 @@ Returns all of the child's growth areas, with their questions, answers and recom
       "recommendations": ["…"],
       "ai_three_month_recommendations": [{ "title": "…", "detail": "…", "source": "both" }],
       "recommendations_run_at": "2026-10-23T17:05:00Z",
+      "recommendations_current": true,
       "feedback": null,
       "generating": [],
       "completed_at": "2026-10-24T10:20:00Z",
@@ -1676,6 +1693,7 @@ Returns all of the child's growth areas, with their questions, answers and recom
 - `generating` lists the kinds with a job running for that area, so the page knows what to poll.
 - **The generated parts are stored normalised,** by today's normalisers run on the server: `parent_questions` is `{"questions": [{"id": "self_care_gq1", "question", "hint"}, …]}` (five), and `ai_three_month_recommendations` is five `{"title", "detail", "source"}`, `source` being `both` (the parent's answers and the child's games), `kid` (the games), `you` (the answers) or `step` (the next step); an unknown `source` is left out.
 - `recommendations_run_at` is the `at` of the world run (`…/growth-areas/worlds`) the recommendations were written from, or null when the child hadn't played the area's world. The apps regenerate when the latest run's `at` differs. The apps' own normalisers give the same result again, so they keep working as they are.
+- `recommendations_current` says whether the recommendations were written from the area's present answers and feedback: `false` without recommendations, after a save changed either, or for ones stored before this was tracked. The apps then write them again.
 - **An admin** with `children:read:any` passes the owner's `?location=` (`422 location_required` without it); audited, no unlock check.
 - It's one query (proposal 12.2). There's no pagination: a child has a handful of areas, each at most 64 KB.
 
@@ -1716,7 +1734,7 @@ Saves one growth area: the parent's progress through its wizard, and its complet
 1. **Save:** upsert `{location, _id: "{child_id}:{area_id}"}` (one document per area, proposal section 14) and increment `version`.
 2. **Completing an area** (`status` becomes `completed`), in the same transaction:
    - set `completed_at` and clear `step`;
-   - publish `grow.area_completed` with `area_id`, `area_name`, the answers, the child-activity results, `recommendations` and `ai_three_month_recommendations`;
+   - publish `grow.area_completed` with `area_id`, `area_name`, the answers, the child-activity results, `recommendations`, `ai_three_month_recommendations`, `reflections` (the answered questions with their answers) and `child_games` (one line per game of the world run the recommendations were written from);
    - if it's the child's first completed area, also publish `grow.completed`. Children then sets `progress.grow`, which unlocks Transform.
 3. **Editing a completed area** publishes `grow.area_updated`. Transform then clears that area's Life Pathway milestones, which were built from the old answers.
 
@@ -1752,7 +1770,7 @@ Generates one of an area's AI parts.
 | `kind` | Today's job type | Generated once? | Needs | Writes |
 |---|---|---|---|---|
 | `parent_questions` | `generate_growth_parent_questions` | Yes, per area (`409 already_generated` after) | Discover done | `parent_questions` |
-| `recommendations` | `generate_recommendations` | No; a new job replaces the result | The area's answers saved, or a run of the area's world (`409 needs_input` with neither) | `ai_three_month_recommendations` and `recommendations_run_at` (no `pending_recommendations` staging) |
+| `recommendations` | `generate_recommendations` | No; a new job replaces the result | The area's answers saved, or a run of the area's world (`409 needs_input` with neither) | `ai_three_month_recommendations`, `recommendations_run_at` and `child_games` (no `pending_recommendations` staging); completes an answered area that isn't completed yet |
 
 ### Processing
 
@@ -1761,20 +1779,21 @@ Generates one of an area's AI parts.
    - builds the prompt from the area document and grow's local copies: `child_access` (name, age, gender), `onboarding_inputs` and `personality_inputs`; for `recommendations`, also the child's latest run of the area's world (`world_runs`, matched by the area's name): each game's skill, title, score and band, the total, the tries, the change since the run before, the days since, and the best game's "Build on" and the weakest game's "Support" suggestion;
    - calls the LLM, and checks the answer against the kind's schema;
    - writes the result to the area's field (as in the table above).
+   - **For `recommendations` on an answered area that isn't completed,** it completes the area in the same transaction: sets `completed_at`, publishes `grow.area_completed`, and `grow.completed` if it's the child's first.
    - **For `recommendations` on a completed area,** it also publishes `grow.area_updated`, because transform's Life Pathway prompt uses `ai_three_month_recommendations` first, as today's `useLifePathwayArea` does. The question sets publish nothing: no other service uses them.
 
 3. **Before the job:** the copies its prompt uses are read through if missing (onboarding's answers, discover's summary), and the hourly LLM limit is counted for a new job only. Each kind has its own lock, so different kinds can run at once for one area.
-4. **What's stored** goes through today's normalisers (word caps, ids assigned by the server, `source` checked against its four values); an answer they reject is retried, then the job fails and the area keeps what it had. A job never changes the area's `status`.
+4. **What's stored** goes through today's normalisers (word caps, ids assigned by the server, `source` checked against its four values); an answer they reject is retried, then the job fails and the area keeps what it had. Only a `recommendations` job on an answered area changes its `status` (to `completed`, above).
 
 ### Errors
 
-Circle errors; `404 area_not_found` (any kind but `parent_questions`, for an area that doesn't exist); `409 already_generated`; `409 needs_input` (recommendations with neither answers nor a run of the area's world); `422 unknown_area` (generation is for the six areas the apps show) or `invalid_area_id`; `429 llm_limit`; `503 generation_unavailable`.
+Circle errors; `404 area_not_found` (any kind but `parent_questions`, for an area that doesn't exist); `409 already_generated`; `409 needs_input` (recommendations with neither answers nor a run of the area's world); `422 unknown_area` (generation is for the six areas the apps show) or `invalid_area_id`; `429 llm_limit`; `503 generation_paused`; `503 generation_unavailable`.
 
 ---
 
 ## GET /api/v1/children/{id}/growth-areas/{area_id}/generation/{job_id}
 
-**Service:** grow (ALB rule 30). Returns a grow job's status. Follows the generation rules (conventions), including `kind`; rate limit 60 per minute per user. **Today:** `GET /api/v1/jobs/{job_id}`.
+**Service:** grow (ALB rule 30). Returns a grow job's status. Follows the generation rules (conventions), including `kind`; rate limit 300 per minute per user. **Today:** `GET /api/v1/jobs/{job_id}`.
 
 ---
 
@@ -1786,7 +1805,7 @@ Confirm-before-deny for transform (proposal 12.4). Cloud Map, `grow.{app}-{env}.
 
 ## GET /internal/grow/children/{id}/areas
 
-Read-through for the `growth_inputs` copies in transform and release (proposal 7.5). Cloud Map, port 8001, service token `aud = "grow-internal"` (callers: **transform, release**), query `location`. Returns the completed areas in the `growth_inputs` shape (proposal 4.1): `area_id`, `area_name`, `answers`, `child_activity_results`, `recommendations`, `ai_three_month_recommendations`, each with its `version`. It's an empty list until an area is completed. The response is `{"areas": [...]}`; each also has `child_id`, `user_id` and `location`, and `child_activity_results` is the area's `child_activity.results`. The `grow.area_completed` and `grow.area_updated` payloads carry the same fields plus `user_id`.
+Read-through for the `growth_inputs` copies in transform and release (proposal 7.5). Cloud Map, port 8001, service token `aud = "grow-internal"` (callers: **transform, release**), query `location`. Returns the completed areas in the `growth_inputs` shape (proposal 4.1): `area_id`, `area_name`, `answers`, `child_activity_results`, `recommendations`, `ai_three_month_recommendations`, `reflections` and `child_games`, each with its `version`. It's an empty list until an area is completed. The response is `{"areas": [...]}`; each also has `child_id`, `user_id` and `location`, and `child_activity_results` is the area's `child_activity.results`. The `grow.area_completed` and `grow.area_updated` payloads carry the same fields plus `user_id`.
 
 ---
 
@@ -1816,6 +1835,7 @@ Returns everything the Transform circle shows: the Life Pathway (milestones per 
 
 ```json
 {
+  "version": 3,
   "areas": [
     {
       "area_id": "self_care",
@@ -1842,6 +1862,7 @@ Returns everything the Transform circle shows: the Life Pathway (milestones per 
 }
 ```
 
+- `version` is the plan's version, which PATCH must send back; `0` before the plan's first save.
 - `areas` lists the completed growth areas from transform's `growth_inputs` copy, with each area's recommendations (`recommendations` and `ai_three_month_recommendations`, as grow sent them, for the page's 90-day moves) and its Life Pathway milestones (stored in transform, below). It's one read, plus the copy, in the same database (proposal 12.2).
 - `photos` gives each photo's stored S3 `key` and a short-lived GET `url`. The client needs the keys to add or remove one photo without dropping the others (PATCH below).
 - `generating` lists the plan-level kinds with a job running (`plan`, `event_tracker`); each area's `life_pathway_generating` says whether its milestones are being generated.
@@ -1866,10 +1887,11 @@ Saves the parent's work on the 90-day plan: goal, tips applied, activities, trac
 
 ### Request
 
-Any subset; each field sent replaces the stored one. Map keys match `^[a-zA-Z0-9:_-]{1,100}$`.
+`version` plus any subset of the rest; each field sent replaces the stored one. Map keys match `^[a-zA-Z0-9:_-]{1,100}$`.
 
 | Field | Type | Rules |
 |---|---|---|
+| `version` | int ≥ 0 | **Required.** The plan's `version` from the last GET or PATCH (`0` before the first save). If the stored version differs, nothing changes and it's `409 plan_changed`: reload and apply again |
 | `ask` | string | ≤ 2,000 |
 | `applied` | map → bool | |
 | `act_inputs` | map → string | |
@@ -1890,12 +1912,13 @@ Any subset; each field sent replaces the stored one. Map keys match `^[a-zA-Z0-9
 
 1. **Photos:** each key must be under the child's plan-photo prefix (`uploads/{location}/{child_id}/ninety-day-plan/`, as today), and `HeadObject` must find an allowed image of at most **5 MB**. Otherwise `422`.
 2. **Save:** upsert the plan document and increment `version`. Removed photo keys are deleted from S3 after the commit.
+   - A change to `ask` ends a `plan` or `event_tracker` job still running from the old values; a change to the event, or `clear_track_steps`, ends a running `event_tracker` job.
 3. **Completion:** if `plan` exists and `event_set` is now `true` with an `event_date`, and the plan wasn't complete yet:
    - set `completed_at`;
    - publish `transform.completed` in the same transaction. Children sets `progress.transform`, which unlocks Release (proposal 12.4).
    - Clearing the event later doesn't undo it.
 
-4. **Races:** a save is decided against the plan as it read it, version-conditional; two first saves at once make one plan, and one that keeps losing is `409 plan_changed`. A child or account deleted meanwhile is `404`.
+4. **Races:** a save is decided against the plan as it read it, version-conditional; two first saves at once make one plan, and one that loses is `409 plan_changed`. A child or account deleted meanwhile is `404`.
 5. **`event_date`** is stored as a date and returned as `YYYY-MM-DD`; `null` clears it.
 
 ### Errors
@@ -1947,13 +1970,13 @@ The worker:
 
 ### Errors
 
-Circle errors; `409 needs_completed_area` (the area isn't completed in grow, or isn't this child's) / `needs_ask` / `needs_plan` / `needs_event`; `422 area_id_required`; `429 llm_limit`; `503 generation_unavailable`.
+Circle errors; `409 needs_completed_area` (the area isn't completed in grow, or isn't this child's) / `needs_ask` / `needs_plan` / `needs_event`; `422 area_id_required`; `429 llm_limit`; `503 generation_paused`; `503 generation_unavailable`.
 
 ---
 
 ## GET /api/v1/children/{id}/transform/generation/{job_id}
 
-**Service:** transform (ALB rule 40). Returns a transform job's status. Follows the generation rules (conventions), including `kind`; rate limit 60 per minute per user. **Today:** `GET /api/v1/jobs/{job_id}`.
+**Service:** transform (ALB rule 40). Returns a transform job's status. Follows the generation rules (conventions), including `kind`; rate limit 300 per minute per user. **Today:** `GET /api/v1/jobs/{job_id}`.
 
 ---
 
@@ -2111,13 +2134,13 @@ The worker:
 
 ### Errors
 
-Circle errors; `409 needs_evidence`; `429 llm_limit`; `503 generation_unavailable`.
+Circle errors; `409 needs_evidence`; `429 llm_limit`; `503 generation_paused`; `503 generation_unavailable`.
 
 ---
 
 ## GET /api/v1/children/{id}/observations/generation/{job_id}
 
-**Service:** release (ALB rule 50). Returns a release job's status. Follows the generation rules (conventions); rate limit 60 per minute per user. **Today:** `GET /api/v1/jobs/{job_id}`.
+**Service:** release (ALB rule 50). Returns a release job's status. Follows the generation rules (conventions); rate limit 300 per minute per user. **Today:** `GET /api/v1/jobs/{job_id}`.
 
 ---
 
@@ -2214,7 +2237,7 @@ Returns a short-lived link to the latest Android APK.
 
 ### Processing
 
-List the APKs under `app-assets/applications/android/` in the assets bucket (`us-east-1`), pick the newest key, and presign a GET for 300 seconds with `Content-Disposition: attachment; filename="superpower-android.apk"`.
+Read the pointer `app-assets/applications/android/latest.json` (`{"key": "…"}`, written by the APK build after each upload) in the assets bucket (`us-east-1`), check that its key is an `.apk` under that prefix, and presign a GET for 300 seconds with `Content-Disposition: attachment; filename="superpower-android.apk"`.
 
 ### Response
 
@@ -2224,7 +2247,7 @@ List the APKs under `app-assets/applications/android/` in the assets bucket (`us
 
 ### Errors
 
-`401`; `403 parents_only`; `404 apk_not_available` (no build yet); `429`; `503 downloads_not_configured` (no assets bucket); `503 downloads_unavailable` (the bucket can't be listed).
+`401`; `403 parents_only`; `404 apk_not_available` (no pointer yet: no build); `429`; `503 downloads_not_configured` (no assets bucket); `503 downloads_unavailable` (the bucket can't be read, or the pointer names no APK under the prefix).
 
 ---
 

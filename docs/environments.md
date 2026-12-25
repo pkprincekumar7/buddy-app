@@ -14,7 +14,7 @@ Read this top to bottom the first time. Afterwards, [Checklist](#9-checklist) is
 | **Environment** | One isolated copy of the whole stack (backend, worker, Redis, edge, frontend). Named by a short lowercase id: `dev`, `qa`, `prod`, … |
 | **GitHub Environment** | One per environment (Settings → Environments), holding that environment's secrets. Every job that touches AWS binds to it, so it only ever sees its own secrets. |
 | **AWS account** | **One account per environment** is the model: `dev`, `sbx`, `stg` and `prod` each in its own account, so account-wide services (GuardDuty, CloudTrail) and quotas belong to exactly one environment, and destroying one environment never touches another. Environments *can* share an account; section 5 lists what that needs. Each environment talks only to the account its `ROLE_ARN` belongs to. |
-| **Regions** | The backend runs as an independent stack per region (`ap-south-1`, `eu-west-1`, `us-east-1` — any subset). Edge (CloudFront, WAF, DNS, Lambda@Edge), frontend hosting and the scheduler always live in `us-east-1`. |
+| **Regions** | The backend runs as an independent stack per region (`ap-south-1`, `eu-west-1`, `us-east-1` — any subset, except for an environment in `shared/routing.json`'s `served_from`: stg and prod run in `ap-south-1` only, and Terraform refuses another region, DEC-01). Edge (CloudFront, WAF, DNS, Lambda@Edge), frontend hosting and the scheduler always live in `us-east-1`. |
 
 Everything Terraform creates is named from `APP_NAME` + environment (+ region where AWS names
 are account-global), and every Terraform state file and SSM parameter path includes them too:
@@ -23,9 +23,9 @@ are account-global), and every Terraform state file and SSM parameter path inclu
 |---|---|
 | Terraform state | `terraform-state-files/<APP_NAME>/<env>/<stack>/<region>/terraform.tfstate` |
 | SSM hand-off parameters (always in `us-east-1`) | `/<APP_NAME>/<env>/backend/<region>/…`, `/<APP_NAME>/<env>/edge/…` |
-| ECS / ECR / ALB / Redis | `<APP_NAME>-backend-…-<env>`, ECR repo `<APP_NAME>/<env>/backend` |
+| ECS / ECR / ALB / Redis | `<APP_NAME>-backend-…-<env>` (task families `<APP_NAME>-<runtime>-<env>`), one ECR repo per service, `<APP_NAME>/<env>/<service>` |
 | MongoDB | **Its own Atlas project and cluster** (`<APP_NAME>-<env>`, e.g. `superpower-sbx`); in it, one database per service, named after the service (`auth`, `users`, …), and one user per service (`<APP_NAME>-<env>-<service>`) |
-| Worker CloudWatch metrics | namespace `Superpower/Worker`, dimension `Environment=<env>` |
+| Custom CloudWatch metrics | namespace `Superpower/<service>` (the literal `Superpower`, not `APP_NAME`), dimension `Environment=<env>` |
 
 The database names are the **same in every environment** (the service's name, `MONGODB_DB_NAME`), so two environments on one cluster would share data: each environment needs its own Atlas project and cluster.
 
@@ -118,7 +118,7 @@ Settings that matter (backend):
 | `mongodb_max_pool_size` | MongoDB connections per task (default 5). |
 | `mongodb_connection_budget` | **Required.** The MongoDB connections this region's tasks may open: the Atlas cluster's limit (M0 500, M10 1500, M20/M30 3000), split between the regions sharing the cluster. The plan fails when every Mongo runtime at its peak (`max_capacity`, or a deploy's surge if larger) × (`mongodb_max_pool_size` + 6 monitoring connections) would exceed it (TF-03). Keep the peak at or under 70% of the limit, for headroom (DB-01). Today: 500 in dev and sbx (M0), 1050 in stg (70% of M10, peak 836), 1050 in prod (70% of M10, peak 1023; its `max_capacity` values are set to fit). |
 | `worker_spot` | Workers' share of Fargate Spot: `on_demand_base` tasks on demand, then `spot_weight` Spot tasks per further on-demand one (default 1 and 3). `spot_weight = 0` runs them on demand only. HTTP services and the collector always run on demand (TF-03). |
-| `service-token-versions.json` | Not a variable: a file next to the tfvars, `{service: version}` (default 1 each), read by Terraform and by `scripts/service-token-keys.sh`. Bump a service's version to rotate its service-token key pair (SEC-01; `docs/infra-operations.md`). |
+| `service-token-versions.json` | Not a variable: one file in `infra-live-backend/terraform/`, shared by every environment (a bump rotates that service's keys in each environment at its next apply), `{service: version}` (default 1 each), read by Terraform and by `scripts/service-token-keys.sh`. Bump a service's version to rotate its service-token key pair (SEC-01; `docs/infra-operations.md`). |
 | `enable_guardduty` | GuardDuty in this region, created and destroyed with the environment (on in stg and prod, off in dev and sbx for cost). With one account per environment, any environment may turn it on; in a shared account, see section 5. |
 | `enable_cloudtrail`, `enable_alb_access_logs` | Write to that region's `REGIONAL_LOGGING_BUCKET_NAMES` entry. |
 | `enable_basic_alarms`, `enable_all_alarms`, `enable_dashboard`, `xray_default_sampling_rate` | Observability level, and the share of ordinary traces the collector keeps (errors and slow traces are always kept). |
@@ -136,6 +136,18 @@ Settings that matter (edge):
 | `cloudfront_price_class` | `PriceClass_100` (cheap) or `PriceClass_All`. |
 
 Run `terraform fmt -recursive` and commit.
+
+### 3.4 Other lists of environment names
+
+These hard-code `dev`, `sbx`, `stg` and `prod` too; a new name fails until it's added:
+
+| File | What to change |
+|---|---|
+| `scripts/workflow-inputs.sh` | `check_environment`, which every workflow's validate job calls; and `scripts/workflow-inputs.test.sh`, which checks that `qa` is refused |
+| `backend/common/settings_base.py` | `AppEnv` (the tasks' `APP_ENV` is the environment: an unknown one fails settings validation at startup); `STRICT_ENVS` if it's one real users reach |
+| `.github/workflows/terraform-drift.yml` | the `environments` default and description, so the daily drift check covers it |
+| `infra-live-*/terraform/tests/envs/<env>.tftest.hcl`, `check.yml` and `check.sh` | a test file per stack, and the `for env in dev sbx stg prod` loops that run them |
+| `scripts/sync-routing.mjs` | `ENVIRONMENTS`, only if the environment goes into `shared/routing.json`'s `served_from` |
 
 ---
 
@@ -291,7 +303,9 @@ For stg, the step-by-step version, with the checks that close the production-rea
    its backend regions, and `deploy = true`. It runs backend (all regions in parallel) → edge →
    frontend → deploy backend → deploy frontend. For **prod** it stops after frontend: prod is
    never deployed from a fresh build (CI-03), so once its infrastructure is applied, run
-   `promote-live-backend.yml` and `promote-live-frontend.yml` from stg.
+   `promote-live-backend.yml` and `promote-live-frontend.yml` from stg. A prod apply of the
+   backend, edge or frontend stack also needs a successful stg apply of that stack at the same
+   commit (`check_stg_first` in `scripts/workflow-inputs.sh`), so apply the commit to stg first.
 
    Prefer to go step by step? Apply `terraform-live-backend.yml` per region, then
    `terraform-live-edge.yml`, then `terraform-live-frontend.yml`, then
@@ -315,6 +329,7 @@ For stg, the step-by-step version, with the checks that close the production-rea
 **Code (new environment names only)**
 - [ ] Environment added to the workflow choice lists (3.1), incl. promotion paths
 - [ ] Environment added to the four Terraform `variable "environment"` lists (3.2)
+- [ ] Environment added to the other lists of names (3.4): `workflow-inputs.sh` and its test, `AppEnv`, the drift defaults, the per-environment Terraform tests
 - [ ] `tfvars/<env>.tfvars` for backend, edge, frontend, scheduler (3.3), with a `vpc_cidrs` map whose `/16`s don't overlap any other environment's
 
 **AWS account (once per account)**

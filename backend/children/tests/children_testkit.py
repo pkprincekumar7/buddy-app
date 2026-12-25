@@ -35,6 +35,7 @@ from common.authz import Authorizer, AuthzConfig, AuthzEntry
 from common.events import topology
 from common.internal_client import InternalClient, ServiceTokenSigner, ServiceTokenVerifier
 from common.limiter import RateLimits
+from common.mongo import MongoClient
 from common.uploads import Uploads, UploadsConfig
 
 MONGO_URI = os.environ.get("MONGODB_TEST_URI")
@@ -228,7 +229,7 @@ async def running(mongo_uri: str, *, uploads: bool = True) -> AsyncIterator[Runn
         )
         audit: list[AuditEvent] = []
         release = FakeRelease()
-        client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri, tz_aware=True)
+        client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri, tz_aware=True)
         runtime = Runtime(
             settings=configured,
             client=client,

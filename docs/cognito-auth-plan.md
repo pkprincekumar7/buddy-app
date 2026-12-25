@@ -11,9 +11,10 @@ consent record, and verifying Cognito's tokens.
 
 The design follows the location-based residency model in
 [`GLOBAL_ROUTING_MONGO.md`](../GLOBAL_ROUTING_MONGO.md) and [data-residency.md](data-residency.md):
-each user has one immutable `location`, their MongoDB documents are zone-sharded by it, and an EU
-user's personal data stays in the EU region. The database and the user pools are new and start
-empty.
+each user has one immutable `location`. That residency is the target: their MongoDB documents will
+be zone-sharded by it, and once stg and prod leave `served_from` (`shared/routing.json`; today they
+run in ap-south-1 only), an EU user's personal data stays in the EU region (2.2). The database and
+the user pools are new and start empty.
 
 The pricing is in [section 11](#11-pricing). The decisions are in [section 13](#13-decisions).
 
@@ -427,8 +428,8 @@ the `state` check protects the callback. The token cookies stay `Strict`.
 | Certificates and DNS | `auth-<location>.<domain>` per pool, with ACM certificates in us-east-1 and Route 53 alias records |
 | Google | One Google OAuth client, with every pool's `/oauth2/idpresponse` URL as a redirect URI. Its secret is in Secrets Manager and set on each pool by Terraform |
 | Pre sign-up trigger | `modules/cognito/functions/pre_signup.py` (4.11): one Lambda function per region, attached to every pool there, and in the replica region in stg and prod. Its role: `ListUsers` and `AdminLinkProviderForUser` on that region's pools only. In stg and prod it's in `infra-live-identity`, because a pool can't sign anyone up without it |
-| `infra-live-edge` | Lambda@Edge reads every pool's issuer, JWKS and client IDs (from SSM) and the location → region map. The token handler's paths (`/auth/signin`, `/auth/callback`, `/auth/refresh`, `/auth/signout`) as their own cache behaviour with caching off; the web clients' secrets in Secrets Manager in us-east-1, readable only by the handler's role |
-| `services.tf` | Every service gets `COGNITO_ISSUERS` (issuer → location) and the client IDs |
+| `infra-live-edge` | Lambda@Edge reads every pool's issuer, JWKS and client IDs (from SSM) and the location → region map. The token handler's paths (`/auth/signin`, `/auth/callback`, `/auth/refresh`, `/auth/signout`) as their own cache behaviour with caching off; the web clients' secrets in Secrets Manager in us-east-1, readable only by the handler's role. The validator's `jwt_public_keys`, `jwt_issuer` and `jwt_audience` template inputs (`lambda_edge.tf`) and the `jwt_public_keys` variable are removed |
+| `services.tf` | Every service gets `COGNITO_ISSUERS` (issuer → location) and the client IDs. Today's token wiring is removed: the `JWT_KEY_ID`, `JWT_PUBLIC_KEYS`, `JWT_ISSUER` and `JWT_AUDIENCE` environment variables (`jwt_environment`), auth's secret keys `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID` and `EMAIL_HMAC_PEPPER` (`secret_keys`), and the `jwt_key_id` and `jwt_public_keys` variables |
 | CloudTrail | Cognito and KMS management events in every account and region |
 
 ### 6.2 Destroy and recreate (decided 2026-12-20)
@@ -493,21 +494,23 @@ buckets (children's photos).
 
 | Area | Work |
 |---|---|
-| `backend/auth/` | Deleted, with its worker, its `auth` database, its ECS services, routes and tests, `seed.py` and `promote_admin.py` |
+| `backend/auth/` | Deleted, with its worker, its `auth` database, its ECS services, routes and tests, `seed.py` and `promote_admin.py`, and the auth worker's change stream that kept the permission cache current (`app/authz_cache.py`, `app/authz_stream.py`) |
 | `modules/cognito/functions/pre_signup.py` | The account-linking trigger (4.11), with unit tests for every case |
 | `infra-live-identity/` and `.github/workflows/terraform-live-identity.yml` | The long-lived identity stack for stg and prod (6.2): apply only, never called by the full-stack destroy or the scheduler |
 | `backend/users/` | Owns the profile, consent and adult record, export, deletion orchestration and the inactive-account rule. Routes: `/users/me`, `/users/me/onboarding`, `/users/me/export`, `/users/me/email`, `/users/me/email/verify`, `/users/me/signout-everywhere`, `DELETE /users/me`; the `users.delete` command (4.10) |
-| `backend/common/authz.py` | Cognito token verification (JWKS per pool), `sub` and location from the token, `403 onboarding_required` until 4.8 is done. The permission cache goes: the Valkey `authz:{id}` entries, the fill from `GET /internal/authz/{id}`, and the auth worker's change stream that kept them current (`authz_cache.py`, `authz_stream.py`). A locked or deleted user loses access within 5 minutes through Cognito instead (section 5) |
-| `backend/common/permissions.py` | The `parent` and `admin` roles and the admin permissions (`accounts:list`, `accounts:lock`, `accounts:role`, `allowed_emails:*`, `profiles:read:any`, `profiles:write:any`, `children:read:any`) are deleted, with the routes that use them. Every caller is a parent; each route keeps only the check that the data is the caller's own (`{sub, location}`) |
-| `backend/users/countries_data.py` | Country → location and blocked countries, moved from `backend/auth/` for the first-run step (4.8). `node scripts/sync-routing.mjs` writes it there |
+| `backend/common/authz.py` | Cognito token verification (JWKS per pool), `sub` and location from the token, `403 onboarding_required` until 4.8 is done. The permission cache goes: the Valkey `authz:{id}` read in `authz.py` and the fill from `GET /internal/authz/{id}` in `backend/common/internal_client.py`. A locked or deleted user loses access within 5 minutes through Cognito instead (section 5) |
+| `backend/common/permissions.py` | The `parent` and `admin` roles and the admin permissions (`accounts:list`, `accounts:lock`, `accounts:role`, `allowed_emails:*`, `profiles:read:any`, `profiles:write:any`, `children:read:any`) are deleted, with the routes that use them, and so is the `user.role_changed` event (`backend/common/events/catalogue.json`). The role table is deleted; every caller is treated as a parent. Each route keeps only the check that the data is the caller's own (`{sub, location}`) |
+| `backend/users/countries.py`, `backend/users/countries_data.py` | Country → location and blocked countries, moved from `backend/auth/` (`countries.py` and its data file) for the first-run step (4.8). `node scripts/sync-routing.mjs` writes the data file there (its `outputs` list) |
 | Every service | Documents keyed by `{location, sub}`; deletion and export handlers on the internal API |
 | `infra-live-edge/functions/jwt-validator-lambda.js.tpl` | `aws-jwt-verify` with every pool; token from the cookie or the `Authorization` header; routing by `iss`; the `Origin` check |
 | `infra-live-edge/functions/` (token handler) | `/auth/signin`, `/auth/callback`, `/auth/refresh`, `/auth/signout` (5.1), with unit tests |
 | `shared/service-routes.json`, OpenAPI, clients | No `/auth/*` paths; the `users` routes above; `node scripts/sync-gateway.mjs` and `node scripts/sync-api-clients.mjs` |
-| `frontend/`, `frontend-app/` | Location picker; web: redirect to managed login and the `/auth/*` handler, no token handling in the page; mobile: Amplify Auth with managed login; both: first-run step, export, delete account, sign out everywhere, change email, MFA and passkey settings (links to managed login). The admin screens and `frontend/src/api/admin.ts` are deleted (4.10) |
-| `docker-compose.yml`, `scripts/local-aws-setup.py` | Moto pools for each location, the dev-only sign-in form; the `auth` container goes |
+| `frontend/`, `frontend-app/` | Location picker; web: redirect to managed login and the `/auth/*` handler, no token handling in the page; mobile: Amplify Auth with managed login; both: first-run step, export, delete account, sign out everywhere, change email, MFA and passkey settings (links to managed login). The admin screens and their API clients are deleted (4.10): `frontend/src/pages/AdminAllowedEmails.tsx`, `frontend/src/api/admin.ts`, `frontend-app/src/screens/Admin.tsx`, `frontend-app/src/api/admin.ts` and its test (`frontend-app/src/__tests__/admin.test.ts`) |
+| `docker-compose.yml`, `scripts/local-aws-setup.py`, `scripts/local-keys.py` | Moto pools for each location, the dev-only sign-in form; the `auth` and `auth-worker` containers go. `moto-setup` and `local-keys` use `image: superpower-auth:local` (built by `auth`), so they need their own image. `scripts/local-keys.py` stops generating the JWT keys (`jwt_public_keys.json`, from `JWT_PRIVATE_KEY`) and keeps the service-token keys |
+| `backend/requirements-test.txt` | Moto's Cognito extra (`cognitoidp`) is added to the `moto[server,sns,sqs,s3]` pin. `local/moto/Dockerfile` reads this line, so the local Moto service gets it too |
+| `.github/workflows/terraform-live-backend.yml`, `terraform-live-edge.yml`, `scripts/fill-service-secrets.sh`, GitHub environments | The JWT checks go: the required-value checks for `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEYS` and `EMAIL_HMAC_PEPPER`, "Check JWT_PUBLIC_KEYS holds JWT_PRIVATE_KEY's public key", `TF_VAR_jwt_public_keys` and `TF_VAR_jwt_key_id`, and the auth keys in the secret fill. Removed from each GitHub environment: the `JWT_PRIVATE_KEY` and `EMAIL_HMAC_PEPPER` secrets and the `JWT_PUBLIC_KEYS` and `JWT_KEY_ID` variables. The `GOOGLE_CLIENT_ID` variable stays only if the Cognito Google provider (6.1) reads it |
 | `CLAUDE.md` | The local allow-list step (`docker compose exec auth python -m auth.seed`, `LOCAL_ALLOWED_EMAIL`) is replaced by creating a user in the local Moto pool |
-| Docs | [data-residency.md](data-residency.md) (Cognito rows), [aws-cost-estimate.md](aws-cost-estimate.md), [GLOBAL_ROUTING_MONGO.md](../GLOBAL_ROUTING_MONGO.md) (tokens, flows), [GLOBAL_ROUTING_MONGO_ATLAS.md](../GLOBAL_ROUTING_MONGO_ATLAS.md) (no `auth` collections), [jwt-keys.md](jwt-keys.md) deleted, since buddy-app holds no signing keys; [auth-users-split.md](auth-users-split.md) and [auth-users-split-api.md](auth-users-split-api.md) deleted, since there's no `auth` service; their links removed from `README.md`, `GLOBAL_ROUTING_MONGO.md`, `GLOBAL_ROUTING_MONGO_ATLAS.md`, `backend/CLAUDE.md`, `backend/common/README.md`, `shared/README.md`, `docs/environments.md`, `docs/infra-operations.md`, `docs/api.md` and the code comments |
+| Docs | [data-residency.md](data-residency.md) (Cognito rows), [aws-cost-estimate.md](aws-cost-estimate.md), [GLOBAL_ROUTING_MONGO.md](../GLOBAL_ROUTING_MONGO.md) (tokens, flows), [GLOBAL_ROUTING_MONGO_ATLAS.md](../GLOBAL_ROUTING_MONGO_ATLAS.md) (no `auth` collections), [jwt-keys.md](jwt-keys.md) and [jwt-keys-alternate.md](jwt-keys-alternate.md) deleted, since buddy-app holds no signing keys; [auth-users-split.md](auth-users-split.md), [auth-users-split-api.md](auth-users-split-api.md) and [auth-users-split-build-plan.md](auth-users-split-build-plan.md) deleted, since there's no `auth` service; their links removed from `README.md`, `GLOBAL_ROUTING_MONGO.md`, `GLOBAL_ROUTING_MONGO_ATLAS.md`, `CODE_QUALITY_STANDARDS.md`, `backend/CLAUDE.md`, `backend/common/README.md`, `shared/README.md`, `docs/environments.md`, `docs/infra-operations.md`, `docs/api.md`, `docs/ci-cd.md`, `docs/getting-started.md`, `docs/infra-architecture-v1.md`, `docs/infra-architecture-multi-region-alternate.md`, `.env.example`, `.gitleaks.toml` (the PEM-placeholder rule written for `jwt-keys-alternate.md`), `check.sh`, the workflows and the code comments. `docs/production-readiness-review.md` keeps its references as history |
 
 ---
 
@@ -712,9 +715,12 @@ scale, ask AWS for volume pricing.
 
 ## 12. Environments
 
-- **dev and sbx** run every location's backend in its region ([environments.md](environments.md)),
-  each with its own pools, on Essentials, with self sign-up and no replicas. Their pools are
-  destroyed with the environment (6.2).
+- **dev and sbx** run the backend in any subset of the three regions (the `backend_regions` input,
+  [environments.md](environments.md)), each applied region with its own pools, on Essentials, with
+  self sign-up and no replicas. Their pools are destroyed with the environment (6.2). Open point:
+  `cognito.tf` is in the per-region backend stack, so pools exist only in the regions applied; a
+  location whose region isn't applied has no pool, and the "six pools" check in phase 1 holds only
+  when all three regions are applied.
 - **stg** mirrors prod's setup, replicas and invite-only included, on Essentials. The Plus-only
   checks (compromised credentials, adaptive authentication, activity logs) are first seen in prod,
   during its two-week audit-only period (14.3).

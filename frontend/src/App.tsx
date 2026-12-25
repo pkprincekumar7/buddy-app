@@ -202,8 +202,8 @@ const ProtectedRoutes = () => (
         </LayoutWrapper>
       }
     />
-    {/* The parent's reflections, the handoff, the child's rounds and the result
-        (constellation + recommendations) are all one overlay on the Growth Map
+    {/* The parent's reflections and the insights (the child's world scores and
+        the recommendations) are all one overlay on the Growth Map
         now — the old /Activity/:activity page, the image-pick /Game page and
         the separate /GreatInsights results page are all gone. Redirect stale
         links (including bookmarks carrying ?q=) back to the map. */}

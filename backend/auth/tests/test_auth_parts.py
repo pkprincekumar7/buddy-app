@@ -42,6 +42,7 @@ from auth.app.tokens import (
 )
 from auth.emails import Peppers, is_valid_address, log_key, mask, normalise
 from common.authz import AuthzConfig, AuthzEntry
+from common.mongo import MongoClient
 
 USER = str(uuid.uuid4())
 
@@ -349,7 +350,7 @@ def test_the_lifespan_shares_one_runtime_and_closes_it(
                 assert runtime is not None and main.internal_app.state.runtime is runtime
             assert main.app.state.runtime is runtime
         assert main.app.state.runtime is None
-        client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri)
+        client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri)
         names = set(await client[env["MONGODB_DB_NAME"]].list_collection_names())
         assert {
             "auth", "sessions", "email_index", "allowed_emails", "deletions",
@@ -412,7 +413,7 @@ def test_the_seed_allow_lists_the_email_once(mongo_uri, tmp_path, monkeypatch, c
     assert f"email_key={expected[:16]}" in out and "dotenv@" not in out
 
     async def check() -> None:
-        client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri)
+        client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri)
         rows = await client[db_name][ALLOWED_EMAILS].find({}).to_list(None)
         assert [(row["_id"], row["email_hint"]) for row in rows] == [(expected, "f***@example.com")]
         await client.drop_database(db_name)

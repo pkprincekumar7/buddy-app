@@ -19,10 +19,11 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: Show my grown-up
     direction: DOWN
+    timeout: 60000
 - tapOn: Show my grown-up
 - extendedWaitUntil:
     visible: Your grown-up can see it
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

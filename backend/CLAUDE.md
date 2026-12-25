@@ -74,8 +74,9 @@ on-demand audit that checks a file against this same list. The design behind the
 - In stg and prod, unsafe settings stop the service at startup (`UnsafeSettingsError`). A
   setting that mustn't reach real users gets a check in the subclass's `unsafe_settings`
   (extend `super().unsafe_settings()`), not a warning.
-- The `Runtime` is built in `lifespan` only when `MONGODB_URI` is set; without it the service
-  serves `/health` and every other route answers 503, so the image still starts unconfigured.
+- The `Runtime` is built in `lifespan` only when `MONGODB_URI` is set (`JWT_PUBLIC_KEYS` for
+  `shared`, which has no database); without it the service serves `/health` and every other
+  route answers 503, so the image still starts unconfigured.
   Both apps share one `Runtime` per process and the last one to stop closes it (`aclose`): any
   long-lived client you add must be closed there.
 
@@ -153,6 +154,12 @@ A new public route is done only when all of these are:
 
 ## MongoDB & indexes
 
+- A service's client comes from `settings.mongo_client()` (`common/mongo.py`'s `MongoClient`),
+  never `AsyncMongoClient(...)` directly: its sessions start every transaction with a
+  `snapshot` read concern and a `majority` commit, so what a transaction checked (a tombstone,
+  a job lock) and wrote survives a failover together. Don't pass your own
+  `default_transaction_options` to undo that. One-off scripts without transactions
+  (`auth/seed.py`, `auth/promote_admin.py`) may use pymongo's client.
 - Documents use plain string `_id`s from `str(uuid.uuid4())`. Never introduce an `ObjectId`.
 - Each collection is created by an `ensure_*` function in `app/store.py` or the module that owns
   it (shared shapes in `common/models.py` and `common/events/store.py`), called from

@@ -1,66 +1,30 @@
 # Static Assets (Images)
 
-Activity-game images (used by the `ChildActivityGame` component) and avatar stage-splash images are stored in S3 and served differently depending on the environment. **Two separate buckets are used** — a dedicated local bucket that is never touched by Terraform, and per-environment deployed buckets managed entirely by Terraform.
+Avatar stage-splash images, Ivy's intro image, the famous-people portraits and the mobile app builds are stored in S3 and served differently depending on the environment. **Two separate buckets are used** — a dedicated local bucket that is never touched by Terraform, and a per-environment deployed bucket. The deployed bucket is pre-created per environment; the edge stack only reads it (`infra-live-edge/terraform/data.tf`) and manages its policy (`s3_backend_policy.tf`).
 
-> **Platform note:** `ChildActivityGame` (and the `child_activity_game/*` images below) is still fully live on the **mobile app** (`frontend-app` — `GrowthAreasActivityGameScreen`), but is now dead code on the **web app**. The web frontend's growth-area flow was redesigned into a single overlay on the Growth Map (see `docs/frontend.md`) whose picker now uses LLM-generated text choices instead of these static images — `RecommendationsPhase`/`ChildActivityGame` are unreferenced anywhere in `frontend/src`. The bucket setup below is still required (mobile depends on it), just no longer for the reason a web-only reader might assume. Avatar stage-splash images (`avatars/`) are used by both platforms.
+> **Unused images:** the `child_activity_game/` images are no longer used by either app (the activity game was removed); they can be removed from the buckets.
 
 ## How images are served
 
 | Environment | Bucket | Path | How it works |
 |---|---|---|---|
 | **Local dev** | dedicated local bucket (set via `ASSETS_BUCKET_NAME` in `.env`) | `/app-assets/<path>` via Vite proxy (web) | `vite.config.ts` proxies `/app-assets/*` to `https://<bucket>.s3.us-east-1.amazonaws.com`. The bucket has a public `s3:GetObject` policy on `app-assets/*` — no AWS credentials required. |
-| **Deployed (dev/stg/prod)** | per-environment bucket (set via the `ASSETS_BUCKET_NAME` GitHub environment variable) | `/app-assets/<path>` via CloudFront | CloudFront `/app-assets/*` behaviour proxies to the bucket using OAC (SigV4 signing). No public S3 access needed. |
+| **Deployed (dev/sbx/stg/prod)** | per-environment bucket (set via the `ASSETS_BUCKET_NAME` GitHub environment variable) | `/app-assets/<path>` via CloudFront | CloudFront `/app-assets/*` behaviour proxies to the bucket using OAC (SigV4 signing). No public S3 access needed. |
 
-The Vite-proxy row above is web-only — the mobile app talks to the same S3 buckets over their regular `https://<bucket>.s3.<region>.amazonaws.com` URL directly, no dev-server proxy involved.
+The mobile app loads `${CDN_BASE_URL}/app-assets/<path>` (`frontend-app/src/lib/env.ts`): the CloudFront domain in deployed builds (`build-android-apk.yml` and `build-ios-ipa.yml` set it), and the web Vite dev server (and its proxy) in local dev when `CDN_BASE_URL` is unset.
 
-Both apps resolve a theme-aware path at runtime — `astronaut.jpg` stored in S3 becomes `/app-assets/child_activity_game/life_ambition/astronaut_vg_dark.png` or `…_vg_light.png` depending on the active theme (mobile's `ChildActivityGame` only — see the platform note above). Avatar stage images follow the same pattern: `stage-01-dark.png` / `stage-01-light.png` (used by both web and mobile). No environment-specific URL logic lives in the component. If an image fails to load, the component falls back to an emoji/gradient tile automatically.
+Both apps resolve a theme-aware avatar stage path at runtime: `stage-01-dark.png` / `stage-01-light.png`. No environment-specific URL logic lives in the component. If an image fails to load, the splash is skipped and the page shows as normal (`StageSplash`'s `onError`).
 
 > **Note — CDN edge caching:** Local dev sends requests directly to the S3 regional endpoint in `us-east-1` — there is no CDN, no edge caching, and no geographic distribution. Only deployed CloudFront distributions serve from edge locations.
 
 ## S3 bucket folder structure
 
-Images live under the `app-assets/` prefix, organised by growth area:
+Everything lives under the `app-assets/` prefix:
 
 ```
 app-assets/
-  child_activity_game/
-    life_ambition/          astronaut_vg_dark.png,     astronaut_vg_light.png,
-                            sports_person_vg_dark.png, sports_person_vg_light.png,
-                            like_my_parents_vg_dark.png, like_my_parents_vg_light.png,
-                            super_hero_vg_dark.png,    super_hero_vg_light.png,
-                            dancer_vg_dark.png,        dancer_vg_light.png,
-                            scientist_vg_dark.png,     scientist_vg_light.png
-    self_care/              reading_vg_dark.png,       reading_vg_light.png,
-                            listening_to_music_vg_dark.png, listening_to_music_vg_light.png,
-                            being_in_nature_vg_dark.png, being_in_nature_vg_light.png,
-                            drawing_painting_vg_dark.png, drawing_painting_vg_light.png,
-                            resting_sleeping_vg_dark.png, resting_sleeping_vg_light.png,
-                            exercise_vg_dark.png,      exercise_vg_light.png
-    critical_thinking/      solving_puzzles_vg_dark.png, solving_puzzles_vg_light.png,
-                            science_experiments_vg_dark.png, science_experiments_vg_light.png,
-                            debates_arguments_vg_dark.png, debates_arguments_vg_light.png,
-                            strategy_games_vg_dark.png, strategy_games_vg_light.png,
-                            solving_mysteries_vg_dark.png, solving_mysteries_vg_light.png,
-                            inventing_things_vg_dark.png, inventing_things_vg_light.png
-    creativity/             drawing_art_vg_dark.png,   drawing_art_vg_light.png,
-                            storytelling_vg_dark.png,  storytelling_vg_light.png,
-                            making_music_vg_dark.png,  making_music_vg_light.png,
-                            building_making_vg_dark.png, building_making_vg_light.png,
-                            acting_drama_vg_dark.png,  acting_drama_vg_light.png,
-                            cooking_baking_vg_dark.png, cooking_baking_vg_light.png
-    physical_wellness/      football_soccer_vg_dark.png, football_soccer_vg_light.png,
-                            swimming_vg_dark.png,      swimming_vg_light.png,
-                            cycling_vg_dark.png,       cycling_vg_light.png,
-                            dancing_vg_dark.png,       dancing_vg_light.png,
-                            yoga_stretching_vg_dark.png, yoga_stretching_vg_light.png,
-                            running_vg_dark.png,       running_vg_light.png
-    social_skills/          helping_others_vg_dark.png, helping_others_vg_light.png,
-                            leading_a_group_vg_dark.png, leading_a_group_vg_light.png,
-                            listening_to_friends_vg_dark.png, listening_to_friends_vg_light.png,
-                            working_in_a_team_vg_dark.png, working_in_a_team_vg_light.png,
-                            making_new_friends_vg_dark.png, making_new_friends_vg_light.png,
-                            enjoying_my_own_time_vg_dark.png, enjoying_my_own_time_vg_light.png
   avatars/
+    ivy-intro.jpg            — Ivy's intro image (onboarding, both apps)
     — video stages (1, 2, 4, 7) — .mp4 only, no .png:
     stage-01-dark.mp4  stage-01-light.mp4
     stage-02-dark.mp4  stage-02-light.mp4
@@ -73,7 +37,22 @@ app-assets/
     stage-08-dark.png  stage-08-light.png
     stage-09-dark.png  stage-09-light.png
     stage-10-dark.png  stage-10-light.png
+  famous_people/
+    <Name>.png               — one per famous person on the personality profile,
+                               spaces in the name as underscores (both apps)
+  applications/              — written by CI, not by hand
+    android/
+      app-release-<timestamp>.apk   — the newest 5 kept (APKS_KEPT, build-android-apk.yml)
+      latest.json                   — names the newest APK; read by the download route
+    ios/
+      Superpower-<timestamp>.ipa    — all kept (build-ios-ipa.yml)
 ```
+
+`<timestamp>` is UTC, `YYYY-MM-DD-HH-MM-SS`.
+
+### APK download route
+
+`GET /api/v1/downloads/apk` (the shared service, parents only) reads `latest.json` and returns a presigned GET for that APK, valid 300 s, downloading as `superpower-android.apk`. With no build yet it returns `404 apk_not_available`. The shared runtime's `s3-apk` task policy allows `s3:GetObject` on `app-assets/applications/android/*` and `s3:ListBucket` on that prefix only (`infra-live-backend/terraform/services.tf`).
 
 ## Step 1 — Create and configure the local bucket (one-time)
 
@@ -122,32 +101,21 @@ This is a **dedicated bucket used only for local development**. It is never refe
 Images live directly in S3 — there is no `app-assets/` folder in this repository.
 
 1. Click on the bucket → **Objects** tab → **Create folder** → name it `app-assets` → **Create folder**
-2. Open `app-assets/` → **Create folder** → name it `child_activity_game` → **Create folder**
-3. Open `child_activity_game/` and create one subfolder for each growth area:
-   - `life_ambition`
-   - `self_care`
-   - `critical_thinking`
-   - `creativity`
-   - `physical_wellness`
-   - `social_skills`
-4. Back in `app-assets/`, create a second top-level folder named `avatars` — this holds the stage-splash images shown at points in the app's journey (`PersonalityJourney`, `LifePathway`, `GrowthAreas` on web; see `docs/frontend.md`), not the Onboarding page itself despite the "stage" numbering starting at 1.
+2. In `app-assets/`, create a folder named `avatars` — this holds Ivy's intro image and the stage-splash images shown at points in the app's journey (`PersonalityJourney`, `LifePathway`, `GrowthAreas` on web; see `docs/frontend.md`), not the Onboarding page itself despite the "stage" numbering starting at 1.
+3. In `app-assets/`, create a folder named `famous_people`.
+
+`applications/` needs no folder: CI writes it to the deployed buckets.
 
 ## Step 2 — Upload images
 
-Each activity-game image must be uploaded in two themed variants — a dark version (`_vg_dark.png`) and a light version (`_vg_light.png`). The component rewrites the base name at runtime: `astronaut.jpg` → `astronaut_vg_dark.png` or `astronaut_vg_light.png`.
+Open each folder in the S3 console, click **Upload** → **Add files**, and upload:
 
-Open each subfolder in the S3 console, click **Upload** → **Add files**, and upload both variants for each image:
-
-| Folder | Base names (upload `<name>_vg_dark.png` + `<name>_vg_light.png` for each) |
+| Folder | Files |
 |---|---|
-| `life_ambition/` | `astronaut`, `sports_person`, `like_my_parents`, `super_hero`, `dancer`, `scientist` |
-| `self_care/` | `reading`, `listening_to_music`, `being_in_nature`, `drawing_painting`, `resting_sleeping`, `exercise` |
-| `critical_thinking/` | `solving_puzzles`, `science_experiments`, `debates_arguments`, `strategy_games`, `solving_mysteries`, `inventing_things` |
-| `creativity/` | `drawing_art`, `storytelling`, `making_music`, `building_making`, `acting_drama`, `cooking_baking` |
-| `physical_wellness/` | `football_soccer`, `swimming`, `cycling`, `dancing`, `yoga_stretching`, `running` |
-| `social_skills/` | `helping_others`, `leading_a_group`, `listening_to_friends`, `working_in_a_team`, `making_new_friends`, `enjoying_my_own_time` |
+| `avatars/` | `ivy-intro.jpg` |
 | `avatars/` (video stages — .mp4 only) | `stage-01-dark.mp4`, `stage-01-light.mp4`, `stage-02-dark.mp4`, `stage-02-light.mp4`, `stage-04-dark.mp4`, `stage-04-light.mp4`, `stage-07-dark.mp4`, `stage-07-light.mp4` |
 | `avatars/` (image stages — .png only) | `stage-03-dark.png`, `stage-03-light.png`, `stage-05-dark.png`, `stage-05-light.png`, `stage-06-dark.png`, `stage-06-light.png`, `stage-08-dark.png`, `stage-08-light.png`, `stage-09-dark.png`, `stage-09-light.png`, `stage-10-dark.png`, `stage-10-light.png` |
+| `famous_people/` | `<Name>.png` for each famous person the profiles name, spaces as underscores (`First_Last.png`) |
 
 ## Step 3 — Local dev setup
 
@@ -171,7 +139,7 @@ docker compose up -d --build
 
 nginx proxies `/app-assets/*` requests directly to S3.
 
-If `ASSETS_BUCKET_NAME` is not set, image requests fall back to the emoji/gradient tile automatically — no error is thrown.
+If `ASSETS_BUCKET_NAME` is not set, the images don't load; the stage splashes are skipped and the pages still work.
 
 ---
 
@@ -185,11 +153,11 @@ Both services use the shared helper in `backend/common/uploads.py`.
 
 **Upload (all environments):** The service generates a presigned S3 form upload (5 minutes) for a new key, plus a presigned GET URL for it (`POST /api/v1/children/{id}/avatar/presign` returns `upload_url`, `upload_fields`, `avatar_key` and `avatar_url`; transform's is `POST …/transform/photos/presign`). Its signed policy pins the key and the `Content-Type` and limits the file to 5 MB, so S3 itself refuses a bigger one (APP-07). The browser POSTs the fields and then the file directly to S3, then sends the **key** back (e.g. `PATCH /api/v1/children/{id}` with `avatar_key`). The service accepts only a key under that child's prefix for that kind of photo, and checks with `HeadObject` that the object exists, is an allowed image and is at most 5 MB (checked again, whatever S3 was told); a refused object is deleted, and one never saved is swept after a day (`backend/common/upload_tracking.py`). `PutObject` never requires public bucket access.
 
-**Display (all environments):** MongoDB stores only the S3 key (`uploads/...`). Each API read returns an **S3 presigned GET URL** (`https://{bucket}.s3.{region}.amazonaws.com/uploads/...?X-Amz-...`, `UPLOADS_URL_TTL_SECONDS`, default 1 h) signed with the service's own AWS credentials (EDGE-05, see [infra-operations.md](infra-operations.md#photo-urls-edge-05)). Deployed buckets have **all four Block Public Access settings ON** and no bucket policy. Photos never go through CloudFront.
+**Display (all environments):** MongoDB stores only the S3 key (`uploads/...`). Each API read returns an **S3 presigned GET URL** (`https://{bucket}.s3.{region}.amazonaws.com/uploads/...?X-Amz-...`, `UPLOADS_URL_TTL_SECONDS`, default 1 h) signed with the service's own AWS credentials (EDGE-05, see [infra-operations.md](infra-operations.md#photo-urls-edge-05)). Deployed buckets have **all four Block Public Access settings ON** and only Terraform's HTTPS-only bucket policy (`infra-live-backend/terraform/s3.tf`, TF-05). Photos never go through CloudFront.
 
 ### Local dev (Moto)
 
-Nothing to create in AWS: the compose stack's children and transform services (and their workers) call Moto for S3, with Moto's dummy credentials. Moto is the compose `moto` service, and `moto-setup` creates the buckets (and the event topics and queues) on every `docker compose up`, before the services start.
+Nothing to create in AWS: the compose stack's children and transform services (and their workers) call Moto for S3, with Moto's dummy credentials. The shared service uses S3 too (the assets bucket, for the APK link): in test mode `.env.test` sets `ASSETS_BUCKET_NAME` to a Moto bucket (`person-local-assets-bucket`), which `scripts/local-aws-setup.py` creates. Moto is the compose `moto` service, and `moto-setup` creates the buckets (and the event topics and queues) on every `docker compose up`, before the services start.
 
 `scripts/local-aws-setup.py` creates the uploads bucket in Moto with a CORS rule for the local frontend origins, so the browser can post to a presigned URL. That's the test mode; in manual mode the photos go to a real bucket instead ([Manual and test modes](getting-started.md#manual-and-test-modes); its policy, CORS and setup are in [local/aws-manual](../local/aws-manual/README.md)). The keys involved (`.env.test` sets the Moto values):
 
@@ -202,17 +170,17 @@ LOCAL_S3_PUBLIC_URL=http://localhost:5050        # what presigned URLs point at;
 
 Compose passes `LOCAL_S3_URL` to the services as `AWS_ENDPOINT_URL_S3` (S3 alone; `LOCAL_MOTO_URL`, as `AWS_ENDPOINT_URL`, is SNS, SQS and the rest) and `LOCAL_S3_PUBLIC_URL` as `AWS_PUBLIC_ENDPOINT_URL`, so the browser on the same machine can open the presigned URLs. Both empty, the services and the URLs use the regional S3 endpoint.
 
-In ECS (dev/stg/prod) no AWS keys are set — the ECS task role provides credentials. Those role credentials sign both the PUT (upload) and GET (view) URLs; the role has `s3:PutObject` and `s3:GetObject` on the uploads bucket.
+In ECS (dev/sbx/stg/prod) no AWS keys are set — the ECS task role provides credentials. Those role credentials sign both the presigned POST (upload) and GET (view) URLs. The role's `s3-uploads` policy allows `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on the service's own prefix, `s3:ListBucket` on that prefix and `s3:GetBucketLocation` (`infra-live-backend/terraform/services.tf`). children has only `uploads/*/*/avatar/*`, transform only `uploads/*/*/ninety-day-plan/*`.
 
-> **Production:** For deployed environments (dev/stg/prod), CORS is managed automatically by Terraform (`infra-live-backend/terraform/s3.tf`) — `AllowedOrigins` is set to the CloudFront app domain. Deployed environments get their CSP from CloudFront's response headers policy (`infra-live-edge/terraform/response_headers.tf`), not nginx: `img-src` and `connect-src` list each active backend region's uploads bucket (the presigned URLs), built from the backend regions, so a new region is covered once the edge stack is applied with it. The nginx CSP in `frontend/nginx.conf` and `frontend/nginx.conf.template` applies only to the local Docker stack and the frontend container. Like prod's, it lists one exact uploads origin, which `frontend/nginx-start.sh` builds: Moto's (`LOCAL_S3_PUBLIC_URL`) in test mode, else `https://<UPLOADS_BUCKET_NAME>.s3.<AWS_REGION>.amazonaws.com`.
+> **Production:** For deployed environments (dev/sbx/stg/prod), CORS is managed automatically by Terraform (`infra-live-backend/terraform/s3.tf`) — `AllowedOrigins` is set to the CloudFront app domain. Deployed environments get their CSP from CloudFront's response headers policy (`infra-live-edge/terraform/response_headers.tf`), not nginx: `img-src` and `connect-src` list each active backend region's uploads bucket (the presigned URLs), built from the backend regions, so a new region is covered once the edge stack is applied with it. The nginx CSP in `frontend/nginx.conf` and `frontend/nginx.conf.template` applies only to the local Docker stack and the frontend container. Like prod's, it lists one exact uploads origin, which `frontend/nginx-start.sh` builds: Moto's (`LOCAL_S3_PUBLIC_URL`) in test mode, else `https://<UPLOADS_BUCKET_NAME>.s3.<AWS_REGION>.amazonaws.com`.
 
 Objects are stored as `uploads/<location>/<child_id>/<kind>/<uuid>.<ext>`, where `<kind>` is `avatar` or `ninety-day-plan` (`Uploads.new_key()` in `backend/common/uploads.py` always leads with the user's sharding `location` value — e.g. `eu` for a user registered from Germany, assigned from their country at registration — not the AWS region). S3 creates the prefixes on first upload; no folder needs creating.
 
 ### Deployed bucket setup (one-time, per environment)
 
-For deployed environments (dev/stg/prod), the uploads bucket is also created manually but all access control is managed by Terraform — **do not** relax Block Public Access or add a bucket policy manually. After creating the bucket:
+For deployed environments (dev/sbx/stg/prod), the uploads bucket is also created manually but all access control is managed by Terraform — **do not** relax Block Public Access or add a bucket policy manually. After creating the bucket:
 
-1. Create the bucket in `ap-south-1` with all Block Public Access settings **ON** (the default)
-2. Add the bucket name to the `UPLOADS_BUCKET_NAMES` GitHub environment **variable** (a JSON map, e.g. `{"ap-south-1": "<bucket>"}`; used by `terraform-live-backend.yml` and `terraform-live-edge.yml`, see [ci-cd.md](ci-cd.md))
-3. Apply `infra-live-backend` — sets up CORS (for the presigned form POST), lifecycle, and IAM (`s3:PutObject` and `s3:GetObject` for presigned URL generation)
-4. Apply `infra-live-edge` — adds the bucket's host to the CSP `connect-src` so the browser may PUT to it
+1. Create one uploads bucket per backend region with all Block Public Access settings **ON** (the default). stg/prod run in `ap-south-1` only; dev/sbx need one in each region they apply
+2. Add each bucket name to the `UPLOADS_BUCKET_NAMES` GitHub environment **variable** (a JSON map of region to bucket, e.g. `{"ap-south-1": "<bucket>"}`; used by `terraform-live-backend.yml` and `terraform-live-edge.yml`, see [ci-cd.md](ci-cd.md))
+3. Apply `infra-live-backend` — sets up CORS (for the presigned form POST), lifecycle, the HTTPS-only bucket policy, and IAM (the `s3-uploads` policy above)
+4. Apply `infra-live-edge` — adds the bucket's host to the CSP `connect-src` (the browser POSTs to it) and `img-src` (it shows the presigned GET URLs)

@@ -140,7 +140,7 @@ export default function KidsMode() {
           onHome={home}
           onToggleReadAloud={toggleTts}
         />
-        <main key={area} className="kids-enter-up px-4 pb-12 pt-6 sm:px-7">
+        <main key={area} className="kids-enter-up px-4 pt-6 pb-12 sm:px-7">
           {/* A failed read first: without the activity every circle would look locked. */}
           {kid.isLoadingError || !kid.activity ? (
             <div className="kids-card mx-auto max-w-xl text-center">

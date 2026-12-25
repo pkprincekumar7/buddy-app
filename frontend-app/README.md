@@ -1,6 +1,6 @@
 # Superpower — React Native Frontend
 
-React Native 0.88.1 / Expo 58 mobile app (Android & iOS), with Reanimated 4.7.
+React Native 0.89.1 / Expo 59 mobile app (Android & iOS), with Reanimated 4.8.
 
 > **Working directory convention:** Every terminal command in this file assumes your current directory is the repo root (`buddy-app/`). If you just cloned the repo, run `cd buddy-app` first and stay there.
 
@@ -68,7 +68,7 @@ The app is a phone-width port of the web app in `frontend/` — same pages, flow
 | Homebrew       | any (macOS only)            | `brew --version`      |
 | Android Studio | Hedgehog (2023.1) or newer  | —                     |
 | Xcode          | 26.4 or newer (macOS only)  | `xcodebuild -version` |
-| CocoaPods      | 1.16.x (macOS only, see Gemfile) | `pod --version`  |
+| CocoaPods      | 1.16.x (macOS only, see `ios/Podfile.lock`) | `pod --version`  |
 
 ---
 
@@ -452,7 +452,7 @@ cd frontend-app/android
 Output:
 
 ```
-frontend-app/android/app/build/outputs/apk/release/app-release.apk
+frontend-app/android/app/build/outputs/apk/release/app-arm64-v8a-release.apk
 ```
 
 ---
@@ -488,7 +488,7 @@ Xcode → Settings (⌘,) → Platforms → click + → iOS → Download
 Xcode → Preferences (⌘,) → Components → download iOS simulator
 ```
 
-Download **iOS 26.3** (or the latest available, ~7 GB). Wait for the download to complete before running the app.
+Download the newest iOS runtime your Xcode offers (iOS 27.x with Xcode 27.3, ~7 GB). Wait for the download to complete before running the app.
 
 Verify a simulator is available:
 
@@ -710,7 +710,7 @@ Two workflow files build and publish the mobile app to S3:
 | Build Android APK | `.github/workflows/build-android-apk.yml` | `ubuntu-latest`         | `.apk` |
 | Build iOS IPA     | `.github/workflows/build-ios-ipa.yml`     | `xcode-27` (Xcode 27.3) | `.ipa` |
 
-Both are triggered manually from **GitHub → Actions → select workflow → Run workflow**, and require choosing an environment (`dev`, `stg`, or `prod`). The built artifact is uploaded both as a **GitHub Actions artifact** (retained 14 days) and pushed to the **S3 backend bucket**. A `prod` run is refused unless it's started from the default branch (`main`), since the Android one replaces the APK parents download; CI status isn't checked. The release APK is arm64-v8a only (Play requires 64-bit).
+Both are triggered manually from **GitHub → Actions → select workflow → Run workflow**, and require choosing an environment (`dev`, `sbx`, `stg`, or `prod`). The built artifact is uploaded both as a **GitHub Actions artifact** (retained 14 days) and pushed to the **S3 backend bucket**. A `prod` run is refused unless it's started from the default branch (`main`), since the Android one replaces the APK parents download; CI status isn't checked. The release APK is arm64-v8a only (Play requires 64-bit).
 
 ---
 
@@ -718,7 +718,7 @@ Both are triggered manually from **GitHub → Actions → select workflow → Ru
 
 Before running either workflow, configure variables (and, for iOS, secrets) in each GitHub environment. Go to **GitHub repository → Settings → Environments → select environment → Add variable** (or **Add secret**).
 
-Environments used: `dev`, `stg`, `prod`. Each environment needs its own copy of the values below.
+Environments used: `dev`, `sbx`, `stg`, `prod`. Each environment needs its own copy of the values below.
 
 ---
 
@@ -741,7 +741,7 @@ prod  →  https://{SUBDOMAIN}.{DOMAIN_NAME}              e.g. https://superpowe
 other →  https://{SUBDOMAIN}-{env}.{DOMAIN_NAME}        e.g. https://superpower-dev.learning-dev.com
 ```
 
-This value is written into `frontend-app/.env` as both `API_URL` and `CDN_BASE_URL` at the start of every workflow run. The iOS workflow additionally writes `IOS_CLIENT_ID` (required for Google Sign-In on iOS).
+This value is written into `frontend-app/.env` as both `API_URL` and `CDN_BASE_URL` at the start of every workflow run. The iOS workflow additionally writes `IOS_CLIENT_ID`, which it requires (for Google Sign-In on iOS, once it's turned on there; see [Google Sign-In Setup](#google-sign-in-setup)).
 
 ---
 
@@ -751,12 +751,14 @@ The current release build uses the **debug keystore** for signing (suitable for 
 
 For Play Store submission in the future, replace the debug keystore with a production keystore and add these secrets:
 
-| Secret                 | Description                                       |
-| ---------------------- | ------------------------------------------------- |
-| `KEYSTORE_FILE_BASE64` | Base64-encoded `.jks` release keystore            |
-| `KEYSTORE_PASSWORD`    | Keystore store password                           |
-| `KEY_ALIAS`            | Key alias inside the keystore (e.g. `superpower`) |
-| `KEY_PASSWORD`         | Key password                                      |
+| Secret                      | Description                                       |
+| --------------------------- | ------------------------------------------------- |
+| `ANDROID_KEYSTORE_BASE64`   | Base64-encoded `.jks` release keystore            |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore store password                           |
+| `ANDROID_KEY_ALIAS`         | Key alias inside the keystore (e.g. `superpower`) |
+| `ANDROID_KEY_PASSWORD`      | Key password                                      |
+
+These are the names the comment in `build-android-apk.yml` (above "Build release APK") uses.
 
 See [Build a Release APK](#build-a-release-apk) for keystore generation instructions.
 
@@ -869,7 +871,7 @@ Ad Hoc distribution requires each test device's UDID to be registered:
 
 1. Go to the **GitHub repository → Actions** tab
 2. Select **Build Android APK** or **Build iOS IPA** from the left sidebar
-3. Click **Run workflow** → choose environment (`dev`, `stg`, or `prod`) → **Run workflow**
+3. Click **Run workflow** → choose environment (`dev`, `sbx`, `stg`, or `prod`) → **Run workflow**
 
 Approximate build times:
 
@@ -893,7 +895,7 @@ superpower-android-{env}-{git-sha}
 superpower-ios-{env}-{git-sha}
 ```
 
-**S3** (permanent, timestamped):
+**S3** (timestamped; Android keeps the newest 5 APKs, `APKS_KEPT` in `build-android-apk.yml`, and `latest.json` points to the newest; iOS keeps every IPA):
 
 ```
 s3://{ASSETS_BUCKET_NAME}/app-assets/applications/android/app-release-YYYY-MM-DD-HH-MM-SS.apk
@@ -958,7 +960,7 @@ Create a role with the following trust policy (replace `YOUR_ORG` and `buddy-app
 
 **3 — Attach a permissions policy**
 
-The role needs at minimum:
+The role needs at minimum (the Android run also lists the APKs and deletes all but the newest 5):
 
 ```json
 {
@@ -966,8 +968,14 @@ The role needs at minimum:
   "Statement": [
     {
       "Effect": "Allow",
-      "Action": "s3:PutObject",
+      "Action": ["s3:PutObject", "s3:DeleteObject"],
       "Resource": "arn:aws:s3:::{ASSETS_BUCKET_NAME}/app-assets/applications/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::{ASSETS_BUCKET_NAME}",
+      "Condition": { "StringLike": { "s3:prefix": "app-assets/applications/android/*" } }
     }
   ]
 }
@@ -1012,13 +1020,13 @@ Managed by `react-native-config`. File location: `frontend-app/.env`
 
 ## Google Sign-In Setup
 
-Google Sign-In works on both Android and iOS via `@react-native-google-signin/google-signin`. The JS code is already wired up. The steps below are a one-time registration in Google Cloud Console.
+Google Sign-In works on **Android** via `@react-native-google-signin/google-signin`. On iOS the button is hidden in every build for now (`GOOGLE_SUPPORTED` in `src/screens/Login.tsx`), so the iOS steps below (3 and 5) only prepare for turning it on there; `build-ios-ipa.yml` already requires `IOS_CLIENT_ID`. The JS code is already wired up. The steps below are a one-time registration in Google Cloud Console.
 
 ### How it works
 
 - The app is configured with a **Web OAuth Client ID** (`GOOGLE_CLIENT_ID` in `.env`), used by both platforms so the backend can verify the `idToken` server-side.
 - **Android** additionally requires an **Android OAuth Client ID** registered for each signing certificate's SHA-1 fingerprint. Google uses this to authorise the APK at runtime — you do not reference it in code.
-- **iOS** additionally requires an **iOS OAuth Client ID** (`IOS_CLIENT_ID` in `.env`) registered for the app's Bundle ID. This is passed as `iosClientId` in `GoogleSignin.configure()` at app startup. There's no built-in fallback ID: without `IOS_CLIENT_ID`, `App.tsx` skips `configure()` on iOS (the Sign-In button is hidden there), so set it to use Google Sign-In on iOS.
+- **iOS** additionally requires an **iOS OAuth Client ID** (`IOS_CLIENT_ID` in `.env`) registered for the app's Bundle ID. This is passed as `iosClientId` in `GoogleSignin.configure()` at app startup. There's no built-in fallback ID: without `IOS_CLIENT_ID`, `App.tsx` skips `configure()` on iOS. The Sign-In button is hidden on iOS either way, so nothing there calls sign-in yet.
 - On sign-in, the native sheet returns an `idToken` which is sent to the backend's `/api/v1/auth/google` endpoint for verification.
 
 ---
@@ -1073,7 +1081,7 @@ Do this once for the debug keystore, and again later for the release keystore.
 
 ### Step 3 — Create an iOS OAuth Client ID in Google Cloud Console
 
-iOS requires its own Client ID registered against the app's Bundle ID. Without it, the app crashes with `RNGoogleSignin: failed to determine clientID`.
+iOS needs its own Client ID registered against the app's Bundle ID. The button is hidden on iOS for now, so this prepares for turning it on there (and `build-ios-ipa.yml` requires the value).
 
 1. Go to [console.cloud.google.com](https://console.cloud.google.com) → **APIs & Services → Credentials**
 2. Click **Create Credentials → OAuth Client ID**
@@ -1102,7 +1110,7 @@ Add the iOS Client ID you copied in Step 3:
 IOS_CLIENT_ID=491922250866-xxxxxxxxxxxxxxxxxxxx.apps.googleusercontent.com
 ```
 
-> `GOOGLE_CLIENT_ID` and `IOS_CLIENT_ID` are different values. Both are required — `GOOGLE_CLIENT_ID` for backend token verification on both platforms, `IOS_CLIENT_ID` for the native iOS sign-in sheet only.
+> `GOOGLE_CLIENT_ID` and `IOS_CLIENT_ID` are different values. `GOOGLE_CLIENT_ID` is for backend token verification; `IOS_CLIENT_ID` is for the native iOS sign-in sheet only, once it's turned on there.
 
 ---
 
@@ -1143,7 +1151,6 @@ adb reverse tcp:8088 tcp:8088
 | ---------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Sign-in sheet does not appear                        | Native module not linked                                          | Full rebuild (Step 6)                                                                                                           |
 | `DEVELOPER_ERROR` / error code 10 (Android)          | SHA-1 not registered, wrong package name, or wrong Client ID type | Re-check Steps 1–2 and 4; ensure SHA-1 is registered for the **debug** keystore and `GOOGLE_CLIENT_ID` is the **Web** client ID |
-| `RNGoogleSignin: failed to determine clientID` (iOS) | `IOS_CLIENT_ID` not set in `.env`                                 | Follow Step 3 to create an iOS OAuth Client ID, add to `.env` as `IOS_CLIENT_ID`, then rebuild with `yarn ios`                  |
 | `SIGN_IN_CANCELLED`                                  | User dismissed the sheet                                          | No action needed                                                                                                                |
 | `PLAY_SERVICES_NOT_AVAILABLE`                        | Emulator image has no Play Services                               | Use a Play Store system image in Android Studio (e.g. Pixel 7 API 34 with Google Play)                                          |
 | "Google sign-in is not configured on the server"     | Backend `GOOGLE_CLIENT_ID` not set                                | Set `GOOGLE_CLIENT_ID` in the backend environment and redeploy                                                                  |
@@ -1300,7 +1307,7 @@ adb shell am start -n com.superpowerapp/.MainActivity
 
 ### `react-native-worklets library not found`
 
-Reinstall the packages (`react-native-worklets` is pinned in `package.json`, 0.13.0):
+Reinstall the packages (`react-native-worklets` is pinned in `package.json`, 0.14.2):
 
 ```bash
 cd frontend-app

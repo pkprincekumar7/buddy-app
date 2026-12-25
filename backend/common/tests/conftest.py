@@ -19,6 +19,8 @@ import pytest
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
 
+from common.mongo import MongoClient
+
 MONGO_URI = os.environ.get("MONGODB_TEST_URI")
 
 Body = Callable[[AsyncDatabase[dict[str, Any]], AsyncMongoClient[dict[str, Any]]], Awaitable[Any]]
@@ -47,7 +49,7 @@ def mongo_run() -> Callable[[Body], Any]:
 
     def run(body: Body) -> Any:
         async def main() -> Any:
-            client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(
+            client: AsyncMongoClient[dict[str, Any]] = MongoClient(
                 MONGO_URI, serverSelectionTimeoutMS=5000, tz_aware=True
             )
             db = client[f"common_test_{uuid.uuid4().hex[:12]}"]

@@ -6,7 +6,7 @@ appId: com.superpowerapp
 # The menu lists the children once they load.
 - extendedWaitUntil:
     visible: Asha, .*
-    timeout: 15000
+    timeout: 30000
 - tapOn: Asha, .*
 - extendedWaitUntil:
     visible:

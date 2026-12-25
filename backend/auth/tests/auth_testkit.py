@@ -41,6 +41,7 @@ from common.authz import AuthzConfig
 from common.events import topology
 from common.internal_client import InternalClient, ServiceTokenSigner, ServiceTokenVerifier
 from common.limiter import RateLimits
+from common.mongo import MongoClient
 
 MONGO_URI = os.environ.get("MONGODB_TEST_URI")
 REDIS_URL = os.environ.get("REDIS_URL")
@@ -308,7 +309,7 @@ async def _running(
     async def resolve(host: str, port: int) -> list[str]:
         return ["10.0.0.7"]
 
-    client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri, tz_aware=True)
+    client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri, tz_aware=True)
     runtime = Runtime(
         settings=settings(db_name, mongo_uri, EMAIL_HMAC_PEPPER=peppers, **extra),
         client=client,

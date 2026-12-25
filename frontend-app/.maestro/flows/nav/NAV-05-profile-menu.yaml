@@ -13,28 +13,28 @@ appId: com.superpowerapp
 - tapOn: Your profile
 - extendedWaitUntil:
     visible: Sign out
-    timeout: 10000
+    timeout: 30000
 - assertVisible: Test Parent
 # A tap outside the panel closes it.
 - tapOn:
     point: 50%,90%
 - extendedWaitUntil:
     notVisible: Sign out
-    timeout: 10000
+    timeout: 30000
 - tapOn: Your profile
 - tapOn: Account settings
 - extendedWaitUntil:
     visible: parent@example\.test
-    timeout: 20000
+    timeout: 30000
 - tapOn: Your profile
 - tapOn: Home
 - extendedWaitUntil:
     visible: Continue Your Journey
-    timeout: 20000
+    timeout: 30000
 - tapOn: Your profile
 - tapOn: Sign out
 - extendedWaitUntil:
     visible:
       id: login-email
-    timeout: 20000
+    timeout: 30000
 - runFlow: ../../subflows/finish.yaml

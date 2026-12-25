@@ -25,7 +25,7 @@ appId: com.superpowerapp
     visible:
       text: Remove f\*\*\*@example\.test
       index: 1
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

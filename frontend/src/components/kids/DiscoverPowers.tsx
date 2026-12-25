@@ -48,11 +48,11 @@ export default function DiscoverPowers({
           <span className="truncate">Hey {firstName}, your superpowers are here!</span>
           <span className="kids-twinkle [animation-delay:0.5s]" aria-hidden="true" />
         </p>
-        <h1 className="mt-3.5 text-balance font-orbitron text-[clamp(28px,4vw,44px)] font-bold leading-[1.08] tracking-[0.02em] text-kids-heading md:text-[clamp(34px,4.8vw,53px)]">
+        <h1 className="mt-3.5 font-orbitron text-[clamp(28px,4vw,44px)] leading-[1.08] font-bold tracking-[0.02em] text-balance text-kids-heading md:text-[clamp(34px,4.8vw,53px)]">
           You are <span className="kids-glow-word">The {powers.style}</span>
         </h1>
         {powers.style_line && (
-          <p className="mx-auto mt-3 max-w-[540px] text-pretty text-[17px] font-semibold leading-snug text-kids-subtle md:text-xl">
+          <p className="mx-auto mt-3 max-w-[540px] text-[17px] leading-snug font-semibold text-pretty text-kids-subtle md:text-xl/7">
             {powers.style_line}
           </p>
         )}

@@ -16,16 +16,16 @@ appId: com.superpowerapp
 - tapOn: Back to parent view
 - extendedWaitUntil:
     visible: Tap the core to enter the zone
-    timeout: 20000
+    timeout: 30000
 - assertVisible: Start Over
 - tapOn: Your profile
 - extendedWaitUntil:
     visible: Ben, .*
-    timeout: 15000
+    timeout: 30000
 - tapOn: Ben, .*
 - extendedWaitUntil:
     visible: Tell us about your child
-    timeout: 20000
+    timeout: 30000
 - assertVisible:
     id: page-child-name
     text: Ben

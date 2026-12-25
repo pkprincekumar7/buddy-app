@@ -11,11 +11,11 @@ appId: com.superpowerapp
     id: circle-start-again
 - extendedWaitUntil:
     visible: Delete Asha's journey\?
-    timeout: 10000
+    timeout: 30000
 - tapOn: Yes, delete
 - extendedWaitUntil:
     visible: Preparing Children to Unlock Their Super Powers
-    timeout: 20000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

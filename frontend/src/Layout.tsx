@@ -177,7 +177,7 @@ export default function Layout({ children, currentPageName }: LayoutProps) {
             {/* Logo */}
             <Link to={createPageUrl('Home')} className="flex items-center gap-2.5">
               <div
-                className="orb-cyan-gradient h-8 w-8 flex-shrink-0 rounded-full"
+                className="orb-cyan-gradient h-8 w-8 shrink-0 rounded-full"
                 style={{ boxShadow: '0 0 16px rgb(var(--constellation-cyan-rgb) / .7)' }}
               />
               {/*
@@ -187,7 +187,7 @@ export default function Layout({ children, currentPageName }: LayoutProps) {
                 block being hidden.
               */}
               <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2.5">
-                <span className="whitespace-nowrap font-orbitron text-sm font-black leading-none tracking-[0.06em] text-sidebar-foreground">
+                <span className="font-orbitron text-sm leading-none font-black tracking-[0.06em] whitespace-nowrap text-sidebar-foreground">
                   SUPERPOWER
                 </span>
                 {circleLabel && (
@@ -203,7 +203,7 @@ export default function Layout({ children, currentPageName }: LayoutProps) {
                       // here the header sits outside each page's root element, so
                       // without this it falls back to the Tailwind sans stack and
                       // this chip alone renders in the wrong typeface.
-                      className="whitespace-nowrap font-rajdhani leading-none"
+                      className="font-rajdhani leading-none whitespace-nowrap"
                       style={{
                         fontWeight: 700,
                         fontSize: 11,
@@ -289,7 +289,7 @@ export default function Layout({ children, currentPageName }: LayoutProps) {
                     <div
                       role="dialog"
                       aria-label="User profile"
-                      className="profile-panel absolute right-0 top-full z-50 mt-2 w-72"
+                      className="profile-panel absolute top-full right-0 z-50 mt-2 w-72"
                     >
                       <ReturnFocus />
                       <p className="profile-heading">Signed-in profile</p>
@@ -297,7 +297,7 @@ export default function Layout({ children, currentPageName }: LayoutProps) {
                       {childView ? (
                         <>
                           {/* Child view: only the child, and the way back to parent view. */}
-                          <div className="profile-row profile-row-selected">
+                          <div className="profile-row-selected profile-row">
                             {viewChild ? (
                               <ChildAvatar child={viewChild} />
                             ) : (
@@ -330,7 +330,7 @@ export default function Layout({ children, currentPageName }: LayoutProps) {
                       ) : (
                         <>
                           {/* The signed-in parent: the profile this view belongs to. */}
-                          <div className="profile-row profile-row-selected">
+                          <div className="profile-row-selected profile-row">
                             <span className="avatar-dot avatar-dot-parent h-7 w-7 text-xs">
                               {profileInitial}
                             </span>

@@ -11,8 +11,8 @@ Only metrics an alarm or a scaling policy needs, 20 per environment per region:
 They don't go through the OpenTelemetry collector, so losing it loses traces, not scaling
 or alarms. Each service publishes to its own namespace, `Superpower/<service>`, which its
 task role is limited to (the `cloudwatch:namespace` condition). The only dimension is
-`Environment` (dev, sbx and stg share an account, as today's `Superpower/Worker` metrics
-do): never a user or child id.
+`Environment` (each environment has its own account, so it is there for the dashboards and
+alarms that name it): never a user or child id.
 """
 
 from __future__ import annotations

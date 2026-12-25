@@ -25,7 +25,7 @@ export default function KidsHeader({
           type="button"
           onClick={onHome}
           aria-label="Back to home"
-          className="kids-btn kids-btn-off h-10 pl-4 pr-[22px] text-sm md:text-base"
+          className="kids-btn kids-btn-off h-10 pr-[22px] pl-4 text-sm md:text-base"
         >
           {/* The prototype's house: a roof and walls, no door. */}
           <svg
@@ -48,7 +48,7 @@ export default function KidsHeader({
             aria-hidden="true"
             className="kids-glow-dot h-2.5 w-2.5 rounded-full bg-kids-area"
           />
-          <span className="font-orbitron text-sm font-black uppercase tracking-[0.08em] text-kids-text">
+          <span className="font-orbitron text-sm font-black tracking-[0.08em] text-kids-text uppercase">
             {areaName}
           </span>
         </div>

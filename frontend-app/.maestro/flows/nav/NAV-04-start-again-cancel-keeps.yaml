@@ -13,11 +13,11 @@ appId: com.superpowerapp
     id: circle-start-again
 - extendedWaitUntil:
     visible: Delete Asha's journey\?
-    timeout: 10000
+    timeout: 30000
 - tapOn: Cancel
 - extendedWaitUntil:
     notVisible: Delete Asha's journey\?
-    timeout: 10000
+    timeout: 30000
 - waitForAnimationToEnd
 - assertVisible:
     id: circle-start-again

@@ -141,5 +141,6 @@ moment the gap is fixed (then remove the `test.fail`).
 
 ## Scenarios (smoke)
 
-`smoke.spec.ts`: one test per scenario in `data/scenarios.ts`, so a scenario that stops
-matching what the app reads fails first.
+`smoke.spec.ts`: a test for each scenario in `data/scenarios.ts` but `twoChildren` (which the flow
+specs use), two for `everythingDone`, so a scenario that stops matching what the app reads fails
+first.

@@ -14,4 +14,5 @@ tags:
 - scrollUntilVisible:
     element: Continue with Child 10
     direction: DOWN
+    timeout: 60000
 - runFlow: ../../subflows/finish.yaml

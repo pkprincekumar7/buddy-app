@@ -4,16 +4,16 @@ All resources are provisioned by four Terraform modules:
 
 | Module | Directory | Region |
 |--------|-----------|--------|
-| **Backend** | `infra-live-backend/terraform/` | Applied once **per region** — `ap-south-1`, `eu-west-1`, `us-east-1` (`var.aws_region`, chosen per apply). The tables below describe **one region's application**; see the multi-region note in the Summary section for how totals scale as more regions are added. |
+| **Backend** | `infra-live-backend/terraform/` | Applied once **per region** (`var.aws_region`, chosen per apply). dev/sbx: any of `ap-south-1`, `eu-west-1`, `us-east-1`. stg/prod: `ap-south-1` only (`shared/routing.json` `served_from`, DEC-01; `variables.tf` refuses another region). The tables below describe **one region's application**; see the multi-region note in the Summary section for how totals scale as more regions are added. |
 | **Edge** | `infra-live-edge/terraform/` | `us-east-1` (hardcoded — CloudFront, WAF, and ACM global certificates require this region). One shared distribution per environment, covering every active backend region. |
 | **Frontend** | `infra-live-frontend/terraform/` | `us-east-1` |
-| **Scheduler** | `infra-live-scheduler/terraform/` | `us-east-1` (`var.aws_region`, defaults to `us-east-1`) — one application per environment, independent of which backend regions are active |
+| **Scheduler** | `infra-live-scheduler/terraform/` | `us-east-1` (`var.aws_region`, defaults to `us-east-1`) — one application per environment, dev/sbx/stg only (no prod: prod is never started or stopped on a schedule, `terraform-live-scheduler.yml`), independent of which backend regions are active |
 
 Legend: ✅ Created &nbsp; ❌ Skipped
 
 ---
 
-## Backend Module — one region's application (`ap-south-1` / `eu-west-1` / `us-east-1`)
+## Backend Module — one region's application (dev/sbx: `ap-south-1` / `eu-west-1` / `us-east-1`; stg/prod: `ap-south-1`)
 
 ### Networking
 
@@ -65,7 +65,7 @@ The stack runs **18 runtimes** (`services.tf`): 9 HTTP services (auth, users, ch
 
 | Resource | AWS Type | dev | sbx | stg | prod |
 |----------|----------|:---:|:---:|:---:|:----:|
-| Internal ALB | `aws_lb` | ✅ | ✅ | ✅ | ✅ |
+| ALB: internet-facing, in the public subnets; reachable only from CloudFront's origin-facing prefix list ("internal" is only its DNS name) | `aws_lb` | ✅ | ✅ | ✅ | ✅ |
 | ALB Target Group (per HTTP service) | `aws_lb_target_group` | ✅ | ✅ | ✅ | ✅ |
 | ALB HTTPS Listener | `aws_lb_listener` | ✅ | ✅ | ✅ | ✅ |
 | ALB Listener Rules (one per `shared/service-routes.json` rule, plus the fixed 404 at 50000) | `aws_lb_listener_rule` | ✅ | ✅ | ✅ | ✅ |
@@ -83,10 +83,22 @@ The stack runs **18 runtimes** (`services.tf`): 9 HTTP services (auth, users, ch
 | Subnet Group | `aws_elasticache_subnet_group` | ✅ | ✅ | ✅ | ✅ |
 | Parameter Group | `aws_elasticache_parameter_group` | ✅ | ✅ | ✅ | ✅ |
 | Replication Group | `aws_elasticache_replication_group` | ✅ Valkey 8.0 `cache.t4g.micro` ×0 replicas | ✅ Valkey 8.0 `cache.t4g.micro` ×0 replicas | ✅ Valkey 8.0 `cache.t4g.small` ×0 replicas | ✅ Valkey 8.0 `cache.t4g.medium` ×1 replica, multi-AZ |
-| RBAC User (per service, IAM authentication) and a disabled default user | `aws_elasticache_user` | ✅ | ✅ | ✅ | ✅ |
-| RBAC User Group | `aws_elasticache_user_group` | ✅ | ✅ | ✅ | ✅ |
+| RBAC User (per service, IAM authentication); no default user | `aws_elasticache_user` | ✅ | ✅ | ✅ | ✅ |
+| RBAC User Group (the services' users only) | `aws_elasticache_user_group` | ✅ | ✅ | ✅ | ✅ |
 | ElastiCache Security Group | `aws_security_group` | ✅ | ✅ | ✅ | ✅ |
 | ElastiCache SG Ingress: from each service runtime (not the collector) | `aws_vpc_security_group_ingress_rule` | ✅ | ✅ | ✅ | ✅ |
+
+### Atlas PrivateLink (`atlas.tf`, DEC-02)
+
+Created when `atlas_project_id` (the `ATLAS_PROJECT_ID` variable) is set: stg and prod, which must set it. dev/sbx (Atlas M0, no PrivateLink) leave it empty.
+
+| Resource | AWS Type | dev | sbx | stg | prod |
+|----------|----------|:---:|:---:|:---:|:----:|
+| Atlas endpoint service (this region) | `mongodbatlas_privatelink_endpoint` | ❌ | ❌ | ✅ | ✅ |
+| Atlas Endpoint Security Group | `aws_security_group` | ❌ | ❌ | ✅ | ✅ |
+| Atlas Endpoint SG Ingress: 1024–65535 from the internal-callers group | `aws_vpc_security_group_ingress_rule` | ❌ | ❌ | ✅ | ✅ |
+| Atlas Interface Endpoint (private subnets) | `aws_vpc_endpoint` | ❌ | ❌ | ✅ | ✅ |
+| Atlas accepts the endpoint | `mongodbatlas_privatelink_endpoint_service` | ❌ | ❌ | ✅ | ✅ |
 
 ### Events (SNS / SQS)
 
@@ -99,7 +111,7 @@ From `backend/common/events/catalogue.json`, for the 9 services only (`modules/e
 | Queue + DLQ (per consuming service) | `aws_sqs_queue` | ✅ | ✅ | ✅ | ✅ |
 | Queue Policy + Redrive Allow Policy (per consuming service) | `aws_sqs_queue_policy` / `aws_sqs_queue_redrive_allow_policy` | ✅ | ✅ | ✅ | ✅ |
 | Subscription (per consumer and producer topic, filtered on `event_type`) | `aws_sns_topic_subscription` | ✅ | ✅ | ✅ | ✅ |
-| Alarms: DLQ depth, oldest message age (per queue) | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ❌ | ✅ |
+| Alarms: DLQ depth, oldest message age (per queue) | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
 
 ### Storage & Registry
 
@@ -108,11 +120,15 @@ From `backend/common/events/catalogue.json`, for the 9 services only (`modules/e
 | Resource | AWS Type | dev | sbx | stg | prod |
 |----------|----------|:---:|:---:|:---:|:----:|
 | ECR Repository + Lifecycle Policy (per service) | `aws_ecr_repository` / `aws_ecr_lifecycle_policy` | ✅ | ✅ | ✅ | ✅ |
+| ECR Repository Policy: pull for the promote accounts (per service), only when `ecr_pull_account_ids` is set ³ | `aws_ecr_repository_policy` | ❌ | ❌ | ❌ | ❌ |
 | S3 Uploads Bucket CORS Config | `aws_s3_bucket_cors_configuration` | ✅ | ✅ | ✅ | ✅ |
 | S3 Uploads Bucket Lifecycle Config | `aws_s3_bucket_lifecycle_configuration` | ✅ | ✅ | ✅ | ✅ |
+| S3 Uploads Bucket Policy (HTTPS only, TF-05) | `aws_s3_bucket_policy` | ✅ | ✅ | ✅ | ✅ |
 | S3 Regional Logging Bucket Policy ² | `aws_s3_bucket_policy` | ❌ | ❌ | ✅ | ✅ |
 
 > ² Created when **either** `enable_cloudtrail` or `enable_alb_access_logs` is true (the two flags are independent — see `variables.tf` — but share this one bucket/policy resource). Both are `false` on dev/sbx and `true` on stg/prod today.
+>
+> ³ `ecr_pull_account_ids` is commented out in every tfvars today, so no repository policy exists yet (CI-09).
 
 ### IAM
 
@@ -121,7 +137,7 @@ From `backend/common/events/catalogue.json`, for the 9 services only (`modules/e
 | Execution Role + Managed Policy Attachment (per runtime) | `aws_iam_role` / `aws_iam_role_policy_attachment` | ✅ | ✅ | ✅ | ✅ |
 | Execution Secrets Policy: its service's secret and signing key (every runtime but the collector) | `aws_iam_role_policy` | ✅ | ✅ | ✅ | ✅ |
 | Task Role (per runtime) | `aws_iam_role` | ✅ | ✅ | ✅ | ✅ |
-| Task Policies: `valkey`, `metrics`, `events` (workers), `s3-uploads` (children, transform), `s3-apk` (shared), `xray` (collector) | `aws_iam_role_policy` | ✅ | ✅ | ✅ | ✅ |
+| Task Policies: `valkey` (every runtime but the collector), `metrics` (every runtime but the collector and shared), `events` (workers), `s3-uploads` (children, transform), `generation-switch` (discover, grow, transform, release), `s3-apk` (shared), `xray` (collector) | `aws_iam_role_policy` | ✅ | ✅ | ✅ | ✅ |
 | ECS Exec Policy (per runtime) | `aws_iam_role_policy` | ✅ | ✅ | ✅ | ❌ |
 
 ### Secrets & Config
@@ -134,6 +150,7 @@ From `backend/common/events/catalogue.json`, for the 9 services only (`modules/e
 | SSM: ALB Internal FQDN | `aws_ssm_parameter` | ✅ | ✅ | ✅ | ✅ |
 | SSM: ECS Cluster Name | `aws_ssm_parameter` | ✅ | ✅ | ✅ | ✅ |
 | SSM: ECS Services manifest | `aws_ssm_parameter` | ✅ | ✅ | ✅ | ✅ |
+| SSM: Generation kill switch `/<app>/<env>/backend/<region>/llm_generation_enabled` (created `true`, value never reset, JOB-03) | `aws_ssm_parameter` | ✅ | ✅ | ✅ | ✅ |
 
 ### DNS
 
@@ -147,15 +164,17 @@ From `backend/common/events/catalogue.json`, for the 9 services only (`modules/e
 |----------|----------|:---:|:---:|:---:|:----:|
 | CloudWatch Log Group (per runtime) | `aws_cloudwatch_log_group` | ✅ 7d | ✅ 7d | ✅ 30d | ✅ 90d |
 | SNS Alerts Topic | `aws_sns_topic` | ✅ | ✅ | ✅ | ✅ |
-| SNS Email Subscription | `aws_sns_topic_subscription` | ❌ | ❌ | ❌ | ✅ |
-| CloudWatch Dashboard | `aws_cloudwatch_dashboard` | ❌ | ❌ | ❌ | ✅ |
-| Alarm: ALB Healthy Hosts (per HTTP service) | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
-| Alarm: ALB 5XX Errors | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
-| Alarms: CPU / memory sustained and high (per runtime) | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ❌ | ✅ |
-| Alarms: pending jobs high, processing stuck, pending jobs missing (per generating service) | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ❌ | ✅ |
-| Alarm: outbox stale (per worker) | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ❌ | ✅ |
+| SNS Email Subscription (`enable_ops_email`) | `aws_sns_topic_subscription` | ❌ | ❌ | ✅ | ✅ |
+| CloudWatch Dashboard (`enable_dashboard`) | `aws_cloudwatch_dashboard` | ❌ | ❌ | ❌ | ✅ |
+| Alarms: ALB healthy hosts (per HTTP service), ALB 5XX, ALB slow (p95) — `enable_basic_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
+| Alarms: CPU / memory sustained and high, no tasks (per runtime) — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
+| Alarms: pending jobs high, processing stuck, pending jobs missing, jobs waiting, failed jobs (per generating service) — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
+| Alarms: outbox stale, outbox set aside (per worker) — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
+| Alarms: Redis connections, Valkey CPU / memory / evictions, Valkey degraded — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
+| Alarms (one each): deletion stuck, authz change skipped, security events, index problems, LLM tokens — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
+| Log metric filters for those alarms: failed jobs (per generating worker), outbox set aside (per worker), deletion stuck and authz change skipped (auth worker) | `aws_cloudwatch_log_metric_filter` | ❌ | ❌ | ✅ | ✅ |
+| Log metric filters in every environment: LLM tokens (input and output, per generating worker), Valkey degraded and index problems (every runtime but the collector), security events (auth) | `aws_cloudwatch_log_metric_filter` | ✅ | ✅ | ✅ | ✅ |
 | Scaling alarms: queue depth and queue low (per worker), pending jobs (per generating worker) | `aws_cloudwatch_metric_alarm` | ✅ | ✅ | ✅ | ✅ |
-| Alarm: Redis Connections | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ❌ | ✅ |
 
 Traces go through the collector runtime to X-Ray. It keeps errors, slow traces and `xray_default_sampling_rate` of the rest (5% dev/sbx/stg, 1% prod). There are no X-Ray sampling rules.
 
@@ -163,9 +182,11 @@ Traces go through the collector runtime to X-Ray. It keeps errors, slow traces a
 
 | Resource | AWS Type | dev | sbx | stg | prod |
 |----------|----------|:---:|:---:|:---:|:----:|
-| GuardDuty Detector | `aws_guardduty_detector` | ❌ | ❌ | ✅ | ✅ |
-| GuardDuty Runtime Monitoring Feature | `aws_guardduty_detector_feature` | ❌ | ❌ | ✅ | ✅ |
+| GuardDuty Detector ⁴ | `aws_guardduty_detector` | ❌ | ❌ | ✅ | ✅ |
+| GuardDuty Runtime Monitoring Feature ⁴ | `aws_guardduty_detector_feature` | ❌ | ❌ | ✅ | ✅ |
 | CloudTrail Regional Trail | `aws_cloudtrail` | ❌ | ❌ | ✅ | ✅ |
+
+> ⁴ Never created in `us-east-1`: one detector per account per region, and the edge stack owns the `us-east-1` one (`security.tf`). A dev/sbx backend in `us-east-1` has none here either way.
 
 ---
 
@@ -213,10 +234,20 @@ Traces go through the collector runtime to X-Ray. It keeps errors, slow traces a
 | SSM: App URL | `aws_ssm_parameter` | ✅ | ✅ | ✅ | ✅ |
 | SSM: SPA S3 Bucket Name | `aws_ssm_parameter` | ✅ | ✅ | ✅ | ✅ |
 | Global Logging Bucket Policy (CloudTrail) | `aws_s3_bucket_policy` | ❌ | ❌ | ❌ | ✅ |
+| Global Logging Bucket Lifecycle (WAF logs expire, SEC-02) | `aws_s3_bucket_lifecycle_configuration` | ❌ | ❌ | ❌ | ✅ |
 | GuardDuty Detector | `aws_guardduty_detector` | ❌ | ❌ | ✅ | ✅ |
-| CloudTrail Global Trail | `aws_cloudtrail` | ❌ | ❌ | ❌ ⁴ | ✅ |
+| GuardDuty Runtime Monitoring Feature | `aws_guardduty_detector_feature` | ❌ | ❌ | ✅ | ✅ |
+| CloudTrail Global Trail | `aws_cloudtrail` | ❌ | ❌ | ❌ ⁵ | ✅ |
 
-> ⁴ CloudTrail in edge is disabled for stg — no global logging S3 bucket provisioned for stg yet.
+> ⁵ CloudTrail in edge is disabled for stg — no global logging S3 bucket provisioned for stg yet. stg still has the backend's regional trail.
+
+### Alarms (`alarms.tf`, `enable_alarms`)
+
+| Resource | AWS Type | dev | sbx | stg | prod |
+|----------|----------|:---:|:---:|:---:|:----:|
+| SNS Edge Alerts Topic | `aws_sns_topic` | ❌ | ❌ | ✅ | ✅ |
+| SNS Email Subscription | `aws_sns_topic_subscription` | ❌ | ❌ | ✅ | ✅ |
+| Alarm: CloudFront 5xx rate | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
 
 ---
 
@@ -230,22 +261,27 @@ Traces go through the collector runtime to X-Ray. It keeps errors, slow traces a
 
 ---
 
-## Scheduler Module (`us-east-1`, one application per environment)
+## Scheduler Module (`us-east-1`, one application per environment, no prod)
 
-> Drives the daily start/stop automation (`terraform-live-scheduler.yml`) that dispatches `terraform-live-all.yml` at fixed IST times via EventBridge Scheduler → Lambda → GitHub Actions `workflow_dispatch`. `schedule_enabled` toggles the schedules' `ENABLED`/`DISABLED` **state** — it does not change which resources exist; every row below is created regardless of that flag.
+> Drives the daily start/stop automation (`terraform-live-scheduler.yml`) that dispatches `terraform-live-all.yml` at fixed IST times via EventBridge Scheduler → Lambda → GitHub Actions `workflow_dispatch`. `schedule_enabled` toggles the schedules' `ENABLED`/`DISABLED` **state** — it does not change which resources exist. There is no prod: prod is never started or stopped on a schedule (SEC-03), the workflow doesn't offer it and there is no `prod.tfvars`. The alert rows follow `enable_alarms` (stg only, SCH-01).
 
 | Resource | AWS Type | dev | sbx | stg | prod |
 |----------|----------|:---:|:---:|:---:|:----:|
-| GitHub PAT Secret | `aws_secretsmanager_secret` | ✅ | ✅ | ✅ | ✅ |
-| GitHub PAT Secret Version | `aws_secretsmanager_secret_version` | ✅ | ✅ | ✅ | ✅ |
-| Lambda Execution IAM Role | `aws_iam_role` | ✅ | ✅ | ✅ | ✅ |
-| Lambda Execution IAM Policy (Logs + Secrets read) | `aws_iam_role_policy` | ✅ | ✅ | ✅ | ✅ |
-| GitHub Dispatcher Lambda Function | `aws_lambda_function` | ✅ | ✅ | ✅ | ✅ |
-| Scheduler IAM Role | `aws_iam_role` | ✅ | ✅ | ✅ | ✅ |
-| Scheduler Invoke IAM Policy | `aws_iam_role_policy` | ✅ | ✅ | ✅ | ✅ |
-| Schedule Group | `aws_scheduler_schedule_group` | ✅ | ✅ | ✅ | ✅ |
-| Start Schedule (apply, 03:00 PM IST default) | `aws_scheduler_schedule` | ✅ | ✅ | ✅ | ✅ |
-| Stop Schedule (destroy, 10:00 PM IST default) | `aws_scheduler_schedule` | ✅ | ✅ | ✅ | ✅ |
+| GitHub PAT Secret | `aws_secretsmanager_secret` | ✅ | ✅ | ✅ | ❌ |
+| GitHub PAT Secret Version | `aws_secretsmanager_secret_version` | ✅ | ✅ | ✅ | ❌ |
+| Lambda Execution IAM Role | `aws_iam_role` | ✅ | ✅ | ✅ | ❌ |
+| Lambda Execution IAM Policy (Logs + Secrets read) | `aws_iam_role_policy` | ✅ | ✅ | ✅ | ❌ |
+| Dispatcher Log Group | `aws_cloudwatch_log_group` | ✅ | ✅ | ✅ | ❌ |
+| GitHub Dispatcher Lambda Function | `aws_lambda_function` | ✅ | ✅ | ✅ | ❌ |
+| Dispatcher Event Invoke Config (no retries; on failure to the alerts topic when `enable_alarms`) | `aws_lambda_function_event_invoke_config` | ✅ | ✅ | ✅ | ❌ |
+| Scheduler IAM Role | `aws_iam_role` | ✅ | ✅ | ✅ | ❌ |
+| Scheduler Invoke IAM Policy | `aws_iam_role_policy` | ✅ | ✅ | ✅ | ❌ |
+| Schedule Group | `aws_scheduler_schedule_group` | ✅ | ✅ | ✅ | ❌ |
+| Start Schedule (apply, 03:00 PM IST default) | `aws_scheduler_schedule` | ✅ | ✅ | ✅ | ❌ |
+| Stop Schedule (destroy, 10:00 PM IST default) | `aws_scheduler_schedule` | ✅ | ✅ | ✅ | ❌ |
+| SNS Scheduler Alerts Topic | `aws_sns_topic` | ❌ | ❌ | ✅ | ❌ |
+| SNS Email Subscription | `aws_sns_topic_subscription` | ❌ | ❌ | ✅ | ❌ |
+| Alarm: dispatcher errors | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ❌ |
 
 ---
 
@@ -260,11 +296,12 @@ Counts below are one application each of edge, frontend, and scheduler. The back
 | Lambda@Edge (incl. destroy-only `time_sleep`) | 4 | 4 | 4 | 4 |
 | WAF | 0 | 0 | 1 | 5 |
 | SSM Parameters (edge) | 4 | 4 | 4 | 4 |
-| Security — edge (GuardDuty, CloudTrail) | 0 | 0 | 1 | 2 |
-| **Edge subtotal** | **17** | **17** | **19** | **24** |
+| Security — edge (GuardDuty + runtime feature, CloudTrail, global logging bucket policy + lifecycle) | 0 | 0 | 2 | 5 |
+| Alarms — edge (SNS topic + subscription, CloudFront 5xx) | 0 | 0 | 3 | 3 |
+| **Edge subtotal** | **17** | **17** | **23** | **30** |
 | Frontend S3 policy | 1 | 1 | 1 | 1 |
-| Scheduler (Lambda, IAM, EventBridge, Secrets Manager) | 10 | 10 | 10 | 10 |
+| Scheduler (Lambda + log group + invoke config, IAM, EventBridge, Secrets Manager; stg adds its alerts) | 12 | 12 | 15 | — |
 
 ### Scaling to more backend regions
 
-The backend is per region and multiplies directly: applying `infra-live-backend` for `eu-west-1` and `us-east-1` in addition to `ap-south-1` adds two more full backend stacks. Edge, Frontend, and Scheduler stay fixed regardless of how many backend regions are active (the edge no longer manages any uploads-bucket policy, EDGE-05).
+The backend is per region and multiplies directly: in dev/sbx, applying `infra-live-backend` for `eu-west-1` and `us-east-1` in addition to `ap-south-1` adds two more full backend stacks. stg/prod stay in `ap-south-1` only until they're removed from `served_from` (DEC-01). Edge, Frontend, and Scheduler stay fixed regardless of how many backend regions are active (the edge no longer manages any uploads-bucket policy, EDGE-05).

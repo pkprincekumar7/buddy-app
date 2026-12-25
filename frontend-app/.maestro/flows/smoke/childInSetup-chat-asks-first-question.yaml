@@ -15,10 +15,11 @@ tags:
 - tapOn: Continue Your Journey
 - extendedWaitUntil:
     visible: Tell us about your child
-    timeout: 20000
+    timeout: 30000
 - scrollUntilVisible:
     element: Continue
     direction: DOWN
+    timeout: 60000
 - tapOn: Continue
 - extendedWaitUntil:
     visible: .*Mention the top 3 strengths that Asha has.*

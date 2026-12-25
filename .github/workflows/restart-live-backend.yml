@@ -179,14 +179,17 @@ jobs:
       # -------------------------------------------------------------------------
       # Force a new deployment without changing the task definition: ECS
       # replaces the tasks with fresh ones on the current image (e.g. to pick
-      # up rotated Secrets Manager values). The circuit breaker rolls back on
-      # failure. Helpers: scripts/ecs-services.sh.
+      # up rotated Secrets Manager values). The collector, whose image
+      # Terraform pins, goes onto its latest revision instead, so this is how
+      # a change to otel_collector_image or its config rolls out (restart_one).
+      # The circuit breaker rolls back on failure. Helpers: scripts/ecs-services.sh.
       # -------------------------------------------------------------------------
       - name: Force new deployment
         env:
           SSM_BASE: /${{ vars.APP_NAME }}/${{ inputs.environment }}/backend/${{ matrix.aws_region }}
           SERVICE_NAME: ${{ matrix.service }}
         run: |
+          set -euo pipefail
           source scripts/ecs-services.sh
 
           CLUSTER=$(get_ssm "$SSM_BASE/ecs_cluster_name")
@@ -194,12 +197,12 @@ jobs:
             echo "ERROR: ECS cluster name not found in SSM under $SSM_BASE. Run terraform-live-backend workflow (apply) first."
             exit 1
           fi
-          SERVICE=$(resolve_services "$SSM_BASE" "$SERVICE_NAME" | jq -r '.[0].service')
+          ENTRY=$(resolve_services "$SSM_BASE" "$SERVICE_NAME" | jq -c '.[0]')
           echo "Cluster: $CLUSTER"
-          echo "Service ($SERVICE_NAME): $SERVICE"
+          echo "Service ($SERVICE_NAME): $(jq -r '.service' <<<"$ENTRY")"
 
-          # No task definition: --force-new-deployment, then wait for that deployment.
-          roll_out "$CLUSTER" "$SERVICE"
+          # --force-new-deployment (the collector: onto its latest revision), then wait for that deployment.
+          restart_one "$CLUSTER" "$ENTRY"
 
   # ---------------------------------------------------------------------------
   # Smoke test (scripts/smoke.sh), once every restart has rolled out: the public

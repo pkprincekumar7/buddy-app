@@ -102,7 +102,7 @@ function FocusGame({ onWin }: GameProps) {
         aria-label="The light"
         onPointerDown={catchIt}
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && catchIt()}
-        className="kids-game-orb kids-game-orb-pulse h-[17%] w-[17%] transition-[left,top] ease-in-out [transition-duration:1100ms] motion-reduce:transition-none"
+        className="kids-game-orb kids-game-orb-pulse h-[17%] w-[17%] transition-[left,top] [transition-duration:1100ms] ease-in-out motion-reduce:transition-none"
         style={{ left: `${spot.x}%`, top: `${spot.y}%` }}
       />
       <p className="kids-game-caption" aria-live="polite">
@@ -118,7 +118,7 @@ function CuriousGame({ onWin }: GameProps) {
   const found = planetsFound(planets, opened);
   useWinOnce(found >= CURIOUS_GOAL, onWin);
   return (
-    <div className="kids-game grid grid-cols-3 grid-rows-3 gap-[4%] px-[7%] pb-[7%] pt-[14%]">
+    <div className="kids-game grid grid-cols-3 grid-rows-3 gap-[4%] px-[7%] pt-[14%] pb-[7%]">
       <Bar value={progress(found, CURIOUS_GOAL)} />
       {Array.from({ length: CURIOUS_BOXES }, (_, i) => {
         const open = opened.has(i);
@@ -283,7 +283,7 @@ function DrawGame({ onWin }: GameProps) {
         />
       </svg>
       {state.points.length === 0 && (
-        <p className="kids-game-caption bottom-auto top-1/2">Draw here</p>
+        <p className="kids-game-caption top-1/2 bottom-auto">Draw here</p>
       )}
     </div>
   );
@@ -339,7 +339,7 @@ function ClimbGame({ onWin }: GameProps) {
       <Bursts list={bursts} />
       <span
         aria-hidden="true"
-        className="kids-game-orb pointer-events-none h-[11%] w-[11%] transition-[left,top] ease-linear [transition-duration:120ms]"
+        className="kids-game-orb pointer-events-none h-[11%] w-[11%] transition-[left,top] [transition-duration:120ms] ease-linear"
         style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: 'translate(-50%, -80%)' }}
       />
       <span className="kids-game-caption">{height >= 100 ? 'Top!' : 'Tap tap tap!'}</span>

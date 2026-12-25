@@ -502,7 +502,9 @@ def test_the_lifespan_shares_one_runtime(mongo_uri, monkeypatch, fake_aws_creden
         assert main.app.state.runtime is None
         from pymongo import AsyncMongoClient
 
-        client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri)
+        from common.mongo import MongoClient
+
+        client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri)
         assert {"conversations", "child_access", "outbox", "tombstones"} <= set(
             await client[db_name].list_collection_names()
         )

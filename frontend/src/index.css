@@ -1,6 +1,11 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* source(none): no automatic source detection, which scans every file under frontend/ (the
+   Markdown docs, tailwind.config.ts…) and generates any class name they quote. Classes come
+   only from the config's content paths (index.html and the .ts/.tsx files under src), as in
+   Tailwind 3. */
+@import 'tailwindcss' source(none);
+/* Tailwind 4 still reads the JS config (colors, fonts, radii, keyframes, the
+   tailwindcss-animate plugin, content paths) from tailwind.config.ts. */
+@config '../tailwind.config.ts';
 
 @font-face {
   font-family: 'Playfair Display';
@@ -85,7 +90,7 @@
  *  border-border                        — default border
  *  border-edge / border-edge-*          — theme-aware semi-transparent borders
  *  bg-ghost / bg-ghost-*               — semi-transparent surface tints
- *  bg-subtle                           — faintest tinted overlay (5 % tint)
+ *  bg-subtle-tint                      — faintest tinted overlay (5 % tint)
  *  bg-na-dim                           — N/A / disabled dim overlay (15 % tint)
  *
  * Light mode is intentionally not implemented yet — the palette below hasn't
@@ -536,6 +541,21 @@
     @apply bg-background text-foreground;
   }
 
+  /* Tailwind 3's preflight defaults that Tailwind 4 dropped, kept so nothing changes:
+     a pointer on buttons, and gray-400 placeholders (4's are the text color at 50 %). */
+  button,
+  [role='button'] {
+    cursor: pointer;
+  }
+  :disabled {
+    cursor: default;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    opacity: 1;
+    color: #9ca3af;
+  }
+
   button:not(:disabled):not(.kids-page *) {
     transition:
       transform 150ms ease,
@@ -548,6 +568,8 @@
       transform 150ms ease,
       opacity 150ms ease;
   }
+  /* Every button's press. Not also `active:scale-*` on a button: that's the separate `scale`
+     property in Tailwind 4, so the two would multiply. */
   button:not(:disabled):active {
     transform: scale(0.97);
   }
@@ -569,11 +591,6 @@
 }
 
 @layer utilities {
-  .glow-teal {
-    box-shadow:
-      0 0 20px rgb(var(--glow-primary-rgb) / 0.15),
-      0 0 40px rgb(var(--glow-primary-rgb) / 0.05);
-  }
   .glow-teal-sm {
     box-shadow: 0 0 12px rgb(var(--glow-primary-rgb) / 0.2);
   }
@@ -607,20 +624,11 @@
   /* Semantic surface/border tokens.
      All tint values use --edge-rgb so they automatically flip between
      white (dark theme) and black (light theme) without any extra overrides. */
-  .border-edge {
-    border: 1px solid rgb(var(--edge-rgb) / 0.08);
-  }
   .border-edge-faint {
     border: 1px solid rgb(var(--edge-rgb) / 0.06);
   }
-  .border-edge-strong {
-    border: 1px solid rgb(var(--edge-rgb) / 0.12);
-  }
   .border-edge-xs {
     border: 1px solid rgb(var(--edge-rgb) / 0.04);
-  }
-  .border-edge-md {
-    border: 1px solid rgb(var(--edge-rgb) / 0.1);
   }
 
   /* Single-side variants for dividers */
@@ -663,9 +671,6 @@
   }
 
   /* Background ghost/tint utilities */
-  .bg-ghost {
-    background-color: rgb(var(--edge-rgb) / 0.02);
-  }
   .bg-ghost-md {
     background-color: rgb(var(--edge-rgb) / 0.04);
   }
@@ -675,23 +680,12 @@
   .bg-ghost-strong {
     background-color: rgb(var(--edge-rgb) / 0.08);
   }
-  .bg-ghost-hover {
-    background-color: rgb(var(--edge-rgb) / 0.12);
-  }
   .bg-na-dim {
     background-color: rgb(var(--edge-rgb) / 0.15);
   }
   .bg-ghost-xl {
     background-color: rgb(var(--edge-rgb) / 0.2);
   }
-  .bg-subtle {
-    background-color: rgb(var(--edge-rgb) / 0.05);
-  }
-  /* Theme-aware modal/drawer backdrop */
-  .bg-overlay {
-    background-color: hsl(var(--overlay));
-  }
-
   /* Dark gradient scrim over images/tiles for text legibility */
   .bg-image-scrim {
     background: linear-gradient(
@@ -711,6 +705,45 @@
   .bg-success-sub {
     background-color: hsl(var(--success) / 0.07);
   }
+}
+
+/* Used with @apply or a variant (hover:…): Tailwind 4 makes only @utility rules
+   work that way, so these live outside the layer above. */
+@utility bg-ghost {
+  background-color: rgb(var(--edge-rgb) / 0.02);
+}
+
+@utility bg-ghost-hover {
+  background-color: rgb(var(--edge-rgb) / 0.12);
+}
+
+/* Not `bg-subtle`: that is the theme colour `subtle` (tailwind.config.ts), and Tailwind 4 merges a
+   utility with the theme one of the same name, the theme value winning (as in frontend-app). */
+@utility bg-subtle-tint {
+  background-color: rgb(var(--edge-rgb) / 0.05);
+}
+
+/* Theme-aware modal/drawer backdrop */
+@utility bg-overlay {
+  background-color: hsl(var(--overlay));
+}
+
+@utility border-edge {
+  border: 1px solid rgb(var(--edge-rgb) / 0.08);
+}
+
+@utility border-edge-md {
+  border: 1px solid rgb(var(--edge-rgb) / 0.1);
+}
+
+@utility border-edge-strong {
+  border: 1px solid rgb(var(--edge-rgb) / 0.12);
+}
+
+@utility glow-teal {
+  box-shadow:
+    0 0 20px rgb(var(--glow-primary-rgb) / 0.15),
+    0 0 40px rgb(var(--glow-primary-rgb) / 0.05);
 }
 
 /* Semantic token utility classes */
@@ -878,9 +911,6 @@
   }
 
   /* Ring utilities */
-  .ring-primary-medium {
-    --tw-ring-color: hsl(var(--primary-medium));
-  }
   .ring-error {
     --tw-ring-color: hsl(var(--error));
   }
@@ -889,6 +919,12 @@
   .fill-success {
     fill: hsl(var(--success));
   }
+}
+
+/* Used with @apply or a variant (hover:…): Tailwind 4 makes only @utility rules
+   work that way, so these live outside the layer above. */
+@utility ring-primary-medium {
+  --tw-ring-color: hsl(var(--primary-medium));
 }
 
 /*
@@ -1086,7 +1122,7 @@
   /* Shared full-screen backdrop for the hand-rolled modals (ActivityModal,
      ProgressInsightsModal, StartOverButton) — same dim/blur treatment. */
   .modal-overlay {
-    @apply bg-overlay fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm;
+    @apply fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 backdrop-blur-xs;
   }
 
   /* Shared cyan orb gradient — the site wordmark chip and the avatar-ring
@@ -1102,18 +1138,18 @@
 
   /* Shared form input style — use instead of repeating the same classes on every input/select */
   .form-input {
-    @apply border-edge-md w-full rounded-lg bg-surface-input px-3 py-2 text-foreground outline-none ring-primary-medium focus:border-primary-medium/50 focus:ring-2;
+    @apply w-full rounded-lg bg-surface-input px-3 py-2 text-foreground ring-primary-medium outline-hidden border-edge-md focus:border-primary-medium/50 focus:ring-2;
   }
 
   /* Card-style content surface — use instead of repeating the same classes on every panel */
   .card-surface {
-    @apply border-edge rounded-2xl bg-card p-6;
+    @apply rounded-2xl bg-card p-6 border-edge;
   }
 
   /* ── Profile button and menu (Layout) ─────────────────────────────────────── */
   /* The header's profile pill: avatar dot, name, and the view under it. */
   .profile-pill {
-    @apply flex h-11 items-center gap-2.5 rounded-full pl-1.5 pr-1.5 font-rajdhani transition-colors sm:pr-4;
+    @apply flex h-11 items-center gap-2.5 rounded-full pr-1.5 pl-1.5 font-rajdhani transition-colors sm:pr-4;
     background: rgb(var(--profile-pill-rgb) / 0.75);
     border: 1px solid rgb(var(--profile-pill-border-rgb));
     color: rgb(var(--constellation-text-frost-rgb));
@@ -1129,21 +1165,12 @@
     border: 1px solid rgb(var(--constellation-cyan-rgb) / 0.2);
     box-shadow: 0 20px 60px rgb(var(--constellation-void-deep-rgb) / 0.7);
   }
-  /* Small uppercase labels: the view under the name, and the panel's headings. */
-  .profile-label {
-    @apply whitespace-nowrap font-rajdhani font-bold uppercase;
-    font-size: 9.5px;
-    letter-spacing: 0.16em;
-    color: rgb(var(--constellation-slate-warm-rgb));
-  }
+  /* The panel's headings (profile-label, below, is the view under the name). */
   .profile-heading {
-    @apply profile-label px-2.5 pb-2 pt-1.5;
+    @apply px-2.5 pt-1.5 pb-2 profile-label;
     color: rgb(var(--constellation-slate-mute-rgb));
   }
-  /* A row in the panel (a profile, Add Child, Home, …). */
-  .profile-row {
-    @apply flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left font-rajdhani transition-colors;
-  }
+  /* A row in the panel (profile-row, below): its hover. */
   .profile-row:hover {
     background: rgb(var(--constellation-cyan-rgb) / 0.08);
   }
@@ -1190,7 +1217,10 @@
     @apply profile-row text-sm font-semibold;
     color: rgb(var(--constellation-slate-warm-rgb));
   }
+  /* profile-row's hover tint too: `@apply` of an @utility (Tailwind 4) brings only its own
+     body, not the separate .profile-row:hover rule. */
   .profile-link:hover {
+    background: rgb(var(--constellation-cyan-rgb) / 0.08);
     color: rgb(var(--constellation-text-frost-rgb));
   }
   .profile-link-active,
@@ -1248,7 +1278,7 @@
     @apply pointer-events-none absolute inset-0 z-[4] hidden;
   }
   .kids-confetti-ring {
-    @apply absolute left-1/2 top-1/2 aspect-square rounded-full opacity-0;
+    @apply absolute top-1/2 left-1/2 aspect-square rounded-full opacity-0;
     width: min(34%, 220px);
     border: 2px solid rgb(var(--kids-discover-rgb));
   }
@@ -1256,7 +1286,7 @@
     border-color: rgb(var(--kids-gold-rgb));
   }
   .kids-confetti-piece {
-    @apply absolute left-1/2 top-[46%] opacity-0;
+    @apply absolute top-[46%] left-1/2 opacity-0;
   }
   /* The app bar and Back row while a splash or the warp plays (lib/appBar): gone at once, so a
      page opening behind a splash never shows them first; they fade back with the page. */
@@ -1273,7 +1303,7 @@
   }
   /* The hub's Discover tip (the prototype's), to the circle's right with a small arrow. */
   .hub-tip {
-    @apply pointer-events-none absolute left-full top-1/2 z-[6] ml-3.5 whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[12.5px] leading-[1.35];
+    @apply pointer-events-none absolute top-1/2 left-full z-[6] ml-3.5 rounded-[9px] px-3.5 py-2 text-[12.5px] leading-[1.35] whitespace-nowrap;
     translate: 0 -50%;
     color: rgb(var(--constellation-text-frost-rgb));
     background: rgb(var(--constellation-overlay-rgb) / 0.95);
@@ -1284,7 +1314,7 @@
     animation: kids-fade 0.18s ease both;
   }
   .hub-tip::before {
-    @apply absolute -left-[5px] top-1/2 h-[9px] w-[9px];
+    @apply absolute top-1/2 -left-[5px] h-[9px] w-[9px];
     content: '';
     transform: translateY(-50%) rotate(45deg);
     background: rgb(var(--constellation-overlay-rgb) / 0.95);
@@ -1361,7 +1391,7 @@
     text-shadow: 0 0 28px rgb(var(--kids-discover-rgb) / 0.45);
   }
   .kids-world {
-    @apply relative flex flex-col items-center gap-3 rounded-[26px] px-3.5 pb-5 pt-6 md:gap-4 md:rounded-[30px] md:px-[18px] md:pb-6 md:pt-7;
+    @apply relative flex flex-col items-center gap-3 rounded-[26px] px-3.5 pt-6 pb-5 md:gap-4 md:rounded-[30px] md:px-[18px] md:pt-7 md:pb-6;
     border: 1px solid rgb(var(--kids-discover-rgb) / 0.28);
     background: linear-gradient(
       180deg,
@@ -1424,13 +1454,13 @@
   }
   /* Played: a gold disc with a dark check on the orb's top-right. */
   .kids-world-done {
-    @apply absolute -right-1.5 -top-1 flex h-[30px] w-[30px] items-center justify-center rounded-full md:h-[34px] md:w-[34px];
+    @apply absolute -top-1 -right-1.5 flex h-[30px] w-[30px] items-center justify-center rounded-full md:h-[34px] md:w-[34px];
     color: rgb(var(--kids-world-deep-rgb));
     background: rgb(var(--kids-gold-rgb));
     border: 3px solid rgb(var(--kids-world-deep-rgb));
   }
   .kids-world-name {
-    @apply text-balance text-center font-orbitron text-base font-bold leading-tight md:text-[19px];
+    @apply text-center font-orbitron text-base leading-tight font-bold text-balance md:text-[19px];
     letter-spacing: 0.03em;
     color: rgb(var(--kids-world-name-rgb));
   }
@@ -1551,7 +1581,7 @@
   /* Grow's buttons: the lit one a cyan gradient with a glow, the other outlined cyan. */
   .kids-btn-glow,
   .kids-btn-line {
-    @apply inline-flex items-center justify-center gap-2.5 whitespace-nowrap rounded-full font-rajdhani font-bold uppercase transition-transform duration-150;
+    @apply inline-flex items-center justify-center gap-2.5 rounded-full font-rajdhani font-bold whitespace-nowrap uppercase transition-transform duration-150;
     letter-spacing: 0.18em;
   }
   .kids-btn-glow {
@@ -1592,7 +1622,7 @@
   }
   /* A text box on the kids page. */
   .kids-input {
-    @apply w-full rounded-[16px] px-4 py-3 font-rajdhani text-base font-semibold outline-none;
+    @apply w-full rounded-[16px] px-4 py-3 font-rajdhani text-base font-semibold outline-hidden;
     color: rgb(var(--kids-text-rgb));
     background: rgb(var(--kids-bg-rgb) / 0.7);
     border: 3px solid rgb(var(--kids-area-rgb) / 0.35);
@@ -1685,12 +1715,12 @@
     box-shadow: 0 0 40px rgb(var(--kids-discover-rgb) / 0.55);
   }
   .kids-power-label {
-    @apply max-w-[90%] text-center font-rajdhani font-bold uppercase leading-none tracking-[0.06em];
+    @apply max-w-[90%] text-center font-rajdhani leading-none font-bold tracking-[0.06em] uppercase;
     font-size: clamp(8px, 1.35vw, 11px);
   }
   /* "Click here to enjoy the game", over a bubble while it's hovered or focused. */
   .kids-power-tip {
-    @apply pointer-events-none absolute bottom-[calc(100%+10px)] left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-xl px-3 py-1.5 font-rajdhani text-[13px] font-bold tracking-[0.06em] group-hover:block group-focus-visible:block;
+    @apply pointer-events-none absolute bottom-[calc(100%+10px)] left-1/2 z-10 hidden -translate-x-1/2 rounded-xl px-3 py-1.5 font-rajdhani text-[13px] font-bold tracking-[0.06em] whitespace-nowrap group-hover:block group-focus-visible:block;
     color: rgb(var(--kids-world-name-rgb));
     background: rgb(var(--kids-world-deep-rgb));
     border: 1px solid rgb(var(--kids-discover-rgb));
@@ -1698,7 +1728,7 @@
   }
   /* The tip's small arrow, pointing down at the power. */
   .kids-power-tip::after {
-    @apply absolute left-1/2 top-full h-2.5 w-2.5;
+    @apply absolute top-full left-1/2 h-2.5 w-2.5;
     content: '';
     transform: translate(-50%, -50%) rotate(45deg);
     background: rgb(var(--kids-world-deep-rgb));
@@ -1731,7 +1761,7 @@
     );
   }
   .kids-orbit-spoke {
-    @apply pointer-events-none absolute left-1/2 top-1/2 h-px w-[39%] origin-left;
+    @apply pointer-events-none absolute top-1/2 left-1/2 h-px w-[39%] origin-left;
   }
   .kids-orbit-spoke-line {
     @apply block h-full w-full origin-left;
@@ -1758,7 +1788,7 @@
     background: rgb(var(--kids-world-card-rgb));
   }
   .kids-name-pill {
-    @apply pointer-events-none absolute left-1/2 top-[66%] whitespace-nowrap rounded-full px-4 py-1 font-orbitron text-sm font-semibold uppercase tracking-[0.18em];
+    @apply pointer-events-none absolute top-[66%] left-1/2 rounded-full px-4 py-1 font-orbitron text-sm font-semibold tracking-[0.18em] whitespace-nowrap uppercase;
     /* `translate`, not transform, so its rise-in (kids-up) can't move it off centre. */
     translate: -50% -20%;
     color: rgb(var(--kids-world-name-rgb));
@@ -1766,7 +1796,7 @@
     border: 1px solid rgb(var(--kids-discover-rgb) / 0.5);
   }
   .kids-count-pill {
-    @apply inline-block whitespace-nowrap rounded-full px-[18px] py-2 font-orbitron text-sm font-bold tracking-[0.08em];
+    @apply inline-block rounded-full px-[18px] py-2 font-orbitron text-sm font-bold tracking-[0.08em] whitespace-nowrap;
     color: rgb(var(--kids-world-name-rgb));
     border: 1px solid rgb(var(--kids-discover-rgb));
     background: linear-gradient(
@@ -1778,7 +1808,7 @@
   }
   /* Discover's mini games (2.6): the square they're played in, and their pieces. */
   .kids-game {
-    @apply relative mx-auto aspect-square w-full touch-none select-none overflow-hidden rounded-[26px];
+    @apply relative mx-auto aspect-square w-full touch-none overflow-hidden rounded-[26px] select-none;
     max-width: min(100%, calc(100vh - 260px));
     min-width: 220px;
     border: 1px solid rgb(var(--kids-discover-rgb) / 0.3);
@@ -1794,7 +1824,7 @@
     min-width: 260px;
   }
   .kids-game-bar {
-    @apply pointer-events-none absolute left-[6%] right-[6%] top-[5%] z-10 h-2 overflow-hidden rounded;
+    @apply pointer-events-none absolute top-[5%] right-[6%] left-[6%] z-10 h-2 overflow-hidden rounded;
     background: rgb(var(--kids-discover-rgb) / 0.14);
   }
   .kids-game-bar-fill {
@@ -1807,7 +1837,7 @@
     background: rgb(var(--kids-world-name-rgb));
   }
   .kids-game-caption {
-    @apply pointer-events-none absolute bottom-[5%] left-1/2 -translate-x-1/2 whitespace-nowrap font-rajdhani text-lg font-bold uppercase tracking-[0.22em];
+    @apply pointer-events-none absolute bottom-[5%] left-1/2 -translate-x-1/2 font-rajdhani text-lg font-bold tracking-[0.22em] whitespace-nowrap uppercase;
     color: rgb(var(--kids-subtle-rgb));
   }
   .kids-game-orb {
@@ -1892,13 +1922,13 @@
     border-color: rgb(var(--kids-discover-rgb));
   }
   .kids-game-ring {
-    @apply pointer-events-none absolute left-1/2 top-1/2 rounded-full;
+    @apply pointer-events-none absolute top-1/2 left-1/2 rounded-full;
     transform: translate(-50%, -50%);
     border: 1px solid rgb(var(--kids-discover-rgb) / 0.5);
   }
   /* Voice's mic: a dark-cyan circle, gold-edged once the voice is nearly full. */
   .kids-game-mic {
-    @apply pointer-events-none absolute left-1/2 top-1/2 flex h-[26%] w-[26%] items-center justify-center rounded-full;
+    @apply pointer-events-none absolute top-1/2 left-1/2 flex h-[26%] w-[26%] items-center justify-center rounded-full;
     color: rgb(var(--kids-world-name-rgb));
     border: 2px solid rgb(var(--kids-discover-rgb));
     background: radial-gradient(
@@ -1925,7 +1955,7 @@
     color: rgb(var(--kids-gold-rgb));
   }
   .kids-game-pill {
-    @apply absolute whitespace-nowrap rounded-full px-4 py-2.5 font-orbitron text-sm font-bold sm:text-base;
+    @apply absolute rounded-full px-4 py-2.5 font-orbitron text-sm font-bold whitespace-nowrap sm:text-base;
     transform: translate(-50%, -50%);
     color: rgb(var(--kids-text-rgb));
     border: 1px solid rgb(var(--kids-discover-rgb));
@@ -1947,7 +1977,7 @@
   }
   /* The sort card centres with `translate`, so its pop, shake and fly-off can use transform. */
   .kids-game-card {
-    @apply absolute left-1/2 top-[44%] flex min-h-[34%] w-[78%] items-center justify-center rounded-[26px] px-5 py-6 text-center font-orbitron text-lg font-bold leading-snug sm:text-2xl;
+    @apply absolute top-[44%] left-1/2 flex min-h-[34%] w-[78%] items-center justify-center rounded-[26px] px-5 py-6 text-center font-orbitron text-lg leading-snug font-bold sm:text-2xl/8;
     translate: -50% -50%;
     color: rgb(var(--kids-world-name-rgb));
     border: 2px solid rgb(var(--kids-discover-rgb) / 0.5);
@@ -1967,7 +1997,7 @@
   }
   /* The sort sides: the left gold, the right cyan. */
   .kids-game-side {
-    @apply flex min-h-16 flex-1 items-center justify-center gap-2 rounded-[20px] font-rajdhani text-base font-bold uppercase tracking-[0.12em] sm:text-lg;
+    @apply flex min-h-16 flex-1 items-center justify-center gap-2 rounded-[20px] font-rajdhani text-base font-bold tracking-[0.12em] uppercase sm:text-lg;
     color: rgb(var(--kids-world-name-rgb));
     border: 1px solid rgb(var(--kids-gold-rgb) / 0.7);
     background: linear-gradient(
@@ -2008,7 +2038,7 @@
     box-shadow: 0 0 50px rgb(var(--kids-tile-rgb));
   }
   .kids-game-target {
-    @apply pointer-events-none absolute left-1/2 top-1/2 flex h-[26%] w-[26%] items-center justify-center rounded-full font-orbitron text-base font-bold sm:text-xl;
+    @apply pointer-events-none absolute top-1/2 left-1/2 flex h-[26%] w-[26%] items-center justify-center rounded-full font-orbitron text-base font-bold sm:text-xl;
     transform: translate(-50%, -50%);
     color: rgb(var(--kids-gold-rgb));
     border: 3px dashed rgb(var(--kids-gold-rgb));
@@ -2024,7 +2054,7 @@
     box-shadow: 0 0 40px rgb(var(--kids-gold-rgb) / 0.8);
   }
   .kids-game-closing {
-    @apply pointer-events-none absolute left-1/2 top-1/2 rounded-full;
+    @apply pointer-events-none absolute top-1/2 left-1/2 rounded-full;
     transform: translate(-50%, -50%);
     border: 4px solid rgb(var(--kids-discover-rgb));
     box-shadow: 0 0 24px rgb(var(--kids-discover-rgb) / 0.7);
@@ -2045,7 +2075,7 @@
   /* A flashed word ("Perfect!", "Too soon!"), glowing in its colour; centred with `translate`
      so it can pop in. -mid: in the middle of the frame. */
   .kids-game-word {
-    @apply pointer-events-none absolute left-1/2 top-[22%] whitespace-nowrap font-orbitron text-2xl font-black sm:text-3xl;
+    @apply pointer-events-none absolute top-[22%] left-1/2 font-orbitron text-2xl font-black whitespace-nowrap sm:text-3xl;
     translate: -50% 0;
     text-shadow: 0 0 20px currentColor;
   }
@@ -2077,7 +2107,7 @@
     backdrop-filter: blur(6px);
   }
   .kids-dialog {
-    @apply max-h-full w-full max-w-[540px] overflow-y-auto rounded-[32px] px-5 pb-[18px] pt-4;
+    @apply max-h-full w-full max-w-[540px] overflow-y-auto rounded-[32px] px-5 pt-4 pb-[18px];
     background: linear-gradient(
       180deg,
       rgb(var(--kids-world-card-rgb)),
@@ -2120,7 +2150,7 @@
   }
   /* "New best!" a solid gold pill; "Best: X.Xs" / "First try!" an outlined one in grey. */
   .kids-win-pill {
-    @apply whitespace-nowrap rounded-full px-3 py-1 font-rajdhani text-sm font-bold uppercase;
+    @apply rounded-full px-3 py-1 font-rajdhani text-sm font-bold whitespace-nowrap uppercase;
     letter-spacing: 0.2em;
     color: rgb(var(--kids-subtle-rgb));
     border: 1px solid rgb(var(--kids-discover-rgb) / 0.4);
@@ -2132,7 +2162,7 @@
   }
   /* The win line in a dashed box. */
   .kids-win-line {
-    @apply mx-auto max-w-[400px] rounded-[18px] px-4 py-2.5 font-rajdhani text-base font-semibold leading-snug md:text-[19px];
+    @apply mx-auto max-w-[400px] rounded-[18px] px-4 py-2.5 font-rajdhani text-base leading-snug font-semibold md:text-[19px];
     color: rgb(var(--kids-heading-rgb));
     background: rgb(var(--kids-world-deep-rgb) / 0.7);
     border: 1px dashed rgb(var(--kids-discover-rgb) / 0.35);
@@ -2174,7 +2204,7 @@
   }
   /* "I did it today": a big circle in the quest's colour on its shade; done: a teal one. */
   .kids-quest-log {
-    @apply flex h-28 w-28 flex-col items-center justify-center gap-1 rounded-full px-2 text-center font-orbitron text-[13px] font-black leading-[1.1] md:h-[132px] md:w-[132px] md:text-[15px];
+    @apply flex h-28 w-28 flex-col items-center justify-center gap-1 rounded-full px-2 text-center font-orbitron text-[13px] leading-[1.1] font-black md:h-[132px] md:w-[132px] md:text-[15px];
     color: rgb(var(--kids-ink-rgb));
     background: rgb(var(--kids-tile-rgb));
     box-shadow: 0 8px 0 rgb(var(--kids-tile-shade-rgb));
@@ -2199,13 +2229,13 @@
     box-shadow: 0 8px 0 rgb(var(--kids-off-shade-rgb));
   }
   .kids-quest-log-done {
-    @apply flex h-28 w-28 flex-col items-center justify-center gap-1 rounded-full px-2 text-center font-orbitron text-[13px] font-black leading-[1.1] md:h-[132px] md:w-[132px] md:text-[15px];
+    @apply flex h-28 w-28 flex-col items-center justify-center gap-1 rounded-full px-2 text-center font-orbitron text-[13px] leading-[1.1] font-black md:h-[132px] md:w-[132px] md:text-[15px];
     color: rgb(var(--kids-ink-rgb));
     background: rgb(var(--kids-teal-rgb));
   }
   /* Connect (the prototype's): a win to pick, and the pink-to-violet card for it. */
   .kids-win {
-    @apply flex min-h-16 items-center gap-3.5 rounded-[22px] px-[18px] py-3.5 text-left font-rajdhani text-[17px] font-bold leading-[1.25] md:min-h-[72px] md:text-xl;
+    @apply flex min-h-16 items-center gap-3.5 rounded-[22px] px-[18px] py-3.5 text-left font-rajdhani text-[17px] leading-[1.25] font-bold md:min-h-[72px] md:text-xl/7;
     color: rgb(var(--kids-text-rgb));
     background: rgb(var(--kids-off-rgb) / 0.6);
     border: 3px solid rgb(var(--kids-text-rgb) / 0.1);
@@ -2213,6 +2243,11 @@
   }
   .kids-win:hover {
     transform: translateX(4px);
+  }
+  /* The app's press (index.css base, button:active), which a hover transform here would
+     otherwise beat: components outrank the base layer in Tailwind 4. */
+  .kids-win:not(:disabled):active {
+    transform: scale(0.97);
   }
   .kids-win-on {
     background: rgb(var(--kids-connect-rgb) / 0.14);
@@ -2269,7 +2304,7 @@
     background: rgb(var(--kids-transform-rgb) / 0.08);
   }
   .kids-quests-back {
-    @apply h-12 rounded-full px-[22px] font-rajdhani text-base font-bold transition-colors md:text-[17px];
+    @apply h-12 rounded-full px-[22px] font-rajdhani text-base font-bold transition-colors md:text-[17px]/6;
     color: rgb(var(--kids-streak-rgb));
     border: 2px solid rgb(var(--kids-transform-rgb) / 0.5);
   }
@@ -2291,7 +2326,7 @@
      name in a cyan glass pill, the child rows' colour in the profile menu. 28 px tall, as
      on mobile (PageBackRow): inside the 32 px Back button, so the row keeps its height. */
   .page-child {
-    @apply flex min-w-0 max-w-[60%] items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-3 text-sm font-semibold tracking-wide;
+    @apply flex max-w-[60%] min-w-0 items-center gap-1.5 rounded-full py-0.5 pr-3 pl-0.5 text-sm font-semibold tracking-wide;
     color: rgb(var(--constellation-cyan-pale-rgb));
     background: linear-gradient(
       90deg,
@@ -2312,12 +2347,12 @@
 
   /* Primary gradient CTA button — apply alongside layout classes (height, padding, border-radius) */
   .btn-primary {
-    @apply glow-teal bg-gradient-to-r from-primary-medium to-primary font-semibold text-primary-foreground hover:from-primary hover:to-primary-light;
+    @apply bg-gradient-to-r from-primary-medium to-primary font-semibold text-primary-foreground glow-teal hover:from-primary hover:to-primary-light;
   }
 
   /* Secondary ghost/outline button */
   .btn-secondary {
-    @apply border-edge-strong bg-transparent text-muted-foreground hover:bg-subtle hover:text-foreground;
+    @apply bg-transparent text-muted-foreground border-edge-strong hover:bg-subtle-tint hover:text-foreground;
   }
 
   /* Deep navy gradient — inner personality card background */
@@ -2393,6 +2428,21 @@
     top: calc(var(--orb-size, 120px) * 0.4);
     filter: blur(0.3px);
   }
+}
+
+/* Used with @apply or a variant (hover:…): Tailwind 4 makes only @utility rules
+   work that way, so these live outside the layer above. */
+/* Small uppercase labels: the view under the name, and the panel's headings. */
+@utility profile-label {
+  @apply font-rajdhani font-bold whitespace-nowrap uppercase;
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  color: rgb(var(--constellation-slate-warm-rgb));
+}
+
+/* A row in the panel (a profile, Add Child, Home, …). */
+@utility profile-row {
+  @apply flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left font-rajdhani transition-colors;
 }
 
 /* Voice waveform animation — applied via .voice-wave-active on the VoiceInput button */

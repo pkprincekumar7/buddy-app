@@ -13,11 +13,11 @@ appId: com.superpowerapp
     id: circle-grow
 - extendedWaitUntil:
     visible: Choose an area to explore
-    timeout: 20000
+    timeout: 30000
 - tapOn: Self Care — .*
 - extendedWaitUntil:
     visible: What does Asha do when question 1 happens\?
-    timeout: 10000
+    timeout: 30000
 - tapOn: .*Type your thoughts.*
 - waitForAnimationToEnd
 - runFlow:
@@ -31,7 +31,7 @@ appId: com.superpowerapp
 - tapOn: Next
 - extendedWaitUntil:
     visible: What does Asha do when question 2 happens\?
-    timeout: 10000
+    timeout: 30000
 - tapOn: .*Type your thoughts.*
 - waitForAnimationToEnd
 - runFlow:
@@ -45,7 +45,7 @@ appId: com.superpowerapp
 - tapOn: Next
 - extendedWaitUntil:
     visible: What does Asha do when question 3 happens\?
-    timeout: 10000
+    timeout: 30000
 - tapOn: .*Type your thoughts.*
 - waitForAnimationToEnd
 - runFlow:
@@ -59,7 +59,7 @@ appId: com.superpowerapp
 - tapOn: Next
 - extendedWaitUntil:
     visible: What does Asha do when question 4 happens\?
-    timeout: 10000
+    timeout: 30000
 - tapOn: .*Type your thoughts.*
 - waitForAnimationToEnd
 - runFlow:
@@ -73,7 +73,7 @@ appId: com.superpowerapp
 - tapOn: Next
 - extendedWaitUntil:
     visible: What does Asha do when question 5 happens\?
-    timeout: 10000
+    timeout: 30000
 - tapOn: .*Type your thoughts.*
 - waitForAnimationToEnd
 - runFlow:
@@ -91,7 +91,7 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: A bedtime routine
     direction: DOWN
-    timeout: 30000
+    timeout: 60000
 - runScript:
     file: ../../scripts/stand-in.js
     env:
@@ -101,8 +101,9 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: Close
     direction: UP
+    timeout: 60000
 - tapOn: Close
 - extendedWaitUntil:
     visible: Self Care \(completed\).*
-    timeout: 15000
+    timeout: 30000
 - runFlow: ../../subflows/finish.yaml

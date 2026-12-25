@@ -77,7 +77,7 @@ export default function Register() {
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-background p-6">
-      <div className="border-edge w-full max-w-md rounded-2xl bg-card p-8">
+      <div className="w-full max-w-md rounded-2xl bg-card p-8 border-edge">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-primary-medium to-success">
             <span className="text-lg font-bold text-white">LP</span>
@@ -179,7 +179,7 @@ export default function Register() {
             </p>
           </div>
           <fieldset className="space-y-2">
-            <legend className="mb-1 text-sm text-foreground">
+            <legend className="mb-3 text-sm text-foreground">
               Address <span className="text-muted-foreground">(optional)</span>
             </legend>
             {address.map((line, index) => (

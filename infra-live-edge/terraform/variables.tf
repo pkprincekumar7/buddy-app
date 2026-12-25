@@ -103,7 +103,7 @@ variable "uploads_bucket_names" {
 # -- CloudFront ---------------------------------------------------------------
 # -- JWT ----------------------------------------------------------------------
 variable "jwt_public_keys" {
-  description = "Map of JWT key ID → RSA public key PEM (SubjectPublicKeyInfo / PKCS#8). Normally one entry. During key rotation, include both the outgoing and incoming key so CloudFront accepts tokens signed by either. A token whose kid isn't a key here is rejected (no default key). The backend reads the same JWT_PUBLIC_KEYS secret. See docs/jwt-keys.md."
+  description = "Map of JWT key ID → RSA public key PEM (SubjectPublicKeyInfo / PKCS#8). Normally one entry. During key rotation, include both the outgoing and incoming key so CloudFront accepts tokens signed by either. A token whose kid isn't a key here is rejected (no default key). The backend reads the same JWT_PUBLIC_KEYS variable. See docs/jwt-keys.md."
   type        = map(string)
 
   validation {

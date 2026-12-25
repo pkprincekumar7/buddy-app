@@ -19,7 +19,7 @@ HOST=https://<SUBDOMAIN>-stg.<DOMAIN_NAME>
 ### AWS account (stg's own)
 - [ ] GitHub OIDC provider and the deploy role, trust limited to `repo:<owner>/buddy-app:environment:stg` ([environments.md](environments.md) 4). Its ARN is `ROLE_ARN`.
 - [ ] Terraform state bucket in `us-east-1`, versioning on (`STATE_BUCKET`).
-- [ ] Service Quotas, per region used: Fargate On-Demand vCPU covers stg's peak (76 Mongo tasks + 2 collectors at their `runtime_sizes`, ×1.5 during a deploy); 2 Elastic IPs (NAT) and 1 VPC are free.
+- [ ] Service Quotas, per region used: Fargate On-Demand vCPU covers stg's peak (76 Mongo tasks + 2 collectors at their `runtime_sizes`; a deploy surges a service with one task to ×2 and one with two or more to ×1.5, `deployment_maximum_percent` in `services.tf`); 2 Elastic IPs (NAT) and 1 VPC are free.
 - [ ] Route 53 hosted zone for `DOMAIN_NAME` (or a delegated subdomain zone) in this account.
 - [ ] ACM certificates: one in `us-east-1` (CloudFront) and one in each backend region, covering the public name and the region's internal name (a wildcard `*.<DOMAIN_NAME>` does), DNS-validated.
 
@@ -36,7 +36,7 @@ HOST=https://<SUBDOMAIN>-stg.<DOMAIN_NAME>
 ### GitHub Environment `stg`
 - [ ] Variables and secrets from [environments.md](environments.md) section 6: `ATLAS_PROJECT_ID` (stg's Atlas project ID), `ROLE_ARN`, `APP_NAME`, `STATE_BUCKET`, `DOMAIN_NAME`, `SUBDOMAIN`, `HOSTED_ZONE_ID`, `ASSETS_BUCKET_NAME`, `SPA_BUCKET_NAME`, `JWT_PUBLIC_KEYS` (and `JWT_KEY_ID` if not `key-v1`), the three `*_MODEL`s, `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID`; the three region maps `ACM_CERTIFICATE_ARNS`, `UPLOADS_BUCKET_NAMES`, `REGIONAL_LOGGING_BUCKET_NAMES`; `OPS_EMAIL` (alarms are on in stg).
 - [ ] Secrets: `JWT_PRIVATE_KEY`, `ORIGIN_VERIFY_SECRET` (`openssl rand -hex 32`; not `ORIGIN_VERIFY_SECRET_NEXT`), `MONGODB_URIS` (the private-endpoint strings), `EMAIL_HMAC_PEPPER` (back it up), at least one LLM key, and `MONGODB_ATLAS_PUBLIC_KEY` / `MONGODB_ATLAS_PRIVATE_KEY` (the API key above).
-- [ ] Only if the nightly schedule will be used: `GIT_ACTIONS_PAT`, a **fine-grained** token for this repository only with **Actions: Read and write** ([environments.md](environments.md) section 6). Note its expiry date.
+- [ ] Only if the daily start/stop schedule (stg: 15:00–22:00 IST) will be used: `GIT_ACTIONS_PAT`, a **fine-grained** token for this repository only with **Actions: Read and write** ([environments.md](environments.md) section 6). Note its expiry date.
 
 ### Outside AWS
 - [ ] Google Cloud OAuth client: add `$HOST` to Authorized JavaScript origins.
@@ -86,20 +86,25 @@ Run these once stg works. Each closes, or narrows, the item named.
 - [ ] Rotate `ORIGIN_VERIFY_SECRET` once, following [infra-operations.md](infra-operations.md#rotating-the-origin-verify-secret), while a loop runs `curl -s -o /dev/null -w '%{http_code}\n' "$HOST/api/health"` every second. No `403` should appear.
 
 ### APP-01: rate limits use the real client address
-- [ ] Send 11 bad logins within a minute, each with a different forged `X-Forwarded-For`:
+- [ ] Send 11 bad logins within a minute, each with a different forged `X-Forwarded-For` and a
+  different email (one email would hit the login throttle first: 5 failures per email and
+  address, then `429 too_many_attempts`, `backend/auth/app/throttle.py`):
 
   ```bash
   for i in $(seq 1 11); do
     curl -s -o /dev/null -w '%{http_code} ' -X POST "$HOST/api/v1/auth/login" \
       -H 'Content-Type: application/json' -H "X-Forwarded-For: 10.0.0.$i" \
-      -d '{"email":"nobody@example.com","password":"wrong"}'
+      -d "{\"email\":\"nobody$i@example.com\",\"password\":\"wrong\"}"
   done; echo
   ```
 
-  The last answer is `429`: the limit (10 a minute per address) counted your real address,
-  which CloudFront forwards as `CloudFront-Viewer-Address`, not the forged header. If every
-  answer is `401`, the header isn't reaching the backend and every client shares the ALB's
-  address: check the origin request policy (`infra-live-edge/terraform/cloudfront.tf`).
+  Ten `401`s, then `429`: the limit (10 a minute per address) counted the requests together,
+  so the forged header didn't split them (the backend never reads `X-Forwarded-For`). If every
+  answer is `401`, they weren't counted together: check that auth reaches Valkey (on a
+  fallback each task counts in its own memory, so auth's tasks split the count). A `429` doesn't
+  show which address was counted: without `CloudFront-Viewer-Address` the backend counts the
+  ALB's, which groups everyone. Check that the API's origin request policy forwards it
+  (`infra-live-edge/terraform/cloudfront.tf`).
 
 ### CI-11: a broken release fails the deploy
 - [ ] On a throwaway branch, make one service's `/health` return 500, then run **deploy-live-backend** for `stg` with `service = users`. The run must **fail**, the ECS circuit breaker rolls `users` back, and the service keeps answering. Delete the branch.
@@ -117,7 +122,7 @@ Run these once stg works. Each closes, or narrows, the item named.
 
 ### SCH-01: the scheduler dispatches once and alerts on failure
 Only if the schedule will be used:
-- [ ] Run **terraform-live-scheduler**: `environment = stg`, `action = apply`, `schedule_enabled = false`, `target_aws_regions = ap-south-1`.
+- [ ] Run **terraform-live-scheduler**: `environment = stg`, `action = apply`, `schedule_enabled = false`, `target_aws_regions = ap-south-1`. Confirm the subscription email SNS sends to `OPS_EMAIL` for the scheduler's own alarm topic (`enable_alarms = true` in stg).
 - [ ] Invoke the dispatcher twice in a row from the Lambda console with the start schedule's input: the first starts one **Full Stack** run, the second logs *Already dispatched* and starts nothing.
 - [ ] Put a wrong value in the PAT secret, invoke once: the failure alarm emails `OPS_EMAIL`. Put the PAT back.
 
@@ -145,4 +150,4 @@ Only if the schedule will be used:
 ## 7. After the checks
 
 - [ ] Update each item's entry in [production-readiness-review.md](production-readiness-review.md) with what was seen.
-- [ ] Leave stg running, or destroy it with **terraform-live-all** `action = destroy` (it removes everything Terraform made, the service-token keys included; the buckets and Atlas stay). The next apply re-creates the private endpoint and links it in Atlas by itself (DEC-02).
+- [ ] Leave stg running, or destroy it with **terraform-live-all** `action = destroy` (it removes the backend, edge and frontend stacks, the service-token keys included; the buckets and Atlas stay). If the scheduler was applied (SCH-01), destroy it first with **terraform-live-scheduler** `action = destroy`: terraform-live-all doesn't touch it, so its Lambda, schedules, PAT secret and alarms would stay. The next apply re-creates the private endpoint and links it in Atlas by itself (DEC-02).

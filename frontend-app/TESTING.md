@@ -95,8 +95,9 @@ The test build shares the app's bundle ID, so it replaces your own build on that
 
 `check.yml` runs Jest in `frontend-app-test`. The device flows are in `maestro.yml`:
 `check.yml` calls it for each platform's smoke set when `MAESTRO_ANDROID_SMOKE` /
-`MAESTRO_IOS_SMOKE` is `true`, it runs every flow on Mondays when `MAESTRO_ANDROID_FULL_WEEKLY` /
-`MAESTRO_IOS_FULL_WEEKLY` is `true`, and Actions → Maestro → Run workflow runs it by hand
-(both platforms and every flow by default). Each job's report, logs and screenshots are its
-artifact: `maestro-android-<shard>`, `maestro-ios` (the iOS smoke set) or `maestro-ios-<shard>`. See [docs/check-yml.md](../docs/check-yml.md), [docs/check-sh.md](../docs/check-sh.md) and
+`MAESTRO_IOS_SMOKE` is `true`, it runs every flow on 1 shard on Mondays when
+`MAESTRO_ANDROID_FULL_WEEKLY` / `MAESTRO_IOS_FULL_WEEKLY` is `true` (one run per platform), and
+Actions → Maestro → Run workflow runs it by hand (one platform a run, Android and every flow by
+default). Each job's report, logs and screenshots are its artifact: `maestro-android-<shard>`
+or `maestro-ios-<shard>` (`-1` for a single job). See [docs/check-yml.md](../docs/check-yml.md), [docs/check-sh.md](../docs/check-sh.md) and
 [the plan, section 12.3](../docs/mobile-ui-test-plan.md).

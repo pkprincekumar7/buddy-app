@@ -43,6 +43,7 @@ from common.generation.llm_limit import LlmHourlyLimit
 from common.internal_client import InternalClient, ServiceTokenSigner, ServiceTokenVerifier
 from common.limiter import RateLimits
 from common.models import CHILD_ACCESS, ONBOARDING_INPUTS, PERSONALITY_INPUTS, PROGRESS_FLAGS
+from common.mongo import MongoClient
 from grow.app import main
 from grow.app.runtime import GrowSettings, Runtime
 
@@ -444,7 +445,7 @@ async def running(mongo_uri: str, *, llm_hourly_limit: int = 200) -> AsyncIterat
         )
         audit: list[AuditEvent] = []
         owners = FakeOwners()
-        client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(mongo_uri, tz_aware=True)
+        client: AsyncMongoClient[dict[str, Any]] = MongoClient(mongo_uri, tz_aware=True)
         runtime = Runtime(
             settings=configured,
             client=client,

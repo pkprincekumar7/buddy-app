@@ -862,7 +862,7 @@ export default function StartJourneyModal({
                               style={{ ...CARD_ROW_INPUT, padding: '12px 0' }}
                             />
                           </label>
-                          <div className="flex flex-shrink-0 gap-1">
+                          <div className="flex shrink-0 gap-1">
                             {/* Card-network marks — fixed third-party brand colors, not app theme tokens. */}
                             <div
                               className="flex items-center justify-center rounded-[3px] font-rajdhani"

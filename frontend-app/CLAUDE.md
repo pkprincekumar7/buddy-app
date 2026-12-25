@@ -1,12 +1,13 @@
 # frontend-app — Coding Standards (React Native)
 
 React Native 0.89 (new architecture) + Expo SDK 59 modules (`expo-video`, `expo-font`,
-`expo-speech-recognition`, `expo-image-picker`, `expo-secure-store`; `expo` and every `expo-*`
-package stay on 59.x together) + NativeWind v4 + React Navigation 7 (stack) + Reanimated 4 +
-`@tanstack/react-query`, on Node 22 (`engines`: `>= 22.13.0`). This app is a **phone-width port
-of the web app in `../frontend`** — same pages, same flows, same copy, same colors. When a web
-page changes, port the change here; when in doubt about behaviour or styling, the web file is
-the spec (read it at its small-screen breakpoint: ignore `sm:`/`md:`/`lg:` classes).
+`expo-image-picker`, `expo-secure-store`; `expo` and these stay on 59.x together) +
+`expo-speech-recognition` (a community module on its own version line, 58.x) + NativeWind v4 + React
+Navigation 7 (stack) + Reanimated 4 + `@tanstack/react-query`, on Node 22 (`engines`: `>= 22.13.0`).
+This app is a **phone-width port of the web app in `../frontend`** — same pages, same flows, same
+copy, same colors. When a web page changes, port the change here; when in doubt about behaviour or
+styling, the web file is the spec (read it at its small-screen breakpoint: ignore `sm:`/`md:`/`lg:`
+classes).
 
 The general rules in `../frontend/CLAUDE.md` (data & state, a11y, error handling, TypeScript
 strictness, no `any`/`!`/ts-ignore, toast on failed writes, API clients, dead code) apply here
@@ -56,8 +57,8 @@ from the repository root, which writes both apps (CI checks it with `--check`).
 - Web utility classes that are NOT plain Tailwind on RN:
   - `.border-edge*` → `border border-edge*` (RN needs the explicit `border` width class).
     `.border-b-edge` → `border-b border-edge`, etc.
-  - `.bg-ghost*` → `bg-ghost*` (same names). `.bg-subtle` → **`bg-subtle-tint`** (`bg-subtle` is
-    the subtle-foreground *text* color). `.bg-na-dim` → `bg-na-dim`. `.bg-overlay` → `bg-overlay`.
+  - `.bg-ghost*` → `bg-ghost*` (same names). `.bg-subtle-tint` → `bg-subtle-tint` (same name:
+    `bg-subtle` is the subtle-foreground *text* color in both apps). `.bg-na-dim` → `bg-na-dim`. `.bg-overlay` → `bg-overlay`.
   - `.card-surface` → `rounded-2xl border border-edge bg-card p-6`.
   - `.form-input` → `w-full rounded-lg border border-edge-md bg-surface-input px-3 py-2 text-foreground`.
   - `.btn-primary`, `.btn-secondary`, `.chat-input-bar`, `.onboarding-input-pill`,
@@ -67,6 +68,11 @@ from the repository root, which writes both apps (CI checks it with `--check`).
     `experimental_backgroundImage: gradient.x`.
   - `bg-gradient-to-r from-x to-y` → `experimental_backgroundImage: css('linear-gradient(to right, hsl(var(--x)), hsl(var(--y)))')`.
   - `backdrop-blur-*` has no RN equivalent — drop it (keep the translucent background).
+  - The web is on Tailwind 4, the app on Tailwind 3 (NativeWind 4), and v4 renamed a few
+    utilities one step down. Port by meaning, not by name: web `shadow-xs` → `shadow-sm`, web
+    `shadow-sm` → `shadow`; `rounded-xs` → `rounded-sm`, `rounded-sm` → `rounded`; `outline-hidden`
+    → drop it (RN draws no outline); web `ring` (1px in v4) → `ring-1`. Web `!` goes at the end
+    (`text-foreground!`), the app's at the start (`!text-foreground`).
 - The app is **dark-only**, exactly like the web (`forcedTheme="dark"`). No light palette, no toggle.
 
 ## Typography
@@ -170,7 +176,7 @@ splash ends: keep components whose hooks do work on mount (`StartJourneyModal`,
   preset only when both apps use it (the reduced-motion helpers below are the app's own).
 - Gate every `entering` with `useEntering()`: `const enter = useEntering();` then
   `{...MODAL_SCALE} entering={enter(MODAL_SCALE.entering)}`. Under reduced motion it gives
-  `undefined`, so the view just appears: Reanimated 4.7 otherwise leaves an entering animation at
+  `undefined`, so the view just appears: Reanimated 4 (seen on 4.7) otherwise leaves an entering animation at
   its first frame, opacity 0 — a blank screen on Android. `exiting` needs no gate.
 - `animate={{...}}` driven by state → Reanimated CSS transitions on the style
   (`transitionProperty`, `transitionDuration`) or `useSharedValue` + `withTiming`.

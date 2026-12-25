@@ -153,7 +153,7 @@ export default function Login() {
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-background p-6">
-      <div className="border-edge w-full max-w-md rounded-2xl bg-card p-8">
+      <div className="w-full max-w-md rounded-2xl bg-card p-8 border-edge">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-primary-medium to-success">
             <span className="text-lg font-bold text-white">LP</span>
@@ -281,7 +281,7 @@ export default function Login() {
         {(busy || googleCountryBusy) && (
           <motion.div
             {...MODAL_BACKDROP}
-            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-8 bg-background/95 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-8 bg-background/95 backdrop-blur-xs"
           >
             <DualRingSpinner />
 

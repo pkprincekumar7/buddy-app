@@ -20,7 +20,7 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible:
       id: circle-grow
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd
 - tapOn:
     id: circle-transform
@@ -34,7 +34,7 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible:
       id: circle-transform
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd
 - tapOn:
     id: circle-release
@@ -48,7 +48,7 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible:
       id: circle-release
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd
 - tapOn:
     id: circle-connect
@@ -62,7 +62,7 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible:
       id: circle-connect
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd
 - tapOn:
     id: circle-discover
@@ -76,6 +76,6 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible:
       id: circle-discover
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd
 - runFlow: ../../subflows/finish.yaml

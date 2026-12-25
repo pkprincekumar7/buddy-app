@@ -13,22 +13,23 @@ appId: com.superpowerapp
 - tapOn: Account settings
 - extendedWaitUntil:
     visible: Address line 1
-    timeout: 15000
+    timeout: 30000
 # Down to the next card, so the button is on screen too, not only the card's heading.
 - scrollUntilVisible:
     element: Deletes this account.*
     direction: DOWN
+    timeout: 60000
 - tapOn:
     text: Sign out of all devices
     index: 1
 - extendedWaitUntil:
     visible: Sign out of all devices\?
-    timeout: 10000
+    timeout: 30000
 - tapOn: Sign out everywhere
 - extendedWaitUntil:
     visible:
       id: login-email
-    timeout: 15000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

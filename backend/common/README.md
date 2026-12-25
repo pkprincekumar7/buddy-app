@@ -19,7 +19,7 @@ Code used by one service lives in that service. Code used by a few is an optiona
 - **Backward-compatible changes only.** A breaking change is a new function next to the old one, until every service has moved; then a major version bump.
 - **No circle rules:** anything about one circle belongs in that circle.
 - **Never imports service code:** enforced by import-linter, with contracts generated from the services in the tree (`backend/tools/import_contracts.py`).
-- **One owner, full test coverage:** a bug here affects every service.
+- **One owner, 99% line and branch coverage (the CI gate):** a bug here affects every service.
 
 ## Install
 

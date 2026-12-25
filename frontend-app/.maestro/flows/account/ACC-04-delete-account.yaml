@@ -14,16 +14,17 @@ appId: com.superpowerapp
 - tapOn: Account settings
 - extendedWaitUntil:
     visible: Address line 1
-    timeout: 15000
+    timeout: 30000
 - scrollUntilVisible:
     element: Delete account
     direction: DOWN
+    timeout: 60000
 - tapOn:
     text: Delete account
     index: 1
 - extendedWaitUntil:
     visible: Delete your account\?
-    timeout: 10000
+    timeout: 30000
 - tapOn:
     text: Your email
     index: 1
@@ -43,7 +44,7 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible:
       id: login-email
-    timeout: 15000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

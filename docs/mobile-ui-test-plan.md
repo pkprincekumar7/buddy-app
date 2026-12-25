@@ -15,7 +15,7 @@ Phases 0 to 5 are built: the stand-in, the test build, the 15-flow smoke set, 13
 | 3. Writes | **done** 2026-12-12: 16 flows (ONB-01, 03; GRW-01, 02; TRN-02, 04, 05; REL-02; CON-01, 02; ACC-01 to 05), each write checked against what was sent, on iOS and Android |
 | 4. States | **done** 2026-12-12: 7 flows (ALL-03: failed loads and Try again, circle_locked, child_not_found, the loader, offline) on iOS and Android |
 | 5. Auth and admin | **done** 2026-12-13: 11 flows (AUTH-02, 05, 06; ADM-01, 02) on iOS and Android |
-| 6. CI | **done** 2026-12-13 locally: the `maestro-android` / `maestro-ios` groups in `check.sh`, `maestro.yml` (both platforms; smoke sets called from `check.yml`, every flow by hand or weekly, each behind its repository variable), the Release test build on both platforms (smoke set 15/15 on each), the stand-in's typecheck. The review after it added 11 flows (DIS-01, 02, 03; GRW-03; REL-01, with its busy check and deadline; KID-02), 73 in all, on iOS and Android, and `frontend-app/TESTING.md`. The first CI run is still to come |
+| 6. CI | **done** 2026-12-13 locally: the `maestro-android` / `maestro-ios` groups in `check.sh`, `maestro.yml` (both platforms; smoke sets called from `check.yml`, every flow by hand or weekly, each behind its repository variable), the Release test build on both platforms (smoke set 15/15 on each), the stand-in's typecheck. The review after it added 11 flows (DIS-01, 02, 03; GRW-03; REL-01, with its busy check and deadline; KID-02), 73 in all, on iOS and Android, and `frontend-app/TESTING.md`. Full CI runs since: all 73 passed on Android (run 50580333133) and 70 of 73 on iOS (run 50614258329; [maestro-runs.md](maestro-runs.md), section 4) |
 
 Contents
 
@@ -80,7 +80,7 @@ sign-in and sign-out.
 |---|---|---|---|
 | What runs | One component or hook, natives mocked | The real app, built, on a simulator or emulator | The web app in Chromium |
 | Platforms | Neither: Node | iOS and Android | Web only |
-| Speed | ~40 s for 278 tests | ~30 s–2 min per flow, per platform | ~5 min for 474 |
+| Speed | The fastest: no build, no device | ~30 s–2 min per flow, per platform | Minutes for the suite |
 | Good for | Logic, states, what a tap calls | Journeys across screens, native behaviour, both OSes | Web flows, layout, timers |
 | Coverage number | Yes | No | Yes (web code) |
 | Lives in | `frontend-app/src/**/__tests__/` | `frontend-app/.maestro/` | `frontend/e2e/` |
@@ -96,7 +96,7 @@ What this machine has (checked 2026-12-12, phase 0):
 
 | Tool | State | Note |
 |---|---|---|
-| Xcode | 26.3, installed | iPhone simulators on iOS 26.3; phase 0 ran on `iPhone 17` |
+| Xcode | 27.3, installed (since 2026-12-22; 26.3 at phase 0) | iPhone simulators on iOS 26.3; phase 0 ran on `iPhone 17` |
 | CocoaPods | 1.16.2 (as `Podfile.lock`) | `cd frontend-app/ios && pod install` once, before the first iOS build |
 | Android SDK | installed (`~/Library/Android/sdk`) | an emulator image (android-37) and a `Pixel_10` AVD |
 | `adb`, `emulator` | in the SDK, **not on `PATH`** | `scripts/maestro.sh` adds them from `$ANDROID_HOME` |
@@ -104,7 +104,7 @@ What this machine has (checked 2026-12-12, phase 0):
 | Node | 22.23 | runs the stand-in with its own TypeScript support (below) |
 | Maestro CLI | **2.13.0**, in `~/.maestro` | the pinned version; `scripts/maestro.sh` adds `~/.maestro/bin` to `PATH` and turns off Maestro's usage analytics (`MAESTRO_CLI_NO_ANALYTICS=1`) |
 
-The app: Expo ~58.1, React Native 0.88.1, bundle and application ID `com.superpowerapp` on both
+The app: Expo ~59.0, React Native 0.89.1, bundle and application ID `com.superpowerapp` on both
 platforms. `react-native-config` reads its settings (`API_URL`, `GOOGLE_CLIENT_ID`,
 `IOS_CLIENT_ID`, `CDN_BASE_URL`, `E2E`) from an env file **at build time**, so the test build has
 its own file (section 4).
@@ -146,6 +146,7 @@ frontend-app/
       child-view.yaml          switch to the child view
       to-circles.yaml          Home → the orb → the circles
       hide-keyboard.yaml       close the keyboard with a tap on a plain text
+      type-answer.yaml         type a reflection answer, and type it again until it arrives whole
       register.yaml            fill in Register (not sent)
     scripts/
       stand-in.js              Maestro runScript helpers: pick a scenario, fail a route, read what was sent
@@ -275,8 +276,9 @@ runs every service against the `mongo` container and Moto, but the LLM keys stay
 (`docs/getting-started.md`, "Manual and test modes"): every generation would call the LLM and
 cost money, and answers would differ between runs. The stand-in keeps the flows free and fixed.
 
-Runs on port 5299 (the web tests use 5288). One stand-in serves one device, so iOS and Android
-runs either take turns or use two ports.
+Runs on port 5299 (the web tests use 5288). One stand-in serves one device, and the test build's
+`API_URL` is fixed at 5299 (`scripts/maestro.sh` refuses any other `STAND_IN_PORT`), so iOS and
+Android runs take turns.
 
 ---
 
@@ -284,8 +286,10 @@ runs either take turns or use two ports.
 
 - **`start.yaml`** (input `SCENARIO`): `runScript` to reset the scenario, then `launchApp` with
   `clearState: true` (a fresh install's storage) and `permissions: { all: deny }`, so no system
-  prompt interrupts a flow; a flow that needs one allowed (the microphone, photos) will pass its
-  own. On iOS also `clearKeychain` first: the tokens live in the Keychain, which `clearState`
+  prompt interrupts a flow, except Android 17's `android.permission.ACCESS_LOCAL_NETWORK`,
+  allowed so the app can reach the stand-in at `10.0.2.2`. No flow passes its own permissions
+  today; one that needs one allowed (the microphone, photos) would. Inputs: `SCENARIO` and
+  `WITH` (the stand-in's extra behaviours). On iOS also `clearKeychain` first: the tokens live in the Keychain, which `clearState`
   leaves (the app also forgets a pair from before a fresh install, `src/api/client.ts`).
 - **`sign-in.yaml`**: type the test email and password on Login (`testID`s `login-email`,
   `login-password`), submit with the keyboard's Go key, wait for the form to go, and on iOS
@@ -298,6 +302,10 @@ runs either take turns or use two ports.
 - **`hide-keyboard.yaml`** (input `TEXT`): close the keyboard by tapping a plain text. Maestro's
   own `hideKeyboard` presses Go on iOS (which submits) and Back on Android (which leaves the
   screen when no keyboard is up), so flows don't use it.
+- **`type-answer.yaml`** (input `TEXT`): type a reflection answer and, while the box doesn't
+  show it whole, tap the box, erase it and type it again, up to six more times, waiting for
+  the screen to settle after the tap and the erase (GRW-02: a slow iOS simulator can drop or
+  move letters).
 - **Checking a write**: `scripts/stand-in.js` with `ACTION: sent`, a `ROUTE` and the `EXPECTED`
   bodies in order (`'[]'` for none); `FIELD: params` compares the path's `{…}` instead, for a
   `DELETE` (which child). `WAIT_MS` keeps asking until the bodies match, for a save the app
@@ -309,11 +317,10 @@ runs either take turns or use two ports.
 
 ## 7. Conventions
 
-- **Find things the way a person does**: by visible text or accessibility label (73 files
-  already set `accessibilityLabel`). Add a `testID` only where there's nothing to read (a game
-  board, an icon button): only 5 exist today, and phase 0 adds those the flows need.
+- **Find things the way a person does**: by visible text or accessibility label. Add a
+  `testID` only where there's nothing to read (a game board, an icon button).
 - **One journey per flow**, named for what a person sees, starting with its inventory ID:
-  `TRN-02-start-journey-subscribes.yaml`.
+  `flows/transform/TRN-02-start-journey-builds-plan.yaml`.
 - **Every flow runs on both platforms.** Where they differ (a back gesture, a date picker),
   `runFlow` with `when: platform: …`, not two copies.
 - **Each flow starts fresh** (`start.yaml`): any one can run alone.
@@ -321,7 +328,9 @@ runs either take turns or use two ports.
 - **No real data**: no copied responses, no real names, emails or photos.
 - **Close the keyboard** (`subflows/hide-keyboard.yaml`, not Maestro's `hideKeyboard`, section 6)
   before tapping a field or button it may cover.
-- **A flow that fails once and passes on retry is a bug to fix**, not to retry.
+- **A flow that fails once and passes on retry is a bug to fix**, not to retry. CI runs a failed
+  flow once more so one slow wait doesn't fail the run, and names it as flaky in the job summary
+  ([maestro-runs.md](maestro-runs.md), Retry of failed flows): that's the flow to fix.
 
 ---
 
@@ -371,7 +380,7 @@ Phase 1 (the 15-flow smoke set): iOS ~12 min, Android ~13 min. Phase 2 (13 flows
 First builds: iOS ~4 min after `pod install`, Android ~15 min (the native C++ libraries); later
 builds ~1–2 min. Run time, measured (the first estimate was 3–5 min for the smoke set and 10–20
 for the full suite, too low): the smoke set ~11–14 min per platform, the full suite ~75 min on
-iOS and ~85–110 on Android; more in CI on a 4-core runner (docs/check-yml.md). The commands for
+iOS and ~85–110 on Android; more in CI, where the Android emulator gets 4 cores (`maestro.yml`). The commands for
 each case are in section 12.2.
 
 ---
@@ -472,31 +481,31 @@ native modules of its own.
 | In CI, every flow in one Android shard fails at its first step (`login-email is visible`), while the other shards pass | "Pixel Launcher isn't responding": on a slow runner the launcher stalled about a minute after boot, and its dialog stayed over the app (which was on Sign in) for every flow left in the shard | `hide_error_dialogs` didn't stop it: Android reads it only when the device's configuration changes, so set after boot it does nothing. On CI, `scripts/maestro.sh` checks every 5 s while the flows run for another app's dialog (`dumpsys window`: "Application Not Responding: <package>") and stops that app with `am force-stop`, which closes the dialog; the job log says when it does. The app's own dialog is left, so a hang of the app still fails its flow, and so is Maestro's driver's (`dev.mobile.maestro*`), whose stop would end every flow left |
 | In CI, the full Android set's flows on the orb, circles, Life Pathway and reveal screens take 5–30 min, single taps and swipes wait 40 s–2.5 min, and some flows run out of time ("No visible element found") with the element on screen (run 50459148888) | Their decorative loops (the orb's spin and pulses, the spoke glow and travelling dots, the glows) kept moving under reduced motion: Reanimated 4.7's CSS animations and an endless `withRepeat` don't follow the setting, so on the software-drawn emulator Maestro waited for each screen to settle. They now use `LOOP` (`src/lib/animations.ts`): under reduced motion they jump straight to their resting frame and stay there (playing them once wasn't enough: the orb's rings spin for 18 and 26 s); `Spokes` doesn't start its glow and dots. Loading spinners and placeholders still loop. In the same run two shards' emulators exited without a message (`device 'emulator-5554' not found`); after a failure the job now prints the runner's memory and any out-of-memory kills |
 | In CI, an Android shard's emulator vanishes partway through (`device 'emulator-5554' not found`) and every flow left fails in under 0.1 s, with memory to spare and no out-of-memory kill (runs 50459148888 and 50520012016: 6 of 10 shards; 50561177263 and 50575566509: 1 of 5 each) | 4 of the 6 deaths came within a minute of the tap on the orb that starts the warp, whose streaks are a full-screen Skia canvas redrawn every frame; the other 2 in the kids' Energy game, which redraws its bubbles all the time. The emulator draws in software there (`swiftshader_indirect`). In 50561177263 and 50575566509 the warp passed and the one death was again at the tap that opens the Energy game (KID-02), with no crash dump; taking the bubbles' glow off didn't stop it. Under reduced motion the warp now draws only its veil (`WarpOverlay.tsx`), and KID-02's seventh power is Order, not Energy (`kidPowersSixOpened` in `e2e-stand-in/server.mts`), so no flow opens the Energy game on CI. After a failure the job prints the runner's memory and adds the emulator's crash reports (`/tmp/android-runner`) to the report as `emulator-crash/`. If deaths go on, try pinning the emulator (the runner installs the latest, 37.3.10 here) or another `-gpu` mode |
-| In CI, every flow in an Android shard fails in under a second, the emulator still there: `DeviceServerDiedException: Device server died during 'deviceInfo'` (run 50575566509, shard 3) | Maestro's driver on the device died 5 s in, on an emulator so busy just after boot that the Pixel Launcher wasn't responding either; Maestro doesn't start the driver again | On CI, `scripts/maestro.sh` runs the flows the driver took down once more, 30 s later, if the emulator is still there; the first attempt's report is kept as `report-first.xml`. A flow that failed for another reason still fails the job |
+| In CI, every flow in an Android shard fails in under a second, the emulator still there: `DeviceServerDiedException: Device server died during 'deviceInfo'` (run 50575566509, shard 3) | Maestro's driver on the device died 5 s in, on an emulator so busy just after boot that the Pixel Launcher wasn't responding either; Maestro doesn't start the driver again | On CI, `scripts/maestro.sh` runs the failed flows once more, 30 s later, if the emulator is still there (since run 51636025883 any failed flow, on both platforms, up to 5 unless all were the driver dying: [maestro-runs.md](maestro-runs.md), Retry of failed flows); the first attempt's report is kept as `report-first.xml`. A flow that fails again still fails the job |
 | In CI, every iOS flow fails within seconds at `launchApp`: "Failed to get app binary directory for bundle com.superpowerapp" (run 50459116260) | The build succeeded, but `react-native run-ios` couldn't install it ("The specified device was not found" for the booted simulator) and still exited 0. `scripts/maestro.sh` now installs the .app the build log names itself, with `xcrun simctl install`, and fails with a clear message if it can't |
 | In CI, iOS flows run out of time waiting for an element that's on screen in the failure screenshot ("Show my grown-up" in KID-08, the circles after the warp in DIS-02), and single steps take 10 s or more (run 50586964726, the first iOS full run: 70 of 73 passed) | The simulator had Reduce Motion off, so the app's decorative loops and the warp kept moving; Maestro reads a screen through XCTest, which waits for the app to settle, and on a shared macOS runner each read was slow enough that the waits ran out first | `maestro.yml`'s "Boot an iPhone simulator" step turns Reduce Motion on (`defaults write com.apple.Accessibility ReduceMotionEnabled`), before the app is built, installed and launched, and fails if it didn't take. The app then draws what the Android emulator does |
 | In CI on iOS, AUTH-02-email-not-allowed sends the form with no country and empty passwords, so the app answers "Please select your country." instead of the expected message (run 50614258329) | The country list's scroll stopped with India on the screen's bottom edge (y 827–872 of 874), and Maestro tapped it at y 849, in the strip iOS keeps for its home-indicator gesture: the tap never reached the list, which stayed open, and the password typing went nowhere | `subflows/register.yaml` scrolls India to the middle (`centerElement: true`) before the tap, then waits for the list to close (`notVisible: Select your country…`), so a missed tap fails there, by name |
-| In CI on iOS, GRW-02 fails on what was saved or on the box's text: one answer arrives with letters dropped or moved ("Answer 3" saved as "Aner 3s", run 50614258329; "Anwer 3" twice, run 50639149663) | Maestro types far faster than a person, and iOS can move the cursor or drop a letter in a text box whose text the app keeps in its state; `eraseText` deletes only what is before the cursor, so a retry can leave a stray letter behind | GRW-02 types each answer through `subflows/type-answer.yaml`, which checks the box shows the whole answer and, while it doesn't, up to three more times taps the box (`reflection-answer`) to put the cursor at the end, erases it and types it again |
+| In CI on iOS, GRW-02 fails on what was saved or on the box's text: one answer arrives with letters dropped or moved ("Answer 3" saved as "Aner 3s", run 50614258329; "Anwer 3" twice, run 50639149663; "Answer 5" wrong on all four tries, run 51278598677) | Maestro types far faster than a person, and iOS can move the cursor or drop a letter in a text box whose text the app keeps in its state; `eraseText` deletes only what is before the cursor, so a retry can leave a stray letter behind | GRW-02 types each answer through `subflows/type-answer.yaml`, which checks the box shows the whole answer and, while it doesn't, up to six more times taps the box (`reflection-answer`) to put the cursor at the end, erases it and types it again, waiting for the screen to settle after the tap and the erase |
 | In CI on iOS, KID-03 fails after Done: `"You did it!" is not visible`, the game still open 10 s on (runs 50586964726 and 50614258329); and locally it can fail on `BEST: 7.0S`, the app showing NEW BEST! | CI: Maestro tapped Done's centre and the app got the touch, yet the game didn't close; locally Done closes it every time, by Maestro or by hand, so the cause wasn't found. Locally: Maestro taps the six stars in about 6 s, under the saved 7 s best | KID-03 pauses 8 s after the first star (an `optional` wait for text that never shows), so the round is always slower than the best, and taps Done once more if the game is still open |
+| The iOS build fails in CI with "Could not resolve package dependencies" | `expo-modules-jsi` is a Swift 6.2 package (`swift-tools-version: 6.2`); `macos-15`'s default Xcode 16.4 has Swift 6.1 | `maestro.yml` and `build-ios-ipa.yml` run on `xcode-27` with Xcode 27.3 pinned (`DEVELOPER_DIR`), as locally. A newer Expo may need a newer Xcode: change both files together |
+| The iOS build fails in CI with `cannot convert value of type 'module<ExpoFont>'` (or "expected value in dictionary literal") in `ExpoModulesProvider.swift` | Expo SDK 59 names each module with a Swift 6.3 module selector (`ExpoFont::FontLoaderModule`); Xcode 26.3's Swift 6.2 can't parse it; Swift 6.3 came with Xcode 26.4 | Xcode 27.3 on the `xcode-27` image, the Mac's build (2026-12-22) |
 
 **Expected** (known for this setup, not hit yet):
 
 | Pitfall | Why | What to do |
 |---|---|---|
 | The Android app can't reach `localhost` | The emulator's `localhost` is itself | `src/lib/env.ts` maps it to `10.0.2.2`; give the stand-in that address too where it builds URLs |
-| Plain HTTP refused | Android blocks cleartext and iOS's App Transport Security blocks HTTP, outside local addresses | Debug builds allow local addresses; check the Release test build does too, for local addresses only |
+| Plain HTTP refused | Android blocks cleartext and iOS's App Transport Security blocks HTTP, outside local addresses | Debug builds allow local addresses; the Release test build does too, for local addresses only (checked: "Android Release build: no request reaches the stand-in", above) |
 | A system prompt stops a flow | Microphone, photos, notifications | Set permissions in `launchApp` (`start.yaml`) |
-| The keyboard covers the button | Text fields near the bottom | `hideKeyboard` before the tap |
+| The keyboard covers the button | Text fields near the bottom | `subflows/hide-keyboard.yaml` before the tap (not Maestro's `hideKeyboard`, section 6) |
 | A check on something next to an element fails right after `scrollUntilVisible` to that element (CON-01: UP to a button with the card above it, run 50561177263; DOWN to a list item with the next one below it, earlier runs) | The scroll stops as soon as the element shows, at the screen's edge, so what lies beyond it can still be off screen | Scroll to the thing you check, not to its neighbour; or to something past it, such as the screen's heading |
 | A tap lands mid-animation | Stack transitions, the warp, the circles' entrances | `waitForAnimationToEnd`, then wait for the next screen's content |
 | The first launch is slow | Metro bundles the JS on a debug build's first run | Warm it once before the run, or use the bundled Release build |
 | Text differs between platforms | Fonts, wrapping, the system's own buttons | Match on accessibility labels or `testID`, or a regular expression, not exact layout |
-| Two devices, one stand-in | Each run resets the stand-in | One platform at a time, or one port per platform |
+| Two devices, one stand-in | Each run resets the stand-in | One platform at a time: the test build's `API_URL` is fixed at port 5299 |
 | A flow starts signed in | iOS keeps the Keychain across `clearState`, and the tokens are there | `clearKeychain` in `start.yaml` on iOS |
 | An old `API_URL` in the iOS build | Xcode reuses the pods' generated config | Clean the build after changing `ENVFILE`; check the URL in phase 0 |
 | The real `.env` used by mistake | `react-native-config` reads `.env` by default | Always build with `ENVFILE=.env.e2e`; `scripts/maestro.sh` does it |
-| The iOS build fails in CI with "Could not resolve package dependencies" | `expo-modules-jsi` is a Swift 6.2 package (`swift-tools-version: 6.2`); `macos-15`'s default Xcode 16.4 has Swift 6.1 | `maestro.yml` and `build-ios-ipa.yml` run on `xcode-27` with Xcode 27.3 pinned (`DEVELOPER_DIR`), as locally. A newer Expo may need a newer Xcode: change both files together |
-| The iOS build fails in CI with `cannot convert value of type 'module<ExpoFont>'` (or "expected value in dictionary literal") in `ExpoModulesProvider.swift` | Expo SDK 59 names each module with a Swift 6.3 module selector (`ExpoFont::FontLoaderModule`); Xcode 26.3's Swift 6.2 can't parse it; Swift 6.3 came with Xcode 26.4 | Xcode 27.3 on the `xcode-27` image, the Mac's build (2026-12-22) |
 | A changed `.env.e2e` setting has no effect | `react-native-config` values are fixed at build time | Rebuild the test build (`MAESTRO_BUILD=release`, or Android's `MAESTRO_BUILD_ONLY=1`), not `MAESTRO_SKIP_BUILD` |
 
 ---
@@ -564,8 +573,8 @@ it. Which runs happen is set by four repository variables:
 |---|---|
 | `MAESTRO_ANDROID_SMOKE` | `check.yml` runs the Android smoke set (15 flows) on pull requests, pushes to `main` and manual runs; on its weekly run only if `MAESTRO_ANDROID_FULL_WEEKLY` isn't `true` |
 | `MAESTRO_IOS_SMOKE` | the same on iOS |
-| `MAESTRO_ANDROID_FULL_WEEKLY` | `maestro.yml` runs every flow on Android on Mondays at 04:00 UTC |
-| `MAESTRO_IOS_FULL_WEEKLY` | the same on iOS |
+| `MAESTRO_ANDROID_FULL_WEEKLY` | `maestro.yml` runs every flow on Android, on 1 shard, on Mondays at 04:00 UTC (its own run) |
+| `MAESTRO_IOS_FULL_WEEKLY` | the same on iOS, at 04:05 UTC (a second run) |
 
 Repository variables (Settings → Secrets and variables → Actions → Variables), not environment
 ones; unset, or anything but `true`, is off. No secrets.
@@ -574,8 +583,8 @@ ones; unset, or anything but `true`, is off. No secrets.
 |---|---|---|
 | Pull request, push to `main`, manual `check.yml` | smoke set, if `MAESTRO_ANDROID_SMOKE` | smoke set, if `MAESTRO_IOS_SMOKE` |
 | `check.yml`'s Monday run (03:23 UTC) | smoke set, if `MAESTRO_ANDROID_SMOKE` and not `MAESTRO_ANDROID_FULL_WEEKLY` | smoke set, if `MAESTRO_IOS_SMOKE` and not `MAESTRO_IOS_FULL_WEEKLY` |
-| `maestro.yml`'s Monday run (04:00 UTC) | every flow, if `MAESTRO_ANDROID_FULL_WEEKLY` | every flow, if `MAESTRO_IOS_FULL_WEEKLY` |
-| Manual `maestro.yml` (Actions → Maestro → Run workflow) | always: `platform` both (default), android or ios; `suite` full (default) or smoke | the same |
+| `maestro.yml`'s Monday runs, one per platform | every flow on 1 shard at 04:00 UTC, if `MAESTRO_ANDROID_FULL_WEEKLY` | every flow on 1 shard at 04:05 UTC, if `MAESTRO_IOS_FULL_WEEKLY` |
+| Manual `maestro.yml` (Actions → Maestro → Run workflow) | always: `platform` android (default) or ios, one platform a run; `suite` full (default) or smoke; `shards` default or 1–5 | the same |
 
 | Job | Runs on | What runs |
 |---|---|---|
@@ -584,37 +593,38 @@ ones; unset, or anything but `true`, is off. No secrets.
 
 How it's wired, and why:
 
-- **The steps once.** `check.yml`'s `maestro` job is `uses: ./.github/workflows/maestro.yml`
-  with `suite: smoke`, so the smoke and full runs can't drift apart. One call, with `platform`
-  `both` or the one platform whose variable is on: GitHub lists a called workflow's skipped jobs
-  too, so a call per platform showed four jobs, two of them skipped. The jobs' names are fixed
+- **The steps once.** `check.yml`'s `maestro-android` and `maestro-ios` jobs are each
+  `uses: ./.github/workflows/maestro.yml` with their own `platform` and `suite: smoke`, so the
+  smoke and full runs can't drift apart. One call per platform, each when its variable is on, so
+  each passes or fails on its own; GitHub lists a called workflow's skipped jobs too, so each
+  call also shows the other platform's job as skipped. The jobs' names are fixed
   (`Mobile App on Android (Maestro)`), since GitHub doesn't evaluate a skipped job's name.
 - **Its own schedule told apart by the inputs.** In a called workflow `github.event_name` is the
   caller's, so `check.yml`'s Monday run would look like `maestro.yml`'s own. The jobs run when a
   `platform` was given (a manual run or `check.yml`); with none (`maestro.yml`'s own schedule)
-  only if that platform's `FULL_WEEKLY` variable is `true`.
+  only on that platform's own cron line (`github.event.schedule`: `0 4 * * 1` Android,
+  `5 4 * * 1` iOS) and if its `FULL_WEEKLY` variable is `true`.
 - **Concurrency per job**, `maestro-<platform>-<suite>-<shard>-<ref>`, with no workflow-level group:
   `github.workflow` in a called workflow is the caller's, and a group built from it would clash
   with `check.yml`'s. A newer smoke run cancels an older one; a second full run waits.
-- **Timeout**: Android 90 min a smoke shard and 180 a shard of every flow; iOS 150 for the smoke set (it took 97½ min) and 240 a shard of every flow.
+- **Timeout**: Android 90 min a smoke shard and 180 a shard of every flow; iOS 150 for the smoke set (it took 97½ min) and 300 a shard of every flow.
 - **The default branch decides.** GitHub offers Run workflow, and runs a schedule, only for
-  workflows in the default branch (`main`), and a scheduled run uses `main`'s code. Until
-  `maestro.yml` is merged to `main`, only the smoke sets run (from `check.yml`, on pull requests,
-  which use the pull request's own copy of `maestro.yml`). A manual run can pick another branch
-  once the file is on `main`.
+  workflows in the default branch (`main`), and a scheduled run uses `main`'s code.
+  `maestro.yml` is on `main`, so Run workflow and the Monday schedule are available; a manual
+  run can pick another branch. Pull requests' smoke sets (from `check.yml`) use the pull
+  request's own copy of `maestro.yml`.
 
 Results: `maestro test --format junit --output …`; the report, the stand-in's and the build's
-logs and the screenshots of failed flows are the job's artifact (`maestro-android-<shard>`,
-`maestro-ios` for the iOS smoke set, `maestro-ios-<shard>` for its every-flow shards, kept
-7 days). Maestro is the pinned release checked against its SHA-256
+logs and the screenshots of failed flows are the job's artifact (`maestro-android-<shard>`
+or `maestro-ios-<shard>`, `-1` for a single job, kept 7 days). Maestro is the pinned release checked against its SHA-256
 (`scripts/ci-install-maestro.sh`). Neither check is required yet: add the Android one to the
 branch rules once it has passed reliably for a while.
 
 The smoke set rather than every flow on each change: every flow takes ~85–110 min on
 Android locally (~75 on iOS), and about 4.5–5 h on one runner. So `maestro.yml` runs every flow as
-shards in parallel, each building the app: 5 on Android (14–15 flows each, about 70 min) and 3 on iOS
-(24–25 each, about 2¼ h), *estimates* scaled from
-the smoke set (CI ran it about 3 times slower than locally). The Android smoke set runs as 3
+shards in parallel, each building the app: 5 on Android (14–15 flows each, about 24–29 min a
+shard, run 50580333133) and 3 on iOS (24–25 each, about 75–85 min a shard, run 50614258329),
+measured ([maestro-runs.md](maestro-runs.md), section 4). The Android smoke set runs as 3
 shards (about 25–30 min); the iOS one stays one job, as its build is most of it.
 
 **A platform with its variables off can break unnoticed.** Run `./check.sh maestro-ios` (or
@@ -630,7 +640,7 @@ before changing anything, since plans and allowances change.
 | | Public repository (buddy-app today) | Private repository |
 |---|---|---|
 | Standard GitHub-hosted runners (`ubuntu-latest`, `macos-*`) | **Free**, with no minute limit | A free monthly allowance of minutes, by plan (GitHub Free: 2,000 a month; Pro: 3,000). After that, billed per minute |
-| macOS minutes | Free, like Linux | Count against the allowance at about **10 times** the Linux rate: 2,000 free minutes are about 200 macOS minutes, or about 6–10 full iOS runs a month |
+| macOS minutes | Free, like Linux | Count against the allowance at about **10 times** the Linux rate: 2,000 free minutes are about 200 macOS minutes, less than one full iOS run (about 400 macOS minutes: 3 shards of ~135, from run 51636025883) |
 | Larger runners (more cores) | **Always billed**, even in a public repository | Always billed, and not covered by the allowance |
 | When the allowance runs out | — | With the spending limit at $0 (the default on personal accounts), jobs stop running instead of being billed; raise the limit to keep them running |
 | Running locally (`check.sh`) | Free | Free |
@@ -641,8 +651,8 @@ What this means for each job:
 |---|---|---|
 | Android smoke (`MAESTRO_ANDROID_SMOKE`) | Free | 3 shards, each building the app: ~75–90 min a pull request from the allowance (*estimate*; one job measured ~50), about 25 a month on GitHub Free with nothing else running. The other `check.yml` jobs share the same allowance, so watch it |
 | iOS smoke (`MAESTRO_IOS_SMOKE`) | Free, but macOS runners queue (5 at a time) | ~97 macOS min (measured), ~975 counted, a pull request: about 2 a month on GitHub Free. Turn it off, and run iOS by hand before a release |
-| Android every flow, weekly (`MAESTRO_ANDROID_FULL_WEEKLY`) | Free | 5 shards of ~70 min, each building the app: ~350 min a run, ~1,400 a month: more than half of GitHub Free's allowance |
-| iOS every flow, weekly (`MAESTRO_IOS_FULL_WEEKLY`) | Free (3 of the 5 macOS runners at a time) | 3 shards of ~2¼ h: ~405 macOS min, ~4,000 counted a run, far more than the allowance. Turn it off |
+| Android every flow, weekly (`MAESTRO_ANDROID_FULL_WEEKLY`) | Free | 1 shard of ~77–94 min (*estimate* from the measured shards): ~85 min a run, ~340 a month: about a sixth of GitHub Free's allowance |
+| iOS every flow, weekly (`MAESTRO_IOS_FULL_WEEKLY`) | Free (1 of the 5 macOS runners) | 1 shard of ~220 min (measured 216 in run 51636025883: setup and build ~85 min, then ~129 min of flows): ~2,200 counted a run, ~8,800 a month, far more than the allowance. Turn it off |
 
 Rules for both:
 

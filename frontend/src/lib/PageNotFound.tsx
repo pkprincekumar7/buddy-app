@@ -33,7 +33,7 @@ export default function PageNotFound() {
           {/* 404 Error Code */}
           <div className="space-y-2">
             <h1 className="text-7xl font-light text-muted-foreground">404</h1>
-            <div className="border-edge mx-auto h-0.5 w-16" />
+            <div className="mx-auto h-0.5 w-16 border-edge" />
           </div>
 
           {/* Main Message */}
@@ -47,9 +47,9 @@ export default function PageNotFound() {
 
           {/* Admin Note */}
           {isFetched && authData?.isAuthenticated && authData.user?.role === USER_ROLES.ADMIN && (
-            <div className="border-edge mt-8 rounded-lg bg-surface-elevated p-4">
+            <div className="mt-8 rounded-lg bg-surface-elevated p-4 border-edge">
               <div className="flex items-start space-x-3">
-                <div className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-warning-orange/10">
+                <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-warning-orange/10">
                   <div className="h-2 w-2 rounded-full bg-warning-orange" />
                 </div>
                 <div className="space-y-1 text-left">
@@ -69,7 +69,7 @@ export default function PageNotFound() {
               onClick={() => {
                 void navigate('/');
               }}
-              className="border-edge hover:border-edge-strong inline-flex items-center rounded-lg bg-surface-elevated px-4 py-2 text-sm font-medium text-foreground transition-colors duration-200 hover:bg-subtle focus:outline-none focus:ring-2 focus:ring-white/[0.20] focus:ring-offset-2"
+              className="inline-flex items-center rounded-lg bg-surface-elevated px-4 py-2 text-sm font-medium text-foreground transition-colors duration-200 border-edge hover:bg-subtle-tint hover:border-edge-strong focus:ring-2 focus:ring-white/[0.20] focus:ring-offset-2 focus:outline-hidden"
             >
               <svg className="mr-2 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path

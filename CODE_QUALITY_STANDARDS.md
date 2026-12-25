@@ -6,7 +6,7 @@ Actions CI/CD.
 
 This document is a **code-quality analysis**: what the repo enforces today, and the verified
 gaps against the target standard, each with how to close it. Status was checked against the code
-on **2026-12-20** (the mypy and Ruff counts on 2026-11-30) — re-verify before acting on an item, and update the status when one is closed.
+on **2026-12-20**, and again on 2026-12-23 for the items corrected then (the mypy counts among them; the Ruff count is from 2026-11-30) — re-verify before acting on an item, and update the status when one is closed.
 
 Status legend: ✅ in place · ⚠️ partial · ❌ missing
 
@@ -51,11 +51,11 @@ Status legend: ✅ in place · ⚠️ partial · ❌ missing
 | Secrets | Gitleaks (full history, `.gitleaks.toml`) | `check.yml` → `security-scan` |
 | Dependencies | pip-audit, npm audit, yarn audit, Retire.js, Trivy (deps + licenses), Dependency Review | `check.yml` |
 | IaC security | Checkov + `trivy config` on all 4 modules | `check.yml` → `security-scan` |
-| Containers | Hadolint (both Dockerfiles), Trivy image scan, Dockle and an SBOM for every service image; base images pinned by digest | `check.yml` → `security-scan`, `image-scan` |
+| Containers | Hadolint (the backend and frontend Dockerfiles; not `local/moto`'s), Trivy image scan, Dockle and an SBOM for every service image; base images pinned by digest | `check.yml` → `security-scan`, `image-scan` |
 | DAST / API contract | committed `backend/openapi/<service>.json` drift check per service, Spectral lint, Nuclei against the compose stack's gateway | `check.yml` → `backend-service`, `dast` |
 | Pre-commit | Husky: lint-staged (`frontend/src`) + ruff on staged backend files; `pre-commit` framework: file hygiene + ruff | `frontend/.husky/`, `.pre-commit-config.yaml` |
 | Auth | RS256 JWT (`kid`; only auth holds the private key, the other services verify with `JWT_PUBLIC_KEYS`), refresh tokens rotated within a `family_id` (reuse revokes the family), token revocation, Valkey-backed rate limits, signed service-to-service calls | `backend/auth/app/` (`tokens.py`, `sessions.py`), `backend/common/authz.py`, `backend/common/limiter.py`, `backend/common/internal_client.py` |
-| Transport | CloudFront `redirect-to-https`, HTTPS-only origin, ALB HTTPS-only (443), HSTS 2 years + `includeSubDomains` + `preload` | `infra-live-edge`, `infra-live-backend` |
+| Transport | CloudFront `redirect-to-https`, HTTPS-only origin, ALB HTTPS-only (443), HSTS 2 years + `includeSubDomains` (no `preload`: it takes only an apex domain) | `infra-live-edge`, `infra-live-backend` |
 | Deploy safety | ECS circuit breaker with automatic rollback; deploy waits for steady state, then smoke-tests the public path through CloudFront | `modules/ecs-service`, `deploy-live-*`, `promote-live-*`, `restart-live-backend`, `rollback-live-frontend`, `scripts/smoke.sh` |
 | Drift | Daily `terraform plan -refresh-only` of every deployed stack (a stack with no state counts as not deployed) | `terraform-drift.yml`, `scripts/drift.sh` |
 
@@ -64,7 +64,7 @@ Status legend: ✅ in place · ⚠️ partial · ❌ missing
 | # | Gap | Current state | Target | Section |
 |---|---|---|---|---|
 | 1 | Unit-test coverage threshold (web) | Vitest (9 test files) runs with no coverage threshold; Playwright and the app's Jest have floors | A `--coverage` threshold, once a baseline exists | [8](#8-testing) |
-| 2 | mypy strict | `strict = false` — **572 errors** on `tools/ common/` and **702** across the nine services under `--strict` | `strict = true` | [4](#4-backend--python--fastapi) |
+| 2 | mypy strict | `strict = false` — **581 errors** on `tools/ common/` and **711** across the nine services under `--strict` | `strict = true` | [4](#4-backend--python--fastapi) |
 | 3 | Ruff `S` + `ANN` rules | Not selected — **139 findings** outside the tests | Selected, findings fixed | [4](#4-backend--python--fastapi) |
 | 4 | Readiness endpoint | Only each service's `/health` (liveness) and shared's `/api/health` (build info) | `/health/ready` checking Mongo + Valkey | [4](#4-backend--python--fastapi) |
 | 5 | Error monitoring | OpenTelemetry tracing in the backend; no Sentry | Sentry (backend + frontends) | [14](#14-observability-and-error-monitoring) |
@@ -109,10 +109,11 @@ Create `.github/CODEOWNERS`:
 Configure on GitHub → Settings → Branches (or a ruleset) for `main`:
 - Require 1 approved review before merging
 - Dismiss stale reviews on new pushes
-- Require status checks: `backend-lint`, `backend-test`, `backend-services`, `frontend-lint`,
-  `frontend-test`, `frontend-e2e`, `frontend-app-lint`, `frontend-app-test`, `lambda-edge-test`,
-  `terraform-lint`, `terraform-test`, `security-scan`, `image-scan`, `dast`, `e2e`, `codeql`,
-  `dependency-review`
+- Require status checks, by the jobs' names (which GitHub matches, not the job IDs): Backend Lint,
+  Backend Tests, Backend Services, Frontend Lint, Frontend Tests (Vitest), Frontend Browser Tests
+  (Playwright), Frontend App Lint, Frontend App Tests (Jest), Lambda@Edge Unit Tests, Terraform
+  Lint, Terraform Test, Security Scan, Image Scan, DAST & API Spec, End-to-End Journeys, CodeQL,
+  Dependency Review
 - No force-push, no deletion
 
 ### Dependabot ✅
@@ -124,7 +125,7 @@ own, every update waiting out a 7-day cooldown (security updates don't wait):
 
 `frontend-app/`'s React Native and Expo packages move as one platform: their patches come in
 `mobile-platform-patches`, anything bigger in `mobile-platform`, to upgrade with native builds and
-a device test. The Expo SDK 58 pins (`react`, `react-native`, `react-native-gesture-handler`,
+a device test. The Expo SDK 59 pins (`react`, `react-native`, `react-native-gesture-handler`,
 `react-native-reanimated`/`react-native-worklets`, `react-test-renderer`) are held with
 `@dependabot ignore` comments on their PRs, not in `dependabot.yml`, until an Expo SDK upgrade.
 Python and Node take no new major (Python no new minor), nor do the local `mongo` and `valkey`,
@@ -284,8 +285,8 @@ Bandit already runs in CI on `backend/tools/`, `backend/common/` and each servic
 
 Current config: `strict = false`, `disallow_untyped_defs = false`, `warn_return_any = false`,
 `check_untyped_defs = true`. Under `--strict` (mypy 2.4.1), `mypy tools/ common/` today reports
-**572 errors in 30 files**, and the nine services (each checked on its own, as CI does) **702
-errors in 61 files**.
+**581 errors in 34 files**, and the nine services (each checked on its own, as CI does) **711
+errors in 70 files** (2026-12-23).
 
 Target:
 
@@ -345,8 +346,9 @@ The current code follows these; enforce them in review:
 - **No raw string interpolation in queries.** Use dict literals only.
 - Every query is scoped by `location` (multi-region data residency).
 - Every query has a supporting index. Each service creates its collections, validators and
-  indexes in `ensure_collections()` in its `app/store.py` (one database per service), never inline
-  in route handlers.
+  indexes in `ensure_*()` functions in its `app/` modules (`ensure_collections()` in auth's
+  `store.py`, `ensure_users()`, `ensure_children()` and so on elsewhere; one database per service),
+  never inline in route handlers.
 - Every DB call is `await`ed — PyMongo's async client (`AsyncMongoClient`), no synchronous calls in
   async routes.
 - List queries are bounded: `.to_list(limit)` (current pattern), or `.limit()`.
@@ -357,7 +359,7 @@ The current code follows these; enforce them in review:
 
 ### Prettier — set trailingComma ❌
 
-`frontend/.prettierrc` currently has `plugins`, `tailwindConfig`, `singleQuote`, `semi`,
+`frontend/.prettierrc` currently has `plugins`, `tailwindStylesheet`, `singleQuote`, `semi`,
 `printWidth`. Add `"trailingComma": "all"` (the Prettier 3 default — making it explicit prevents
 churn if the default changes). `frontend-app/.prettierrc.js` already sets it.
 
@@ -430,15 +432,17 @@ in the PR description. See `docs/aws-cost-estimate.md` for the current baseline.
 
 ## 7. Container Security
 
-Already in place ✅: Hadolint on both Dockerfiles, Trivy image scan, Dockle (CIS benchmark), and
+Already in place ✅: Hadolint on the backend and frontend Dockerfiles (not `local/moto/Dockerfile`,
+compose's local Moto build), Trivy image scan, Dockle (CIS benchmark), and
 CycloneDX SBOMs.
 
 ### Base image digest pinning ✅
 
 Every image is pinned as `tag@sha256:<index digest>`: `python:3.13.18-slim-trixie` (backend,
 both stages, with no `apt-get upgrade`), `node:22.24.0-alpine3.24` and `nginx:1.31.10-alpine`
-(frontend), docker-compose's `mongo`, `valkey`, `moto` and gateway `nginx`, CI's `mongo` and
-`valkey`, and the ECS collector image (`otel_collector_image`). To read a digest:
+(frontend), docker-compose's `mongo`, `valkey` and gateway `nginx`, compose's local Moto build
+(`local/moto/Dockerfile`, its own `python:3.13.18-slim-trixie` digest), CI's `mongo` and `valkey`,
+and the ECS collector image (`otel_collector_image`). To read a digest:
 
 ```bash
 docker buildx imagetools inspect python:3.13.18-slim-trixie   # the "Digest:" line
@@ -446,7 +450,8 @@ docker buildx imagetools inspect python:3.13.18-slim-trixie   # the "Digest:" li
 
 Dependabot's `docker` and `docker-compose` ecosystems (Section 2) bump tag and digest together,
 including a new digest of the same tag when the base gets security fixes. CI's copies and the
-collector move by hand with the compose PR. Tags can be moved upstream; a digest can't.
+collector move by hand with the compose PR, and so does `local/moto/Dockerfile` (Dependabot's
+`docker` ecosystem covers only `/backend` and `/frontend`). Tags can be moved upstream; a digest can't.
 
 ---
 
@@ -486,7 +491,7 @@ def test_name_validator_never_raises_unexpectedly(name: str) -> None:
 ### React Native app — Jest ✅
 
 Jest with React Native Testing Library runs in CI (`frontend-app-test`, `yarn test:coverage --ci`):
-88 test files, from library units to screen-level flows. `coverageThreshold` in
+89 test files, from library units to screen-level flows. `coverageThreshold` in
 `frontend-app/jest.config.js` is a ratchet: raise it when coverage rises, never lower it to make a
 change pass. The screens are left to the Maestro flows on a device (`frontend-app/.maestro/`, plan
 in `docs/mobile-ui-test-plan.md`).
@@ -614,7 +619,7 @@ CLS < 0.1. A score drop of > 10 points triggers a review comment (advisory).
 | Risk | Mitigation | Status |
 |---|---|---|
 | A01 Broken Access Control | Auth dependency on protected routes; queries scoped by `user_id` + `location` | ✅ |
-| A02 Cryptographic Failures | RS256 JWT (keys in Secrets Manager); TLS at CloudFront/ALB; HSTS preload | ✅ |
+| A02 Cryptographic Failures | RS256 JWT (keys in Secrets Manager); TLS at CloudFront/ALB; HSTS (2 years, `includeSubDomains`) | ✅ |
 | A03 Injection | MongoDB dict queries; Pydantic at all boundaries; Semgrep + Bandit + CodeQL | ✅ |
 | A04 Insecure Design | No stack traces in responses; RFC 7807 pending | ⚠️ |
 | A05 Security Misconfiguration | Checkov + `trivy config` + tflint on all Terraform; no wildcard CORS; Hadolint/Dockle | ✅ |
@@ -628,7 +633,7 @@ CLS < 0.1. A score drop of > 10 points triggers a review comment (advisory).
 Every `uses:` in `.github/workflows/` names a full commit SHA, with the version as a comment:
 
 ```yaml
-- uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 ```
 
 Dependabot's `github-actions` ecosystem keeps the SHAs and comments current. To check, this prints nothing:
@@ -637,13 +642,13 @@ Dependabot's `github-actions` ecosystem keeps the SHAs and comments current. To 
 grep -nE 'uses: [^.][^@ ]*@' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40}([[:space:]]|$)'
 ```
 
-Every binary CI downloads (gitleaks, actionlint, Dockle, Nuclei and its templates in `check.yml`; the Maestro CLI in `scripts/ci-install-maestro.sh`) is checked against a pinned SHA-256 before it runs: bump a version and its digest together. The Android build's Gradle wrapper pins `distributionSha256Sum` too.
+Every binary CI downloads (gitleaks, actionlint, Dockle, Nuclei and its templates in `check.yml`; the Maestro CLI in `scripts/ci-install-maestro.sh`; cosign in `scripts/install-cosign.sh`; crane in `promote-live-backend.yml`) is checked against a pinned SHA-256 before it runs: bump a version and its digest together. The Android build's Gradle wrapper pins `distributionSha256Sum` too.
 
 ### Gitleaks configuration ✅
 
 `.gitleaks.toml` extends the default ruleset and has a narrow allowlist: `frontend-app/ios/Podfile.lock`
 (library names that trigger the generic-key rule) and the PEM-placeholder shape in
-`docs/jwt-keys-alternate.md`. Keep allowlist entries narrow, each with a comment explaining why.
+`docs/jwt-keys-alternate.md`, plus one known false-positive commit by fingerprint (`commits`). Keep allowlist entries narrow, each with a comment explaining why.
 
 If a real secret is ever committed: **rotate it immediately**, then remediate history with
 `git filter-repo` and enable GitHub push protection.
@@ -675,9 +680,11 @@ files.
 
 ### HTTPS enforcement ✅
 
-- CloudFront: `viewer_protocol_policy = "redirect-to-https"`; the origin connection is `https-only`
+- CloudFront: `viewer_protocol_policy = "redirect-to-https"` for the web app (the default behaviour)
+  and `/app-assets/*`, and `"https-only"` for `/api/*`; the origin connection is `https-only`
 - ALB: a single HTTPS listener on 443 (no HTTP listener)
-- HSTS response header at CloudFront: `max-age=63072000; includeSubDomains; preload`
+- HSTS response header at CloudFront: `max-age=63072000; includeSubDomains` (no `preload`: preload
+  lists take only an apex domain, and this is a subdomain)
 
 ---
 
@@ -702,7 +709,8 @@ surprising invariant. Do not comment what the code does.
 
 ### README completeness ⚠️
 
-Present: root, `frontend/`, `frontend-app/`, `shared/`, `backend/common/`, `modules/`, plus guides
+Present: root, `frontend/`, `frontend-app/`, `shared/`, `backend/common/`, `modules/`,
+`local/aws-manual/`, plus guides
 in `docs/` (`getting-started`, `ci-cd`, `tests`, `code-quality`, `api`, `infra-operations`, infra
 architecture).
 
@@ -812,8 +820,9 @@ CVEs), and on manual dispatch. Jobs: `backend-lint`, `backend-test`, `backend-se
 `MAESTRO_*_SMOKE` variable is `true`, except on the weekly run where its `MAESTRO_*_FULL_WEEKLY`
 is `true`: `maestro.yml`'s own weekly schedule runs every flow then), `lambda-edge-test`, `terraform-lint`, `terraform-test`, `security-scan`,
 `image-scan`, `dast`, `e2e`, `codeql`, `code-scanning`, `dependency-review`. pip, npm and yarn
-caching is configured through the `setup-*` actions. Node is 22 everywhere (`node-version: "22"`;
-jsdom needs `^22.22.2`), Python 3.13.
+caching is configured through the `setup-*` actions. Node is 22: `check.yml` and the frontend's
+deploy and promote workflows use `node-version: "22"` (jsdom needs `^22.22.2`), and the APK, IPA
+and Maestro workflows pin `22.13.0` (the app's `engines` floor; no jsdom there). Python 3.13.
 
 Deployment is manual (`workflow_dispatch`):
 - `terraform-live-*` — plan, apply, plan-destroy or destroy, per environment and region set.
@@ -899,8 +908,8 @@ are **missing review dates** — add one to each:
 GHSA-xxxx-xxxx-xxxx
 ```
 
-**pip-audit** — `--ignore-vuln <ID>` in both `check.yml` and `check.sh` (see Section 4), with the
-reason and review date in a comment next to each.
+**pip-audit** — `--ignore-vuln <ID>` in `scripts/audit-backend-services.sh`, which both `check.yml`
+and `check.sh` run (see Section 4), with the reason in a comment next to it.
 
 ### Approval requirements
 

@@ -12,13 +12,13 @@ appId: com.superpowerapp
 - tapOn: Add email
 - extendedWaitUntil:
     visible: Email to add
-    timeout: 10000
+    timeout: 30000
 - tapOn: Email to add
 - inputText: friend@example.test
 - tapOn: Add
 - extendedWaitUntil:
     notVisible: Email to add
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

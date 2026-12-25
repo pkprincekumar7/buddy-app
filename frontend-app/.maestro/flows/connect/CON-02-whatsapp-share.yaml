@@ -12,24 +12,25 @@ appId: com.superpowerapp
     id: circle-connect
 - extendedWaitUntil:
     visible: Share Asha.s wins
-    timeout: 20000
+    timeout: 30000
 - tapOn: Share on WhatsApp
 - extendedWaitUntil:
     visible: Asha.s card, ready to go
-    timeout: 10000
+    timeout: 30000
 - assertVisible: .*superpower\.app/join/asha.*
 - tapOn: Grandparents, Group.*
 - scrollUntilVisible:
     element: Send
     direction: DOWN
+    timeout: 60000
 - tapOn: Send
 - extendedWaitUntil:
     visible: Sent on WhatsApp
-    timeout: 10000
+    timeout: 30000
 - assertVisible: Family, Grandparents will see it in a moment\.
 - tapOn: Done
 - extendedWaitUntil:
     notVisible: Sent on WhatsApp
-    timeout: 10000
+    timeout: 30000
 - assertVisible: Share Asha.s wins
 - runFlow: ../../subflows/finish.yaml

@@ -161,7 +161,7 @@ export default function ConversationalOnboarding() {
                   className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 pb-20"
                   style={{ background: 'var(--bg-deep-3)' }}
                 >
-                  <p className="w-full max-w-2xl text-center text-3xl font-bold leading-[1.08] text-white/90 sm:text-4xl">
+                  <p className="w-full max-w-2xl text-center text-3xl leading-[1.08] font-bold text-white/90 sm:text-4xl/10">
                     Something went wrong
                   </p>
                   <p className="text-center text-base text-white/60">{saveError}</p>

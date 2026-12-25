@@ -12,11 +12,11 @@ appId: com.superpowerapp
 - tapOn: Remove f\*\*\*@example\.test
 - extendedWaitUntil:
     visible: Remove from allowlist\?
-    timeout: 10000
+    timeout: 30000
 - tapOn: Remove
 - extendedWaitUntil:
     notVisible: Remove from allowlist\?
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

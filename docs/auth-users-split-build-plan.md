@@ -2,7 +2,7 @@
 
 > **Historical (2026-10-31):** written while the old backend (`backend/app/`) still ran. It was removed in build plan 8.6, so this document's references to it, to `hello` and to the root `openapi.json` describe the code as it was. For the current code, see [getting-started.md](getting-started.md) and `backend/CLAUDE.md`.
 
-**Status:** not started.
+**Status:** built; the services are in `backend/<service>/`. The ticks below and the progress table stopped being updated, so they don't show what was built.
 **What this is:** the order in which to build [auth-users-split.md](auth-users-split.md) (the design) and [auth-users-split-api.md](auth-users-split-api.md) (the endpoints). Each task is one PR, small enough to review. Tick a task's box when its PR is merged, and update the progress table.
 **Starting point:** a fresh deployment. Nothing runs today, every database starts empty, and no compatibility with today's API is needed (design, header and step 7).
 
@@ -24,7 +24,7 @@
 
 | Phase | What | Tasks | Done |
 |---|---|---|---|
-| P | Decisions and prerequisites | 4 | 0 |
+| P | Decisions and prerequisites | 4 | 1 |
 | 0 | Foundations | 5 | 0 |
 | 1 | `common`, the protocol layer | 7 | 0 |
 | 2 | Infrastructure (parallel with Phase 1) | 7 | 0 |
@@ -35,7 +35,7 @@
 | 7 | Web and mobile clients (alongside Phases 3–5) | 9 | 0 |
 | 8 | Hardening | 6 | 0 |
 | 9 | Launch | 4 | 0 |
-| | **Total** | **59** | **0** |
+| | **Total** | **59** | **1** |
 
 ---
 
