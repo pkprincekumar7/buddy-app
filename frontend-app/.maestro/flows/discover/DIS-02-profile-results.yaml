@@ -25,34 +25,40 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: How Asha's Mind Works
     direction: DOWN
+    timeout: 60000
 - scrollUntilVisible:
     element: .*Albert Einstein.*
     direction: DOWN
+    timeout: 60000
 - scrollUntilVisible:
     element: Strengths
     direction: DOWN
+    timeout: 60000
 - scrollUntilVisible:
     element: .*Asks thoughtful questions.*
     direction: DOWN
+    timeout: 60000
 - scrollUntilVisible:
     element: In Asha's Own Words
     direction: DOWN
+    timeout: 60000
 - scrollUntilVisible:
     element: Replay the reveal
     direction: DOWN
+    timeout: 60000
 - tapOn: Replay the reveal
 - extendedWaitUntil:
     visible: See Asha's results
-    timeout: 10000
+    timeout: 30000
 - tapOn: See Asha's results
 - scrollUntilVisible:
     element: Explore Grow
     direction: DOWN
-    timeout: 30000
+    timeout: 60000
 - tapOn: Explore Grow
 - extendedWaitUntil:
     visible: Choose an area to explore
-    timeout: 20000
+    timeout: 30000
 # The reveal was recorded once, not again on the replay.
 - runScript:
     file: ../../scripts/stand-in.js

@@ -15,4 +15,5 @@ tags:
 - scrollUntilVisible:
     element: From Asha.s child view
     direction: DOWN
+    timeout: 60000
 - runFlow: ../../subflows/finish.yaml

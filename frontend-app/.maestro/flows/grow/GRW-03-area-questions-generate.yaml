@@ -13,7 +13,7 @@ appId: com.superpowerapp
     id: circle-grow
 - extendedWaitUntil:
     visible: Choose an area to explore
-    timeout: 20000
+    timeout: 30000
 - tapOn: Self Care — .*
 - extendedWaitUntil:
     visible: What does Asha do when question 1 happens\?

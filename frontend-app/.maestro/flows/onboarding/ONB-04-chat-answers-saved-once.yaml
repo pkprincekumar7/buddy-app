@@ -17,10 +17,11 @@ tags:
 # A child whose chat isn't done goes to their profile form first, filled in.
 - extendedWaitUntil:
     visible: Tell us about your child
-    timeout: 20000
+    timeout: 30000
 - scrollUntilVisible:
     element: Continue
     direction: DOWN
+    timeout: 60000
 - tapOn: Continue
 - extendedWaitUntil:
     visible: .*Mention the top 3 strengths that Asha has.*
@@ -31,7 +32,7 @@ tags:
 - pressKey: Enter
 - extendedWaitUntil:
     visible: .*Mention the top 3 hobbies where Asha.*
-    timeout: 20000
+    timeout: 30000
 - tapOn:
     id: chat-input
 - inputText: Drawing, Football, Reading
@@ -39,23 +40,23 @@ tags:
 # Each choice appears once Ivy has asked; a tap moves the chat on.
 - extendedWaitUntil:
     visible: .*thinking pattern.*
-    timeout: 20000
+    timeout: 30000
 - tapOn: Visual
 - extendedWaitUntil:
     visible: .*communication style.*
-    timeout: 20000
+    timeout: 30000
 - tapOn: Talkative
 - extendedWaitUntil:
     visible: .*energy level.*
-    timeout: 20000
+    timeout: 30000
 - tapOn: Moderate - balanced
 - extendedWaitUntil:
     visible: .*social situations.*
-    timeout: 20000
+    timeout: 30000
 - tapOn: Friendly
 - extendedWaitUntil:
     visible: .*emotionally.*
-    timeout: 20000
+    timeout: 30000
 - tapOn: Calm
 - extendedWaitUntil:
     visible: Tap the core to enter the zone

@@ -19,6 +19,7 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: You feel great today\.
     direction: DOWN
+    timeout: 60000
 - tapOn: What happened today\?.*
 - inputText: '  Won at football  '
 - runFlow:
@@ -28,10 +29,11 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: Save
     direction: DOWN
+    timeout: 60000
 - tapOn: Save
 - extendedWaitUntil:
     visible: Saved\. Thanks for telling us\.
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

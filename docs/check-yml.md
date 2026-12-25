@@ -131,8 +131,8 @@ needed: the app talks only to the stand-in API on the runner.
 
 | Setting | Value |
 |---|---|
-| Shards | side by side, `fail-fast: false`, each job building the app and running every n-th flow file by path (`MAESTRO_SHARD=<i>/<n>`, n the matrix's length): Android 5 for every flow and 3 for the smoke set; iOS 3 for every flow and 1 for the smoke set (its ~50-min build is most of the job, and macOS runners are 5 at a time). GitHub appends the shard to the job's name: `… (Maestro) (2)`, `… (Maestro) (1)` for a single job (`MAESTRO_SHARD=1/1`). A run by hand can pick 1–5 shards instead (`shards`); the Monday runs use 1. Every case is in [ci-cd.md](ci-cd.md#maestro-needs-frontend-app-lint-maestroyml), under the timeouts |
-| Timeout | Android: 90 min a smoke shard, 180 a shard of every flow. iOS: 150 for the smoke set (it took 97½), 240 a shard of every flow |
+| Shards | side by side, `fail-fast: false`, each job building the app and running every n-th flow file by path (`MAESTRO_SHARD=<i>/<n>`, n the matrix's length): Android 5 for every flow and 3 for the smoke set; iOS 3 for every flow and 1 for the smoke set (its build, about 50 min and 77–85 lately, is most of the job, and macOS runners are 5 at a time). GitHub appends the shard to the job's name: `… (Maestro) (2)`, `… (Maestro) (1)` for a single job (`MAESTRO_SHARD=1/1`). A run by hand can pick 1–5 shards instead (`shards`); the Monday runs use 1. Every case is in [ci-cd.md](ci-cd.md#maestro-needs-frontend-app-lint-maestroyml), under the timeouts |
+| Timeout | Android: 90 min a smoke shard, 180 a shard of every flow. iOS: 150 for the smoke set (it took 97½), 300 a shard of every flow |
 | Concurrency | per job: `maestro-<platform>-<suite>-<shard>-<ref>`. A newer smoke run cancels an older one; a second full run waits. The platforms never cancel each other: a manual Android run and a manual iOS run go side by side. (No workflow-level group: in a called workflow `github.workflow` is the caller's, and a group built from it would clash with `check.yml`'s.) |
 | Permissions | `contents: read` only |
 | Artifacts | one a job, kept 7 days: `maestro-android-1` to `-3` (smoke set) or `-5` (every flow), `maestro-ios-1` (smoke set) or `-1` to `-3` (every flow) at the default counts; `-1` up to the count picked by hand, and `-1` alone on a Monday run: the JUnit report, the stand-in's and the build's logs, and screenshots of failed flows |
@@ -173,7 +173,7 @@ month: 5 shards of about 70 min), and keep the rest of the Monday run: its secur
 | Job | Where to look |
 |---|---|
 | Any | the job's log in the run (Actions → the run → the job) |
-| Maestro | the job's artifact (`maestro-android-<shard>`, `maestro-ios-<shard>`): `build.log` for a build failure, `report.xml` and the screenshots for a failed flow (`report-first.xml` too when Android flows were run again after Maestro's driver died), `stand-in.log` for what the app asked the stand-in |
+| Maestro | the job's artifact (`maestro-android-<shard>`, `maestro-ios-<shard>`): `build.log` for a build failure, `report.xml` and the screenshots for a failed flow (`report-first.xml` too when failed flows were run again; flaky ones are listed in the job summary), `stand-in.log` for what the app asked the stand-in |
 | Playwright | `playwright-results-<shard>` (traces, screenshots), `playwright-coverage` |
 | Security | `sarif-reports`, and the repository's Security → Code scanning tab |
 

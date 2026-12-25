@@ -22,7 +22,7 @@ appId: com.superpowerapp
 - assertNotVisible: Choose an area to explore
 - extendedWaitUntil:
     visible: Choose an area to explore
-    timeout: 20000
+    timeout: 30000
 - assertNotVisible:
     id: page-loader
 - runFlow: ../../subflows/finish.yaml

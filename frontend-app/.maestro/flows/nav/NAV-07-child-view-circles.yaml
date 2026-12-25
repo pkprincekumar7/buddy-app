@@ -20,7 +20,7 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible:
       id: circle-grow
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd
 - tapOn:
     id: circle-transform
@@ -31,7 +31,7 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible:
       id: circle-transform
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd
 - tapOn:
     id: circle-release
@@ -42,7 +42,7 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible:
       id: circle-release
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd
 - tapOn:
     id: circle-connect
@@ -53,7 +53,7 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible:
       id: circle-connect
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd
 - tapOn:
     id: circle-discover
@@ -64,13 +64,13 @@ appId: com.superpowerapp
 - extendedWaitUntil:
     visible:
       id: circle-discover
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd
 - tapOn: Your profile
 # Back to parent view opens the child's journey page, as on the web, with Start Over back.
 - tapOn: Back to parent view
 - extendedWaitUntil:
     visible: Tap the core to enter the zone
-    timeout: 20000
+    timeout: 30000
 - assertVisible: Start Over
 - runFlow: ../../subflows/finish.yaml

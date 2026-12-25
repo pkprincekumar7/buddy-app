@@ -20,19 +20,21 @@ appId: com.superpowerapp
 - tapOn: .*Start Asha.s 90 days.*
 - extendedWaitUntil:
     visible: Asha.s ninety days
-    timeout: 15000
+    timeout: 30000
 - scrollUntilVisible:
     element: Ten minutes, same sketchbook.*
     direction: DOWN
+    timeout: 60000
 - tapOn: Ten minutes, same sketchbook.*
 - scrollUntilVisible:
     element: Log today for Pages logged
     direction: DOWN
+    timeout: 60000
 - assertVisible: 0 / 20
 - tapOn: Log today for Pages logged
 - extendedWaitUntil:
     visible: 1 / 20
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

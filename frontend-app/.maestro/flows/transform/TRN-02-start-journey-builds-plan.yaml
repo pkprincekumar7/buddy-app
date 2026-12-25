@@ -20,7 +20,7 @@ appId: com.superpowerapp
 - tapOn: .*Start Asha.s 90 days.*
 - extendedWaitUntil:
     visible: Step 1 of 3 · About Asha
-    timeout: 10000
+    timeout: 30000
 - assertVisible:
     text: Continue
     enabled: false
@@ -28,21 +28,23 @@ appId: com.superpowerapp
 - tapOn: Continue
 - extendedWaitUntil:
     visible: .*first month is on us.*
-    timeout: 10000
+    timeout: 30000
 - scrollUntilVisible:
     element: Continue
     direction: DOWN
+    timeout: 60000
 - tapOn: Continue
 - extendedWaitUntil:
     visible: Step 3 of 3 · Secure checkout
-    timeout: 10000
+    timeout: 30000
 - scrollUntilVisible:
     element: Start free month
     direction: DOWN
+    timeout: 60000
 - tapOn: Start free month
 - extendedWaitUntil:
     visible: Subscription active
-    timeout: 15000
+    timeout: 30000
 - extendedWaitUntil:
     visible: Asha.s ninety days
     timeout: 30000

@@ -22,10 +22,10 @@ appId: com.superpowerapp
 - tapOn: Account settings
 - extendedWaitUntil:
     visible: Try again
-    timeout: 20000
+    timeout: 30000
 - assertNotVisible: Address line 1
 - tapOn: Try again
 - extendedWaitUntil:
     visible: Address line 1
-    timeout: 20000
+    timeout: 30000
 - runFlow: ../../subflows/finish.yaml

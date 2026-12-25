@@ -5,9 +5,11 @@ appId: com.superpowerapp
     visible: Continue Your Journey
     timeout: 30000
 - tapOn: Continue Your Journey
+# The orb page took over 40 s to show on the slow CI simulator (software rendering,
+# run 51636025883, TRN-02), so 30 s wasn't enough there.
 - extendedWaitUntil:
     visible: Tap the core to enter the zone
-    timeout: 30000
+    timeout: 90000
 - tapOn: Tap the core to enter the zone
 # The warp runs a few seconds before the circles open.
 - extendedWaitUntil:

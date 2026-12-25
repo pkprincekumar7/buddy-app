@@ -12,28 +12,33 @@ appId: com.superpowerapp
     id: circle-connect
 - extendedWaitUntil:
     visible: Share Asha.s wins
-    timeout: 20000
+    timeout: 30000
 - assertVisible: 'Quest done: Draw your street'
 - scrollUntilVisible:
     element: Super strong in Life Ambition\..*
     direction: DOWN
+    timeout: 60000
 # Scroll to it rather than assert it: it's below Super strong, which the scroll above can
 # leave at the bottom edge (runs before 50561177263 failed here).
 - scrollUntilVisible:
     element: Played the Self Care world\..*
     direction: DOWN
+    timeout: 60000
 - scrollUntilVisible:
     element: Discover badge unlocked.*
     direction: DOWN
+    timeout: 60000
 - scrollUntilVisible:
     element: Super strong in Life Ambition\..*
     direction: UP
+    timeout: 60000
 - tapOn: Super strong in Life Ambition\..*
 # Scroll to the heading, not to Customise card: the scroll stops as soon as the button shows,
 # which can leave the card above it off screen (run 50561177263).
 - scrollUntilVisible:
     element: Share Asha.s wins
     direction: UP
+    timeout: 60000
 # The card (above Customise card) now shows that win, not the latest quest.
 - assertVisible:
     text: Super strong in Life Ambition

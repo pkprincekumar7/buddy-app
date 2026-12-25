@@ -9,7 +9,7 @@ appId: com.superpowerapp
 - tapOn: Create an account
 - extendedWaitUntil:
     visible: Choose an email and password for Superpower
-    timeout: 15000
+    timeout: 30000
 - tapOn:
     id: reg-first-name
 - inputText: Test
@@ -29,7 +29,7 @@ appId: com.superpowerapp
     id: reg-country
 - extendedWaitUntil:
     visible: Select your country…
-    timeout: 10000
+    timeout: 30000
 # The list is A to Z, about 15 screens: India is a third of the way down. Centred, as a
 # scroll can stop with it on the screen's bottom edge, where iOS keeps the tap for its
 # home-indicator gesture (run 50614258329: India at y 827-872 of 874, no country chosen).
@@ -43,10 +43,11 @@ appId: com.superpowerapp
 # are both "Select your country…".
 - extendedWaitUntil:
     notVisible: Select your country…
-    timeout: 10000
+    timeout: 30000
 - scrollUntilVisible:
     element: Confirm password
     direction: DOWN
+    timeout: 60000
 - tapOn:
     id: reg-password
 - inputText: ${PASSWORD}
@@ -57,6 +58,7 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: Confirm password
     direction: DOWN
+    timeout: 60000
 - tapOn:
     id: reg-confirm
 - inputText: ${CONFIRM}
@@ -67,3 +69,4 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: Register
     direction: DOWN
+    timeout: 60000

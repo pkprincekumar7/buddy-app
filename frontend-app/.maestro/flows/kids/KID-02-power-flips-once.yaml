@@ -27,7 +27,7 @@ appId: com.superpowerapp
 - tapOn: 'Order: play its game \(not opened yet\)'
 - extendedWaitUntil:
     visible: Tap the stars in order, 1 to 6\.
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:
@@ -37,11 +37,11 @@ appId: com.superpowerapp
 - tapOn: Close
 - extendedWaitUntil:
     visible: 'Order: play its game'
-    timeout: 10000
+    timeout: 30000
 - tapOn: 'Order: play its game'
 - extendedWaitUntil:
     visible: Tap the stars in order, 1 to 6\.
-    timeout: 10000
+    timeout: 30000
 - tapOn: Close
 - runScript:
     file: ../../scripts/stand-in.js

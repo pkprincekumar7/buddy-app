@@ -19,14 +19,15 @@ appId: com.superpowerapp
 - tapOn: .*Start Asha.s 90 days.*
 - extendedWaitUntil:
     visible: Asha.s ninety days
-    timeout: 15000
+    timeout: 30000
 - scrollUntilVisible:
     element: Done for now
     direction: DOWN
+    timeout: 60000
 - tapOn: Done for now
 - extendedWaitUntil:
     notVisible: Asha.s ninety days
-    timeout: 10000
+    timeout: 30000
 - assertVisible: .*Start Asha.s 90 days.*
 - runScript:
     file: ../../scripts/stand-in.js

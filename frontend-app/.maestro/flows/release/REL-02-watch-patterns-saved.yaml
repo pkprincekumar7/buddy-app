@@ -12,25 +12,30 @@ appId: com.superpowerapp
     id: circle-release
 - extendedWaitUntil:
     visible: Nothing selected yet
-    timeout: 20000
+    timeout: 30000
 - tapOn: Watch Settles better outdoors than indoors.*
 - tapOn: Watch Attention runs long on chosen projects.*
 - tapOn: Stop watching Attention runs long on chosen projects.*
 - scrollUntilVisible:
     element: Watch Plays healthy-habit games strongly.*
     direction: DOWN
+    timeout: 60000
 - tapOn: Watch Plays healthy-habit games strongly.*
 - scrollUntilVisible:
     element: 2 months, Look for the pattern
     direction: DOWN
+    timeout: 60000
 - tapOn: 2 months, Look for the pattern
 - scrollUntilVisible:
     element: Start tracking
     direction: DOWN
+    # 5-8 s a swipe on the slow CI simulator: the default 20 s fit only 3 swipes, one short
+    # of the button (run 51636025883).
+    timeout: 90000
 - tapOn: Start tracking
 - extendedWaitUntil:
     visible: Tracking started
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

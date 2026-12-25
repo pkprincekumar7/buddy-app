@@ -14,15 +14,15 @@ appId: com.superpowerapp
 - tapOn: Your profile
 - extendedWaitUntil:
     visible: Delete Ben
-    timeout: 15000
+    timeout: 30000
 - tapOn: Delete Ben
 - extendedWaitUntil:
     visible: Delete Ben\?
-    timeout: 10000
+    timeout: 30000
 - tapOn: Yes, delete
 - extendedWaitUntil:
     notVisible: Delete Ben\?
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:
@@ -34,6 +34,6 @@ appId: com.superpowerapp
 # accessibility tree: docs/mobile-ui-test-plan.md, section 11.)
 - extendedWaitUntil:
     visible: Continue Your Journey
-    timeout: 15000
+    timeout: 30000
 - assertNotVisible: Continue with Asha
 - runFlow: ../../subflows/finish.yaml

@@ -13,15 +13,16 @@ appId: com.superpowerapp
 - tapOn: Your profile
 - extendedWaitUntil:
     visible: Edit Asha's profile
-    timeout: 15000
+    timeout: 30000
 - tapOn: Edit Asha's profile
 - extendedWaitUntil:
     visible: Tell us about your child
-    timeout: 20000
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: child-school
     direction: DOWN
+    timeout: 60000
 - tapOn:
     id: child-school
 - eraseText: 30
@@ -30,10 +31,11 @@ appId: com.superpowerapp
 - scrollUntilVisible:
     element: Save changes
     direction: DOWN
+    timeout: 60000
 - tapOn: Save changes
 - extendedWaitUntil:
     visible: Continue Your Journey
-    timeout: 20000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

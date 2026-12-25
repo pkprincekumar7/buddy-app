@@ -16,11 +16,11 @@ tags:
 - tapOn: Start Your Journey
 - extendedWaitUntil:
     visible: Let's start
-    timeout: 20000
+    timeout: 30000
 - tapOn: Let's start
 - extendedWaitUntil:
     visible: Tell us about your child
-    timeout: 20000
+    timeout: 30000
 # The return key closes the keyboard after a text field. The number pad has none: on iOS its
 # Done bar closes it; on Android a tap on a plain text does (Maestro's hideKeyboard presses
 # Back there).
@@ -48,6 +48,7 @@ tags:
     element:
       id: child-school
     direction: DOWN
+    timeout: 60000
 - tapOn:
     id: child-school
 - inputText: Test School
@@ -55,11 +56,13 @@ tags:
 - scrollUntilVisible:
     element: girl avatars
     direction: UP
+    timeout: 60000
 - tapOn: girl avatars
 - tapOn: Braid avatar
 - scrollUntilVisible:
     element: Continue
     direction: DOWN
+    timeout: 60000
 - tapOn: Continue
 - extendedWaitUntil:
     visible: .*Mention the top 3 strengths that Asha has.*

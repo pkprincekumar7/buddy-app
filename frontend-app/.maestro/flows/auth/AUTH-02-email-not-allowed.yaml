@@ -20,6 +20,6 @@ appId: com.superpowerapp
 - tapOn: Register
 - extendedWaitUntil:
     visible: This email address is not authorized to register\. Please contact support\.
-    timeout: 10000
+    timeout: 30000
 - assertVisible: Register
 - runFlow: ../../subflows/finish.yaml

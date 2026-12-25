@@ -12,15 +12,15 @@ appId: com.superpowerapp
 - tapOn: Registered Users
 - extendedWaitUntil:
     visible: someone@example\.test
-    timeout: 10000
+    timeout: 30000
 - tapOn: Make someone@example\.test an admin
 - extendedWaitUntil:
     visible: Make admin\?
-    timeout: 10000
+    timeout: 30000
 - tapOn: Make admin
 - extendedWaitUntil:
     notVisible: Make admin\?
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:

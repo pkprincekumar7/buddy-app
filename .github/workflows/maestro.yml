@@ -61,17 +61,19 @@ on:
       # are full / smoke a shard, rounded up to leave room for a slow runner, from the runs of
       # 2026-12-19 to 12-24 (successful shards): Android about 16 min of setup and build (11–21),
       # then about 0.84 min a flow full and 0.68 smoke; iOS about 60 min of setup and build
-      # (36–76, slower lately), then about 1.45 min a flow full and 1.35 smoke.
+      # (36–76, slower lately), then about 1.45 min a flow full and 1.35 smoke. iOS updated from
+      # run 51636025883 (every flow, 1 shard: 216 min): about 85 min of setup and build, then
+      # about 1.76 min a flow full (1.64 smoke, scaled the same), plus ~3 min of upload.
       shards:
         description: "Parallel shards (each builds the app; times are full / smoke)"
         type: choice
         options:
           - "default (Android 5 / 3, iOS 3 / 1)"
-          - "1 shard (Android ~85 / ~30 min, iOS ~180 / ~90 min)"
-          - "2 shards (Android ~60 / ~25 min, iOS ~120 / ~75 min)"
-          - "3 shards (Android ~45 / ~20 min, iOS ~105 / ~75 min)"
-          - "4 shards (Android ~35 / ~20 min, iOS ~100 / ~75 min)"
-          - "5 shards (Android ~30 / ~20 min, iOS ~95 / ~70 min)"
+          - "1 shard (Android ~85 / ~30 min, iOS ~220 / ~115 min)"
+          - "2 shards (Android ~60 / ~25 min, iOS ~155 / ~105 min)"
+          - "3 shards (Android ~45 / ~20 min, iOS ~135 / ~100 min)"
+          - "4 shards (Android ~35 / ~20 min, iOS ~125 / ~95 min)"
+          - "5 shards (Android ~30 / ~20 min, iOS ~115 / ~95 min)"
         default: "default (Android 5 / 3, iOS 3 / 1)"
   workflow_call:
     inputs:
@@ -269,8 +271,10 @@ jobs:
     # A full-suite shard: about 72–119 min (the build, then a third of the flows: 33–36 min of
     # them, once 43½; runs of 2026-12-20 to 12-24, the build slower lately). The smoke set took
     # 97½ min on 2026-12-13 (a 50-min build), 86 on 12-19 and 77 in 51074744795, so 150 leaves
-    # room for a slower runner.
-    timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 240 || 150 }}
+    # room for a slower runner. Every flow on 1 shard took 216 min in run 51636025883, and a
+    # retry of up to 5 failed flows can add about 25 more, so the full suite has 300 (GitHub's
+    # maximum is 360).
+    timeout-minutes: ${{ (inputs.suite || 'full') == 'full' && 300 || 150 }}
     strategy:
       # One failing shard doesn't stop the others: each reports its own flows.
       fail-fast: false

@@ -21,7 +21,7 @@ One emulator runs all 73 flows in a row (no shards). Use this to chase a CI fail
 | Graphics | software (`-gpu swiftshader_indirect`) | the same |
 | Animations | off, so reduced motion is on | off, set with `adb` |
 | Build | Release test build | the same (`MAESTRO_BUILD=release`) |
-| Dialog watcher and driver retry | on (`CI=true`) | on (`CI=true`) |
+| Dialog watcher and retry of failed flows | on (`CI=true`) | on (`CI=true`) |
 | Shards | 5 | none: every flow on one emulator |
 | CPU | x86_64 | ARM (`arm64-v8a`): Apple Silicon can't run x86_64 images |
 | Speed | shared GitHub runner | your Mac, usually faster |
@@ -100,7 +100,7 @@ Notes:
 - To run one CI shard's flows only, add `MAESTRO_SHARD=<i>/5` to step 4.
 - To reuse a Release test build already installed, add `MAESTRO_SKIP_BUILD=1`.
 - Results go to `frontend-app/build/maestro/android/`: `report.xml` (and `report-first.xml`
-  if flows were run again after Maestro's driver died), and screenshots of failed flows.
+  if failed flows were run again), and screenshots of failed flows.
 
 ### Time
 
@@ -189,24 +189,44 @@ progress.
 - About 23–34 min a shard (50580333133: all 73 passed, the run about 28–30 min; 51113259835:
   27–34 min). Limit: 180 min.
 - On CI only: the dialog watcher closes another app's "isn't responding" dialog (it did in 3 of
-  the 5 shards of that run), and if Maestro's driver on the device dies while the emulator is
-  still there, its flows run once more, 30 s later.
+  the 5 shards of that run), and failed flows run once more (see Retry of failed flows).
 - Free while the repository is public; in a private one the 5 shards count about 125 Linux
   minutes a run.
 
 ### iOS full
 
 - 3 shards on macOS runners at once, 24–25 flows each.
-- Each shard builds the app (about 50 min), then runs its flows. The first run (50586964726)
-  took 99–151 min a shard, with Reduce Motion still off; 70 of 73 passed. With it on
-  (50614258329), 75–85 min a shard and 1–2 min a flow; 70 of 73 passed. Limit: 240 min
-  (GitHub's maximum is 360).
+- Each shard builds the app (about 50 min; 77 in run 51636025883), then runs its flows. The
+  first run (50586964726) took 99–151 min a shard, with Reduce Motion still off; 70 of 73
+  passed. With it on (50614258329), 75–85 min a shard and 1–2 min a flow; 70 of 73 passed.
+  Limit: 300 min (GitHub's maximum is 360).
 - The simulator's Reduce Motion is turned on after it boots, as the Android job turns
   animations off: the app's decorative loops stay still and the warp shows only its veil.
-- No retry: if Maestro's driver on the simulator dies, that shard fails.
+- Failed flows run once more, as on Android (see Retry of failed flows).
 - macOS runners can be slow to start, and the run takes 3 of the 5 macOS runners at a time.
 - Free while the repository is public; in a private one macOS minutes count about 10 times
   Linux's (about 2,250–2,550 counted minutes for one full iOS run: 3 shards of 75–85 min).
+
+### Retry of failed flows
+
+On CI (`CI=true`), on both platforms, `scripts/maestro.sh` runs the flows that failed once
+more, 30 s later, and the step passes if they all pass then. On the slow CI devices a flow
+can fail with its element on screen moments later (run 51636025883, iOS: REL-02 and TRN-02).
+
+- A flow that passes only on the retry is named as flaky: a warning in the run and a
+  "Flaky Maestro flows" list in the job summary. Look into it rather than leave it.
+- The first attempt's report is kept as `report-first.xml`, beside the retry's `report.xml`.
+- Not retried: more than 5 failed flows (`MAESTRO_RETRY_MAX`), as that's more likely a real
+  break and re-running them all on iOS could pass the job's time limit; or a device that's
+  gone. Flows that failed only because Maestro's driver died are retried however many.
+- Also not retried, so the step can't pass with a flow never run: flows given as folders or
+  `.` rather than flow files (a local `CI=true` run without `MAESTRO_SHARD`), a report
+  missing some of the flows (Maestro stopped before reaching them), or a failed flow with no
+  file in the report. A retry whose report is missing flows fails the step.
+- Waits: a `scrollUntilVisible` has at least 60 s (Maestro's default, 20 s, was about 3 swipes on the
+  iOS simulator) and an `extendedWaitUntil` at least 30 s, unless it's short on purpose
+  (ALL-03's loader, before the 6 s slow reply; KID-03's optional pause). A longer limit only
+  costs time when the flow would fail anyway.
 
 ### After a run
 
@@ -222,12 +242,14 @@ Android:
 - The emulator dying (`device 'emulator-5554' not found`): the cause was never found. The warp
   under reduced motion and the Energy game (no flow opens it now) were where it happened.
 - Maestro's driver dying twice: the retry is a single one.
+- A flow failing on both attempts, or more than 5 failing (no retry then).
 - A slow runner running a step's wait out.
 - The app's own "isn't responding" dialog (left on purpose), or an emulator or image update.
 
 iOS:
 
-- Maestro's driver on the simulator dying (no retry).
+- Maestro's driver on the simulator dying twice: the retry is a single one.
+- A flow failing on both attempts, or more than 5 failing (no retry then).
 - A slow macOS runner, or the long Xcode build.
 - A runner image update changing the iPhone or iOS version CI picks, and so the screen size.
 

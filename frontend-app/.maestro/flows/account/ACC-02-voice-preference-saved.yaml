@@ -12,7 +12,7 @@ appId: com.superpowerapp
 - tapOn: Turn on voice
 - extendedWaitUntil:
     visible: Turn off voice
-    timeout: 10000
+    timeout: 30000
 - runScript:
     file: ../../scripts/stand-in.js
     env:
