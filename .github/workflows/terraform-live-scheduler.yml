@@ -9,8 +9,9 @@
 # own EventBridge resources (connection, destination, schedules).
 #
 # The GitHub PAT is read from the GIT_ACTIONS_PAT environment secret and
-# stored in Secrets Manager on every apply. GitHub environment secret is the
-# source of truth — no manual AWS CLI updates needed.
+# written to Secrets Manager after every apply by scripts/scheduler-pat.sh,
+# outside Terraform, so it is never in state or a plan (SEC-01). The GitHub
+# environment secret is the source of truth — no manual AWS CLI updates needed.
 #
 # The PAT: a fine-grained token, repository access "Only select repositories" →
 # this repo, permission Actions: Read and write (Metadata: Read is added), nothing
@@ -140,9 +141,9 @@ jobs:
       TF_VAR_app_name:            ${{ vars.APP_NAME }}
       TF_VAR_repository:          ${{ github.repository }}
       TF_VAR_environment:         ${{ inputs.environment }}
-      # TF_VAR_github_pat is set on the plan, apply and destroy steps only
-      # (SEC-06): a job-level secret reaches every step, third-party
-      # actions included.
+      # GIT_ACTIONS_PAT is set only on the steps that check and write it (SEC-06):
+      # a job-level secret reaches every step, third-party actions included.
+      # Terraform never gets it (SEC-01).
       TF_VAR_schedule_enabled:    ${{ inputs.schedule_enabled }}
       # Overrides the tfvars file's value below only if tfvars doesn't also
       # set this variable — it no longer does (see tfvars/*.tfvars), so this
@@ -166,12 +167,15 @@ jobs:
           APP_NAME:        ${{ vars.APP_NAME }}
           STATE_BUCKET:    ${{ vars.STATE_BUCKET }}
           GIT_ACTIONS_PAT: ${{ secrets.GIT_ACTIONS_PAT }}
+          ACTION:          ${{ inputs.action }}
         run: |
           missing=()
           [[ -z "$ROLE_ARN"        ]] && missing+=("ROLE_ARN (variable)")
           [[ -z "$APP_NAME"        ]] && missing+=("APP_NAME (variable)")
           [[ -z "$STATE_BUCKET"    ]] && missing+=("STATE_BUCKET (variable)")
-          [[ -z "$GIT_ACTIONS_PAT" ]] && missing+=("GIT_ACTIONS_PAT")
+          # Only an apply writes the token (after Terraform), so it's checked before
+          # anything changes rather than after the apply has made an empty secret.
+          [[ "$ACTION" == "apply" && -z "$GIT_ACTIONS_PAT" ]] && missing+=("GIT_ACTIONS_PAT")
           if [[ ${#missing[@]} -gt 0 ]]; then
             echo "ERROR: Required GitHub environment secrets/variables are not set: ${missing[*]}"
             exit 1
@@ -238,7 +242,6 @@ jobs:
         if: inputs.action == 'drift' && steps.up.outputs.up == 'true'
         env:
           ENVIRONMENT: ${{ inputs.environment }}
-          TF_VAR_github_pat: ${{ secrets.GIT_ACTIONS_PAT }}
         run: |
           set -euo pipefail
           source ../../scripts/drift.sh
@@ -248,7 +251,6 @@ jobs:
         if: inputs.action == 'plan'
         env:
           ENVIRONMENT: ${{ inputs.environment }}
-          TF_VAR_github_pat: ${{ secrets.GIT_ACTIONS_PAT }}
         run: terraform plan -out=tfplan.bin -input=false -no-color -var-file="tfvars/${ENVIRONMENT}.tfvars"
 
       - name: Show plan summary
@@ -264,7 +266,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The redacted text plan, not tfplan.bin: a binary plan holds every
-      # variable unredacted (Redis token, origin secret, GitHub PAT), and
+      # variable unredacted (Redis token, origin secret), and
       # artifacts are downloadable by anyone with read access to the repo.
       - name: Upload plan artefact
         if: inputs.action == 'plan'
@@ -278,14 +280,25 @@ jobs:
         if: inputs.action == 'apply'
         env:
           ENVIRONMENT: ${{ inputs.environment }}
-          TF_VAR_github_pat: ${{ secrets.GIT_ACTIONS_PAT }}
         run: terraform apply -auto-approve -input=false -no-color -var-file="tfvars/${ENVIRONMENT}.tfvars"
+
+      # The token goes into the secret the apply made, outside Terraform (SEC-01): a new
+      # version only when it changed. The schedules fire at fixed times, so the dispatcher
+      # reads it well after this step.
+      - name: Store the GitHub token in Secrets Manager
+        if: inputs.action == 'apply'
+        env:
+          GIT_ACTIONS_PAT: ${{ secrets.GIT_ACTIONS_PAT }}
+        run: |
+          set -euo pipefail
+          secret_id=$(terraform output -raw github_pat_secret_arn)
+          source ../../scripts/scheduler-pat.sh
+          store_scheduler_pat us-east-1 "$secret_id"
 
       - name: Terraform Plan (destroy)
         if: inputs.action == 'plan-destroy'
         env:
           ENVIRONMENT: ${{ inputs.environment }}
-          TF_VAR_github_pat: ${{ secrets.GIT_ACTIONS_PAT }}
         run: terraform plan -destroy -out=tfplan.bin -input=false -no-color -var-file="tfvars/${ENVIRONMENT}.tfvars"
 
       - name: Show destroy plan summary
@@ -312,5 +325,4 @@ jobs:
         if: inputs.action == 'destroy'
         env:
           ENVIRONMENT: ${{ inputs.environment }}
-          TF_VAR_github_pat: ${{ secrets.GIT_ACTIONS_PAT }}
         run: terraform apply -destroy -auto-approve -input=false -no-color -var-file="tfvars/${ENVIRONMENT}.tfvars"

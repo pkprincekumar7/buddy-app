@@ -107,8 +107,9 @@ for this repository only, with **Actions: Read and write**. Update the environme
 run `terraform-live-scheduler` with `action = apply` and the **same** `schedule_enabled` and
 **full** `target_aws_regions` as its last apply (the inputs of that run in the Actions tab). Its
 defaults are `false` and `ap-south-1`, so leaving them would turn the schedule off or drop
-regions. Terraform writes the token into Secrets Manager, so no
-`put-secret-value` is needed. Revoke the old token and note the new expiry.
+regions. After Terraform, the workflow writes the token into Secrets Manager
+(`scripts/scheduler-pat.sh`, a step of its own), so no `put-secret-value` by hand is needed;
+the token is never in Terraform state. Revoke the old token and note the new expiry.
 
 **F. Atlas API key** (stg, prod): create a new key with **Project Owner** on that environment's
 project only. Update both GitHub secrets, run `terraform-live-backend` **plan** to prove the key

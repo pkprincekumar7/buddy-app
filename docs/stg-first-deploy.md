@@ -152,9 +152,9 @@ The scheduler's topic is tested with its failure alarm in the SCH-01 steps below
 
 ### SCH-01: the scheduler dispatches once and alerts on failure
 Only if the schedule will be used:
-- [ ] Run **terraform-live-scheduler**: `environment = stg`, `action = apply`, `schedule_enabled = false`, `target_aws_regions = ap-south-1`. Confirm the subscription email SNS sends to `OPS_EMAIL` for the scheduler's own alarm topic (`enable_alarms = true` in stg).
+- [ ] Run **terraform-live-scheduler**: `environment = stg`, `action = apply`, `schedule_enabled = false`, `target_aws_regions = ap-south-1`. Confirm the subscription email SNS sends to `OPS_EMAIL` for the scheduler's own alarm topic (`enable_alarms = true` in stg). The run's *Store the GitHub token in Secrets Manager* step says it wrote the token, and the state holds none (`terraform state pull` has no `aws_secretsmanager_secret_version`, SEC-01).
 - [ ] Invoke the dispatcher twice in a row from the Lambda console with the start schedule's input: the first starts one **Full Stack** run, the second logs *Already dispatched* and starts nothing.
-- [ ] Put a wrong value in the PAT secret, invoke once: the failure alarm emails `OPS_EMAIL`. Put the PAT back.
+- [ ] Put a wrong value in the PAT secret, invoke once: the failure alarm emails `OPS_EMAIL`. Put the PAT back by running the same apply again (its last step sees the wrong value and writes `GIT_ACTIONS_PAT` back).
 
 ### TF-03 and TF-04: load
 - [ ] Pause LLM generation first, so the test costs nothing ([infra-operations.md](infra-operations.md), "Pausing LLM generation").

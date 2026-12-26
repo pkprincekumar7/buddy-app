@@ -655,6 +655,10 @@ jobs:
       - name: Run service-token-keys.sh tests
         run: bash scripts/service-token-keys.test.sh
 
+      # The scheduler's GitHub token, written outside Terraform (SEC-01), against a fake aws CLI.
+      - name: Run scheduler-pat.sh tests
+        run: bash scripts/scheduler-pat.test.sh
+
       # terraform-live-backend's retry when Valkey's node found its zone full, against a
       # fake aws CLI and terraform.
       - name: Run valkey-capacity.sh tests

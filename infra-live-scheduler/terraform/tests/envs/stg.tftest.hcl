@@ -13,7 +13,6 @@ variables {
   repository         = "owner/buddy-app"
   github_repo_owner  = "owner"
   github_repo_name   = "buddy-app"
-  github_pat         = "not-a-real-token"
   target_aws_regions = ["ap-south-1"]
   schedule_enabled   = true
   ops_email          = "ops@example.com"

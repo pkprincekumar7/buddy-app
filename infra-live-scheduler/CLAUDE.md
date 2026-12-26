@@ -12,7 +12,10 @@
 - **The dispatcher is not retried, and it skips a run that already started in the last hour** with
   the same action, environment and regions. Keep it that way so a schedule delivered twice runs
   only once. Its tests are `lambda/test_dispatcher.py` (`./check.sh scripts`).
-- **The PAT comes from the `GIT_ACTIONS_PAT` environment secret.** Never put it in tfvars or code.
+- **The PAT comes from the `GIT_ACTIONS_PAT` environment secret,** and never reaches Terraform:
+  `secrets.tf` makes the secret with no value, and `terraform-live-scheduler.yml` writes the
+  token after the apply with `scripts/scheduler-pat.sh` (SEC-01). Never add it back as a
+  variable, tfvars value or `secret_string`.
 - **Some skills describe how the schedule works, and the skill path check can't see that.** It
   only checks that the files and workflows they name exist. Changing one of these means fixing
   those skills by hand, in the same change: the start and stop times in `tfvars/<env>.tfvars`

@@ -94,7 +94,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 - OAC is scoped to the distribution ARN. Viewer TLS is `TLSv1.2_2021`, and security headers and CSP are strong.
 - State uses S3 native locking (`use_lockfile = true`), with committed provider lock files read with `-lockfile=readonly`. Variables have strict validation, including the scheduler accepting only dev, sbx and stg (`infra-live-scheduler/terraform/variables.tf`), so prod is never scheduled.
 - The scheduler always dispatches against the default branch (`DISPATCH_REF`, `infra-live-scheduler/terraform/lambda.tf`).
-- Sensitive variables are marked `sensitive = true` (`origin_verify_secret`, `github_pat`), and only the **text** plan is uploaded as an artifact, never the binary.
+- Sensitive variables are marked `sensitive = true` (`origin_verify_secret`; the scheduler's token is no Terraform variable at all, SEC-01), and only the **text** plan is uploaded as an artifact, never the binary.
 - GitHub to AWS uses OIDC, with no long-lived keys. Promotion moves the **same image** forward, by digest, with its signature, and every rollout checks that signature (CI-03).
 - CI scanning is broad:
   - checkov, gitleaks (checksum-verified), semgrep, bandit and CodeQL;
@@ -113,7 +113,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 | EDGE-03 | 🔴 Critical | Edge | SPA fallback and API 404s | 🟡 Code done; acceptance checks need a deployed env |
 | EDGE-04 | 🟡 Medium | Edge | Edge JWT validation | ✅ Done, incl. `iss`/`aud`; JWKS not planned (owner's decision) |
 | EDGE-05 | 🟠 High | Edge | Upload (child photo) access | ✅ Done (S3 presigned GET URLs, not CloudFront signed URLs — see the finding) |
-| SEC-01 | 🟠 High | Security | Secrets in Terraform state | 🟡 Valkey uses IAM auth; service-token private keys made outside Terraform (SSM, never in state); open: the scheduler PAT in state (a Secrets Manager value Terraform writes), state bucket hardening (CMK, IAM on state keys) and the origin-verify secret in state (ALB rule, CloudFront header) |
+| SEC-01 | 🟠 High | Security | Secrets in Terraform state | 🟡 Valkey uses IAM auth; service-token private keys made outside Terraform (SSM, never in state); the scheduler PAT written outside Terraform (`scripts/scheduler-pat.sh`, never in state; rotate it once after the first apply); open: state bucket hardening (CMK, IAM on state keys) and the origin-verify secret in state (ALB rule, CloudFront header) |
 | SEC-02 | 🟠 High | Security | WAF logging | ✅ Done in code — `Authorization`/`Cookie` redacted, BLOCK/COUNT only, WAF logs expire after 90 days (`waf_log_retention_days`); seeing `REDACTED` needs a prod apply |
 | SEC-03 | 🟠 High | Security | Scheduler token and dispatch | ✅ Done — fine-grained token (this repo, Actions read and write); the dispatch is built in the Lambda from the stack (the invoke picks only `apply`/`destroy`), and there is no prod scheduler; the role trust is scoped to this account's schedule group |
 | SEC-04 | 🔴 Critical | Security | OIDC trust documented as `repo:…:*` with AdministratorAccess | ⬜ Open · ⏸ Deferred |
@@ -312,16 +312,17 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 **In place:**
 - Valkey uses IAM auth (`modules/redis/main.tf`), so there is no Redis AUTH token.
 - **Service-token private keys are not in state.** `scripts/service-token-keys.sh` makes each Ed25519 pair with OpenSSL outside Terraform (the private key goes through a 0600 temp file, never an argument or the log) into SSM, `<service>/service_token/<kid>/{private,public}`. `terraform-live-backend` runs it before every plan (creating only what's missing) and deletes the pairs after a destroy. Terraform reads only the public keys (`data.aws_ssm_parameter`) and builds the private parameter's ARN for `INTERNAL_SIGNING_KEY` and the execution role; there is no `tls_private_key` or tls provider. Kid versions are in `infra-live-backend/terraform/service-token-versions.json`, read by both. `scripts/service-token-keys.test.sh` covers create, re-run, a half-written pair, rotation, errors and destroy.
-- `sensitive = true` is set on the origin-verify and PAT variables, and only text plans are uploaded, so values are redacted in plans. They are still in state (`ignore_changes` doesn't change that).
+- **The scheduler PAT is not in state.** `infra-live-scheduler/terraform/secrets.tf` makes the Secrets Manager secret with no value, and a `removed` block (`destroy = false`) takes the old `aws_secretsmanager_secret_version` out of state without deleting the token. After each apply, `terraform-live-scheduler.yml` writes `GIT_ACTIONS_PAT` into it with `scripts/scheduler-pat.sh` (`put-secret-value` through a 0600 temp file, only when the value changed); Terraform has no `github_pat` variable any more. `scripts/scheduler-pat.test.sh` covers the first write, a re-run, rotation, bad values and AWS errors. This is used instead of fix 2's write-only attribute, which needs a version number bumped by hand on every rotation.
+- `sensitive = true` is set on the origin-verify variables, and only text plans are uploaded, so values are redacted in plans. They are still in state (`ignore_changes` doesn't change that).
 
 **Still open:**
-- **The scheduler PAT is in state:** `aws_secretsmanager_secret_version.github_pat` in `infra-live-scheduler/terraform/secrets.tf` writes `secret_string = var.github_pat`.
+- **Rotate the scheduler PAT once** after the first apply of the change above, in dev, sbx and stg: earlier state versions in the bucket still hold the old token (`/rotate-secret` E).
 - **The origin-verify secret is in state,** through the ALB listener rule (`infra-live-backend/terraform/alb.tf`, `origin_verify_values`) and the CloudFront `custom_header` (`infra-live-edge/terraform/cloudfront.tf`).
 - **The state bucket isn't hardened:** no customer-managed KMS key and no IAM limit on the state keys; `docs/environments.md` asks only for versioning.
 
 **Fix:**
 1. **State bucket hardening:** a customer-managed KMS key, versioning, public-access block, and `s3:GetObject` on state keys limited to the Terraform roles. The bucket is created by hand, so document it in `docs/environments.md` (or codify it).
-2. **PAT as a write-only attribute:** `aws_secretsmanager_secret_version` with `secret_string_wo` + `secret_string_wo_version` (Terraform ≥ 1.11 and AWS provider ≥ 5.87; the repo pins `~> 1.16.0` and AWS `~> 6.28`).
+2. ✅ **PAT out of state** (done by writing it outside Terraform, above; the write-only attribute first planned here was `aws_secretsmanager_secret_version` with `secret_string_wo` + `secret_string_wo_version` (Terraform ≥ 1.11 and AWS provider ≥ 5.87), needing a version bump on each rotation).
 3. **Origin-verify secret:** an ALB rule value and a CloudFront header can't be write-only, so it stays in state and relies on fix 1.
 
 **Acceptance criteria:**
@@ -343,7 +344,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 ### SEC-03 — Scheduler token and dispatch 🟠
 
 ✅ **Done.**
-- **Token:** `GIT_ACTIONS_PAT` is a fine-grained token for this repository only, with Actions: Read and write and nothing else. It is the `GIT_ACTIONS_PAT` environment secret; each environment's Secrets Manager copy (`infra-live-scheduler/terraform/secrets.tf`) takes it on the next `terraform-live-scheduler` apply.
+- **Token:** `GIT_ACTIONS_PAT` is a fine-grained token for this repository only, with Actions: Read and write and nothing else. It is the `GIT_ACTIONS_PAT` environment secret; each environment's Secrets Manager copy (`infra-live-scheduler/terraform/secrets.tf`) takes it on the next `terraform-live-scheduler` apply, written by `scripts/scheduler-pat.sh` after Terraform (SEC-01).
 - **Dispatch:** `build_dispatch` in `infra-live-scheduler/lambda/dispatcher.py` accepts exactly `{"action": "apply"}` or `{"action": "destroy"}` and builds the rest from the function's `DISPATCH_REF`, `DISPATCH_ENVIRONMENT` and `DISPATCH_BACKEND_REGIONS` (`infra-live-scheduler/terraform/lambda.tf`). Anything else, and any function configured for prod, is refused before the token is read; the failure alarm sees it. The schedules send only the action (`infra-live-scheduler/terraform/scheduler.tf`).
 - **No prod scheduler:** `infra-live-scheduler/terraform/variables.tf` accepts dev, sbx and stg only, `terraform-live-scheduler.yml` doesn't offer prod, and there is no `tfvars/prod.tfvars`. A scheduler can only start or stop its own non-prod environment from the default branch, so restricting who can invoke the function isn't needed.
 - **Trust:** the scheduler role's trust requires `aws:SourceAccount` (this account) and `aws:SourceArn` (this stack's schedule group).
@@ -384,7 +385,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 
 ### SEC-06 — Secret scope in workflows 🟡
 
-✅ **Done.** No job- or workflow-level `env:` holds a secret. `TF_VAR_origin_verify_secret(_next)` are set on the backend and edge `terraform plan` and `plan -destroy` steps only (their applies use the saved plan), and `TF_VAR_github_pat` on the scheduler's plan, apply, plan-destroy and destroy steps (it applies without a saved plan). The rotation warning reads `ORIGIN_VERIFY_SECRET_NEXT` in its script, since a step's `if:` can't read secrets. `GITHUB_ENV` carries non-secret values only, and every `setup-terraform` has `terraform_wrapper: false`. The rules are in `docs/ci-cd.md` ("Rules every workflow follows").
+✅ **Done.** No job- or workflow-level `env:` holds a secret. `TF_VAR_origin_verify_secret(_next)` are set on the backend and edge `terraform plan` and `plan -destroy` steps only (their applies use the saved plan), and `GIT_ACTIONS_PAT` on the scheduler's secrets check and the step after its apply that writes the token (Terraform never gets it, SEC-01). The rotation warning reads `ORIGIN_VERIFY_SECRET_NEXT` in its script, since a step's `if:` can't read secrets. `GITHUB_ENV` carries non-secret values only, and every `setup-terraform` has `terraform_wrapper: false`. The rules are in `docs/ci-cd.md` ("Rules every workflow follows").
 
 ---
 

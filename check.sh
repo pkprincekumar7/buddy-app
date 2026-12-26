@@ -582,6 +582,9 @@ run "fill-service-secrets.sh tests (scripts)" \
 # The service-token key pairs made outside Terraform (SEC-01), against a fake aws CLI.
 run "service-token-keys.sh tests (scripts)" \
     bash "$ROOT/scripts/service-token-keys.test.sh"
+# The scheduler's GitHub token, written outside Terraform (SEC-01), against a fake aws CLI.
+run "scheduler-pat.sh tests (scripts)" \
+    bash "$ROOT/scripts/scheduler-pat.test.sh"
 # terraform-live-backend's retry when Valkey's zone was full, against a fake aws and terraform.
 run "valkey-capacity.sh tests (scripts)" \
     bash "$ROOT/scripts/valkey-capacity.test.sh"

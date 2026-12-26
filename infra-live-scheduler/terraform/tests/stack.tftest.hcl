@@ -14,7 +14,6 @@ variables {
   repository         = "owner/buddy-app"
   github_repo_owner  = "owner"
   github_repo_name   = "buddy-app"
-  github_pat         = "not-a-real-token"
   target_aws_regions = ["ap-south-1"]
   schedule_enabled   = true
   schedule_timezone  = "Asia/Kolkata"
@@ -110,33 +109,22 @@ run "failed_dispatches_email_the_operator" {
   }
 }
 
-# The token secret holds exactly what the workflow passed (GIT_ACTIONS_PAT): a raw
-# string, no placeholder and no ignore_changes. Fake tokens only.
-run "the_token_secret_holds_the_workflow_token" {
+# SEC-01: Terraform makes the token's secret but never its value, which
+# scripts/scheduler-pat.sh writes after the apply. The Lambda reads that secret.
+run "the_token_secret_is_made_without_a_value" {
   command = apply
 
   assert {
-    condition     = aws_secretsmanager_secret_version.github_pat.secret_id == aws_secretsmanager_secret.github_pat.id
-    error_message = "The token's version belongs to this stack's token secret."
+    condition     = aws_secretsmanager_secret.github_pat.name == "superpower/stg/github-actions-pat"
+    error_message = "The token's secret keeps its name, which the workflow writes to through the github_pat_secret_arn output."
   }
   assert {
-    condition     = nonsensitive(aws_secretsmanager_secret_version.github_pat.secret_string == "not-a-real-token")
-    error_message = "The secret holds the raw token the workflow passed, not a placeholder or a JSON object."
+    condition     = output.github_pat_secret_arn == aws_secretsmanager_secret.github_pat.arn
+    error_message = "The workflow finds the secret to write through the github_pat_secret_arn output."
   }
-}
-
-# A rotated GIT_ACTIONS_PAT reaches Secrets Manager on the next apply: the version
-# follows the input, it does not ignore changes.
-run "a_rotated_token_is_synced" {
-  command = apply
-
-  variables {
-    github_pat = "not-a-real-token-rotated"
-  }
-
   assert {
-    condition     = nonsensitive(aws_secretsmanager_secret_version.github_pat.secret_string == "not-a-real-token-rotated") && aws_secretsmanager_secret_version.github_pat.secret_id == aws_secretsmanager_secret.github_pat.id
-    error_message = "Every apply syncs the secret to the token the workflow passed."
+    condition     = aws_lambda_function.dispatcher.environment[0].variables.GITHUB_PAT_SECRET_ARN == aws_secretsmanager_secret.github_pat.arn
+    error_message = "The dispatcher reads the token from this stack's secret."
   }
 }
 
