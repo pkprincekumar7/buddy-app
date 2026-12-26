@@ -180,6 +180,9 @@ jobs:
       # The edge alarms' email (OBS-01), the same variable the backend stack uses.
       # Needed where enable_alarms = true (stg, prod); Terraform checks it.
       TF_VAR_ops_email: ${{ vars.OPS_EMAIL }}
+      # Optional (OBS-01): Console Mobile App device ARNs, a JSON list, that get a push
+      # for every alarm going into ALARM (alarms.tf). Unset: '[]', no push.
+      TF_VAR_alarm_push_device_arns: ${{ vars.ALARM_PUSH_DEVICE_ARNS || '[]' }}
       # TF_VAR_uploads_bucket_names is not set here — it is a JSON map built
       # from whichever regions are in inputs.backend_regions and written to
       # GITHUB_ENV by the "Resolve uploads bucket names" step below.

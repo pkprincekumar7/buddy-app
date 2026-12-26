@@ -93,7 +93,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Both apps share one Runtime per process; the last one to stop closes it."""
     global _users
     if _runtime is None and os.environ.get(CONFIGURED_BY):
-        configure(Runtime.from_env())
+        runtime = Runtime.from_env()
+        runtime.start()
+        configure(runtime)
     _users += 1
     try:
         yield

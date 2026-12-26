@@ -98,6 +98,10 @@ Notes:
   find every cluster and repository.
 - `deployed_git_sha` is not Terraform-managed. `terraform-live-edge` deletes it explicitly on
   `destroy`.
+- Not a hand-off, so not in the table: with `enable_api_canary` (stg, prod) the backend writes
+  `/{app}/{env}/backend/{region}/canary/origin_verify` (SecureString, AWS-managed key) in the
+  backend's **own** region, for the API health canary (`infra-live-backend/terraform/canary.tf`)
+  to read. It holds `ORIGIN_VERIFY_SECRET` and goes with the backend's destroy.
 - **Apply order follows these dependencies:** backend (every region), then edge, then frontend.
   **Destroy runs in reverse:** frontend, then edge, then backend. That way each consumer is gone
   before the parameters it reads are deleted. `terraform-live-all.yml` encodes both orders.
@@ -492,6 +496,12 @@ Steps, per environment:
 6. **Drop the old value.** Run `terraform-live-backend` (apply) for every region again. Each ALB
    now accepts only the new value. Order with the edge doesn't matter here: CloudFront already
    sends the new value either way.
+
+The API health canary (stg, prod) sends the value in `ORIGIN_VERIFY_SECRET` from its own SSM
+copy, which each backend apply rewrites. Through steps 2–5 the ALB accepts that value, and step
+6's apply moves the copy to the new value in the same apply that drops the old one, so the canary
+needs no step of its own. A run that starts in the seconds between the two updates can fail
+once; the alarm needs two failed runs.
 
 The old value stays in earlier versions of the Terraform state (see SEC-01 in
 [production-readiness-review.md](production-readiness-review.md)). The Lambda@Edge code never

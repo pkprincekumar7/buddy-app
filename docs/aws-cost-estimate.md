@@ -35,6 +35,7 @@
 | Secrets Manager secrets (one per service + the scheduler's PAT) | 9 + 1 | 9 + 1 | 9 + 1 | 9 | `secrets.tf`; `infra-live-scheduler/terraform/secrets.tf` |
 | CloudWatch: basic / all alarms, dashboard, ops email | off / off, off, off | off / off, off, off | on / on, off, on | on / on, on, on | `enable_basic_alarms`, `enable_all_alarms`, `enable_dashboard`, `enable_ops_email` |
 | Container Insights | off | off | off | on | `enable_container_insights` |
+| API health canary (Synthetics, every 5 min, per region) / CloudFront access logs | off / off | off / off | on / off | on / on | `enable_api_canary` (backend), `enable_cloudfront_logging` (edge) |
 | Log retention | 7 d | 7 d | 30 d | 90 d | `log_retention_days` |
 | GuardDuty (backend region / edge us-east-1) | off / off | off / off | on / on | on / on | `enable_guardduty` (backend, edge tfvars) |
 | CloudTrail (backend regional trail / edge us-east-1 trail) | off / off | off / off | on / off | on / on | `enable_cloudtrail` (backend, edge tfvars) |
@@ -246,16 +247,17 @@ Prices (✓, ap-south-1): log ingestion $0.67/GB (Standard class; 5 GB/month fre
 - **`enable_basic_alarms`, stg and prod (+11):** one healthy-hosts alarm per HTTP service (9), ALB 5xx and ALB slow (p95).
 - **`enable_all_alarms`, stg and prod (+152):**
   - 72 from `modules/ecs-service`: sustained and immediate CPU and memory alarms for each of the 18 runtimes;
-  - 64 in `cloudwatch.tf`: 18 no-running-task; per generating service (4 each) pending-jobs-high, processing-stuck, pending-jobs-missing, jobs-waiting and failed-jobs; per data service (8 each) outbox-stale and outbox-set-aside; 3 Valkey (CPU, memory, evictions), Redis connections, LLM tokens, Valkey degraded, index problems, security events, deletion stuck and authz change skipped (1 each);
+  - 64 in `cloudwatch.tf`: 18 no-running-task; per generating service (4 each) pending-jobs-high, processing-stuck, pending-jobs-missing, jobs-waiting and failed-jobs; per data service (8 each) outbox-stale and outbox-set-aside; 3 Valkey (CPU, memory, evictions), Valkey replication lag (prod only: it exists when `elasticache_replica_count > 0`), Redis connections, LLM tokens, Valkey degraded, index problems, security events, deletion stuck and authz change skipped (1 each), and MongoDB and Valkey unreachable (`DependencyUnreachable`, 1 each);
   - 16 in `modules/events`: a DLQ-depth and an oldest-message alarm for each of the 8 consumer queues.
-- **Other stacks:** edge `cloudfront_5xx` in us-east-1 (stg, prod; edge `enable_alarms`), and the scheduler's dispatch-failed alarm (stg only; scheduler `enable_alarms`).
-- **Totals:** dev 84, sbx 84, stg 249, prod 248. Metric-math alarms are billed per metric they read (ALB 5xx reads 3, LLM tokens 8, and Redis connections and the 3 Valkey alarms one per node), so stg bills 258 alarm metrics and prod 261. Each environment's own 10 free alarms come off that.
+- **`enable_api_canary`, stg and prod (+1):** the API health canary's failure alarm (`canary.tf`).
+- **Other stacks:** edge `cloudfront_5xx` and `log-retention-failed` in us-east-1 (stg, prod; edge `enable_alarms`), and the scheduler's dispatch-failed alarm (stg only; scheduler `enable_alarms`).
+- **Totals:** dev 84, sbx 84, stg 253, prod 253. Metric-math alarms are billed per metric they read (ALB 5xx reads 3, LLM tokens 8, and Redis connections and the Valkey alarms one per node), so stg bills 262 alarm metrics and prod 267. Each environment's own 10 free alarms come off that.
 
 **Custom metrics (per environment):** 31 in every environment:
 - 20 the services publish (`common/metrics.py`): `PendingJobCount`, `OldestPendingJobAgeSeconds` and `OldestRunningJobAgeSeconds` for each generating service, and `OldestUnpublishedOutboxAgeSeconds` for each of the 8 data services;
 - 11 from log metric filters: 8 LLM token metrics, and one each for `ValkeyDegraded`, `IndexProblems` and `SecurityEvents`.
 
-`enable_all_alarms` adds 14 more filter metrics in stg and prod: 4 `FailedJobs`, 8 `SetAsideOutboxRows`, `StuckDeletions` and `AuthzChangesSkipped`. So stg and prod have 45. Each environment's own 10 free metrics come off that.
+`enable_all_alarms` adds 14 more filter metrics in stg and prod: 4 `FailedJobs`, 8 `SetAsideOutboxRows`, `StuckDeletions` and `AuthzChangesSkipped`. So stg and prod have 45. It also adds `DependencyUnreachable` (one per `Dependency`, mongo and valkey), which has data only in hours a probe fails, and a metric is billed only for the hours it has data, so it's costed at $0. The canary's `CloudWatchSynthetics` metrics are AWS's own and aren't billed as custom metrics. Each environment's own 10 free metrics come off that.
 
 **Container Insights** is on in prod only (`enable_container_insights`). Nothing in the stack reads its metrics: autoscaling, alarms and the dashboard use the free `AWS/ECS` and `AWS/ApplicationELB` metrics, which ECS publishes either way. With 18 services and 18 task-definition families (one per runtime), it publishes about **462 custom metrics per cluster** (the same per-service and per-family counts as before; not checked against a running cluster):
 - 10 metrics × (cluster + 18 services + 18 families);
@@ -264,20 +266,23 @@ Prices (✓, ap-south-1): log ingestion $0.67/GB (Standard class; 5 GB/month fre
 
 That's $138.60/month per region in prod, plus a little log ingestion for its performance events. dev, sbx and stg save the same amount each.
 
+**Synthetics canary (stg, prod; `enable_api_canary`):** one canary per backend region, run every 5 minutes: 8,640 runs a month, less 100 free, at $0.0012 a run = $10. Its Lambda runs fall in the Lambda free tier, and its artifacts in the regional logging bucket are a few MB. The edge stack's log-retention sweeper (a daily Lambda) is free.
+
 **X-Ray: small, not costed.** Every runtime sends spans to the OpenTelemetry collector, which keeps errors, traces slower than 2 s and `xray_default_sampling_rate` of the rest; at $5 per million traces (100K free) that's a few dollars a month until prod traffic is large.
 
 | Resource | dev | sbx | stg | prod (1K) | prod (10K) | prod (100K) | prod (1M) | prod (10M) | prod (100M) |
 |---|---|---|---|---|---|---|---|---|---|
 | Log ingestion (175 KB/MAU; 5 GB free) | $0 | $0 | $0 | $0 | $0 | $8 | $114 | $1,169 | $11,722 |
 | Log storage (prod: 90-day retention, upper bound) | $0 | $0 | $0 | $0 | $0 | $2 | $16 | $158 | $1,575 |
-| Alarms (84 / 84 / 258 / 261 alarm metrics, less 10 free) | $7 | $7 | $25 | $25 | $25 | $25 | $25 | $25 | $25 |
+| Alarms (84 / 84 / 262 / 267 alarm metrics, less 10 free) | $7 | $7 | $25 | $26 | $26 | $26 | $26 | $26 | $26 |
 | Custom metrics (31 / 31 / 45 / 45, less 10 free) | $6 | $6 | $11 | $11 | $11 | $11 | $11 | $11 | $11 |
 | Dashboard (prod only, one per region) | $0 | $0 | $0 | $3 | $3 | $3 | $3 | $3 | $3 |
 | Container Insights (~462 metrics; prod only) | $0 | $0 | $0 | $139 | $139 | $139 | $139 | $139 | $139 |
+| Synthetics canary (stg, prod) | $0 | $0 | $10 | $10 | $10 | $10 | $10 | $10 | $10 |
 | X-Ray traces | $0 | $0 | $0 | $0 | $0 | $0 | $0 | $0 | $0 |
-| **Subtotal** | **$13** | **$13** | **$36** | **$178** | **$178** | **$188** | **$308** | **$1,505** | **$13,475** |
+| **Subtotal** | **$13** | **$13** | **$46** | **$189** | **$189** | **$199** | **$319** | **$1,516** | **$13,486** |
 
-> **Alarms:** dev/sbx (84 − 10) × $0.10 = $7; stg (258 − 10) × $0.10 = $25; prod (261 − 10) × $0.10 = $25.
+> **Alarms:** dev/sbx (84 − 10) × $0.10 = $7; stg (262 − 10) × $0.10 = $25; prod (267 − 10) × $0.10 = $26.
 > **Custom metrics:** dev/sbx (31 − 10) × $0.30 = $6; stg and prod (45 − 10) × $0.30 = $11. Container Insights: 462 × $0.30 = $139.
 
 > **Log ingestion** at 100M MAU: 100M × 175 KB = 17,500 GB → (17,500 − 5) × $0.67 = $11,722. That assumes a log line per API request; error-and-summary logging would cut it sharply.
@@ -331,9 +336,9 @@ Prices (✓): S3 Standard $0.025/GB/month (ap-south-1, first 50 TB). Terraform c
 - assets (the backend bucket CloudFront serves `/app-assets/*` from): bucket policy;
 - SPA: bucket policy (`infra-live-frontend`);
 - regional logging: bucket policy, for ALB access logs and CloudTrail (stg, prod);
-- global logging (us-east-1): bucket policy, and a lifecycle that expires WAF logs after 90 days. CloudTrail logs there don't expire.
+- global logging (us-east-1): bucket policy, and a lifecycle that expires WAF logs after 90 days and CloudFront logs (prod) after `cloudfront_log_retention_days` (90). CloudTrail logs there don't expire.
 
-The row below is uploads and assets storage. Log storage isn't modeled:
+The first row is uploads and assets storage. CloudFront access logs (prod, `enable_cloudfront_logging`) are the second: delivery to S3 is free, and at about 0.5 GB per million requests (500 requests/MAU) kept 90 days, that's about 3 months of logs at the us-east-1 S3 Standard price ($0.023/GB). Other log storage isn't modeled:
 - **ALB access logs:** stg and prod (regional bucket; no lifecycle in Terraform).
 - **CloudTrail:** stg and prod.
 - **WAF logs:** prod, blocked and counted requests only, kept 90 days.
@@ -341,7 +346,8 @@ The row below is uploads and assets storage. Log storage isn't modeled:
 | Resource | dev | sbx | stg | prod (1K) | prod (10K) | prod (100K) | prod (1M) | prod (10M) | prod (100M) |
 |---|---|---|---|---|---|---|---|---|---|
 | Storage + requests | $0 | $0 | $0 | $0 | $0 | $0 | $1 | $6 | $54 |
-| **Subtotal** | **$0** | **$0** | **$0** | **$0** | **$0** | **$0** | **$1** | **$6** | **$54** |
+| CloudFront access logs (prod, 90 days) | $0 | $0 | $0 | $0 | $0 | $2 | $17 | $172 | $1,725 |
+| **Subtotal** | **$0** | **$0** | **$0** | **$0** | **$0** | **$2** | **$18** | **$178** | **$1,779** |
 
 ---
 
@@ -384,13 +390,13 @@ Prices (list prices, not yet checked against the Price List API): $1 per custome
 | 7. Route 53 | $1 | $1 | $1 | $1 | $1 | $1 | $1 | $1 | $1 |
 | 8. ECR | $2 | $2 | $2 | $7 | $7 | $7 | $7 | $7 | $7 |
 | 9. Secrets Manager | $4 | $4 | $4 | $4 | $4 | $4 | $4 | $4 | $4 |
-| 10. CloudWatch | $13 | $13 | $36 | $178 | $178 | $188 | $308 | $1,505 | $13,475 |
+| 10. CloudWatch | $13 | $13 | $46 | $189 | $189 | $199 | $319 | $1,516 | $13,486 |
 | 11. GuardDuty | $0 | $0 | $3 | $3 | $4 | $4 | $8 | $24 | $112 |
 | 12. CloudTrail | $0 | $0 | $0 | $0 | $0 | $0 | $0 | $0 | $0 |
-| 13. S3 | $0 | $0 | $0 | $0 | $0 | $0 | $1 | $6 | $54 |
+| 13. S3 | $0 | $0 | $0 | $0 | $0 | $2 | $18 | $178 | $1,779 |
 | 14. VPC flow logs | $0 | $0 | $0 | $1 | $2 | $4 | $29 | $281 | $2,801 |
 | 15. KMS (alert topics) | $1 | $1 | $3 | $2 | $2 | $2 | $2 | $2 | $2 |
-| **Grand Total** | **$272** | **$272** | **$696** | **$1,740** | **$1,748** | **$1,862** | **$3,195** | **$17,153** | **$154,126** |
+| **Grand Total** | **$272** | **$272** | **$706** | **$1,751** | **$1,759** | **$1,875** | **$3,223** | **$17,336** | **$155,862** |
 
 ---
 
@@ -404,7 +410,7 @@ The schedules are off by default (`schedule_enabled` input). When they're on, th
 - NAT, endpoints (including Atlas PrivateLink) and public IPv4;
 - Fargate, ALB and ElastiCache (Valkey);
 - the WAF fixed fee;
-- alarms and custom metrics (prorated hourly);
+- alarms, custom metrics and the canary (prorated hourly; the canary is billed per run);
 - the 9 service secrets (deleted with no recovery window) and the ECR repositories (`force_delete`);
 - the alert topics' KMS keys (scheduled for deletion with a 7-day window; a new key is made on the next apply).
 
@@ -414,9 +420,9 @@ The public hosted zone, the scheduler's PAT secret and GuardDuty (usage-based, k
 |---|---|---|
 | dev | $272 | **≈ $80** |
 | sbx | $272 | **≈ $80** |
-| stg | $696 | **≈ $206** |
+| stg | $706 | **≈ $209** |
 
-> **dev/sbx:** ($54 + $168 + $17 + $12 + $7 alarms + $6 metrics + $3.60 secrets + $2 ECR + $1 KMS) × 7/24 = $79, plus $1.40 (hosted zone, PAT) = $80. **stg:** ($239 + $355 + $18 + $24 + $11 WAF + $25 + $11 + $3.60 + $2 + $3 KMS) × 7/24 = $202, plus $4.40 (hosted zone, PAT, GuardDuty) = $206.
+> **dev/sbx:** ($54 + $168 + $17 + $12 + $7 alarms + $6 metrics + $3.60 secrets + $2 ECR + $1 KMS) × 7/24 = $79, plus $1.40 (hosted zone, PAT) = $80. **stg:** ($239 + $355 + $18 + $24 + $11 WAF + $25 + $11 + $10 canary + $3.60 + $2 + $3 KMS) × 7/24 = $205, plus $4.40 (hosted zone, PAT, GuardDuty) = $209.
 
 ---
 
@@ -425,11 +431,11 @@ The public hosted zone, the scheduler's PAT secret and GuardDuty (usage-based, k
 | Scale | Top cost driver | Second | Third |
 |---|---|---|---|
 | dev / sbx | ECS Fargate ($168: 18 runtimes at the smallest size) | Networking ($54: NAT $40, public IPv4 $14) | ALB ($17) |
-| stg | ECS Fargate ($355) | Networking ($239: NAT $81, endpoints $112, Atlas PrivateLink $28) | CloudWatch ($36: alarms $25, metrics $11) |
-| prod 1K–100K | ECS Fargate ($1,083) | Networking ($339–345) | CloudWatch ($178–188, mostly Container Insights $139) |
+| stg | ECS Fargate ($355) | Networking ($239: NAT $81, endpoints $112, Atlas PrivateLink $28) | CloudWatch ($46: alarms $25, metrics $11, canary $10) |
+| prod 1K–100K | ECS Fargate ($1,083) | Networking ($339–345) | CloudWatch ($189–199, mostly Container Insights $139) |
 | prod 1M | ECS Fargate ($1,083) | CloudFront + Lambda@Edge ($930) | Networking ($395) |
-| prod 10M | CloudFront + Lambda@Edge ($10,183) | WAF ($3,018, mostly requests) | CloudWatch ($1,505) |
-| prod 100M | CloudFront + Lambda@Edge ($100,174) | WAF ($30,084) | CloudWatch ($13,475) |
+| prod 10M | CloudFront + Lambda@Edge ($10,183) | WAF ($3,018, mostly requests) | CloudWatch ($1,516) |
+| prod 100M | CloudFront + Lambda@Edge ($100,174) | WAF ($30,084) | CloudWatch ($13,486) |
 
 ---
 
@@ -487,8 +493,11 @@ The public hosted zone, the scheduler's PAT secret and GuardDuty (usage-based, k
 | VPC flow logs to S3, Inspector ECR scans, KMS keys | $0.25 + $0.03/GB; $0.09 per push, $0.01 per rescan; $1 per key | List prices, not checked against the Price List API (sections 8, 14, 15) |
 | CloudFront Functions invocations | ~$0.10 per million, first 2M/month free | `spa-rewrite`; not checked against the Price List API |
 | Target-tracking alarm count | 2 per policy, 1 where scale-in is disabled (the 8 workers) | AWS creates these automatically |
-| Metric-math alarm billing | one alarm metric per metric read | Applied to ALB 5xx, LLM tokens, Redis connections and the 3 Valkey alarms |
+| Metric-math alarm billing | one alarm metric per metric read | Applied to ALB 5xx, LLM tokens, Redis connections and the Valkey alarms (replication lag included) |
 | Container Insights metric count | ~462 per cluster | The per-service and per-family counts from AWS's ECS Container Insights metric list, scaled to 18 services and 18 task-definition families; not checked against a running cluster |
+| CloudWatch Synthetics canary run | $0.0012 per run, 100 free a month | List price, not checked against the Price List API (section 10) |
+| CloudFront access log volume | ~0.5 GB per million requests; delivery to S3 free | Standard logging v2, JSON; check the bucket's `cloudfront-logs/` size after prod's first month (section 13) |
+| S3 Standard (us-east-1) | $0.023/GB-month | The global logging bucket; list price |
 | WAF requests logged | 1% of requests | Only blocked or counted requests are logged; the real share depends on traffic |
 | ECR storage | ~2 GB per repository | 9 repositories; depends on image size and how many of the 30 kept images differ |
 | ALB LCU volumes | as shown | Rough traffic-based figures, not measured |
@@ -496,14 +505,14 @@ The public hosted zone, the scheduler's PAT secret and GuardDuty (usage-based, k
 | ECR enhanced scanning | ~40 pushes and ~100 rescans a month | 9 services × about 4 releases; rescans depend on how many CVEs are published for the images' packages |
 
 **Key caveats:**
-- **prod's fixed cost (about $1,700/month at 1K MAU) is set by `prod.tfvars`,** not by traffic, and it's mostly the minimum task counts ($1,083), networking ($339) and CloudWatch ($178, of which Container Insights is $139).
+- **prod's fixed cost (about $1,750/month at 1K MAU) is set by `prod.tfvars`,** not by traffic, and it's mostly the minimum task counts ($1,083), networking ($339) and CloudWatch ($189, of which Container Insights is $139).
 - **All ECS costs are minimum task counts.** prod's autoscaling maximums would bring Fargate to about $3,660/month at peak.
 - **Free tiers are per AWS account, and each environment has its own account.** So each environment gets its own CloudFront 1 TB and 10M requests, CloudWatch 5 GB of logs, 10 alarms and 10 metrics, and X-Ray 100K traces. The tables apply them per environment.
 - **One backend region.** stg and prod are served from ap-south-1 only (`served_from`), so they don't add regions until the Atlas Global Cluster. dev and sbx can add `eu-west-1` or `us-east-1`; each adds its own Networking, ECS, ALB, ElastiCache, ECR, Secrets, CloudWatch and GuardDuty lines (sections 1–4 and 8–11), about $270/month per extra region. Usage-based edge costs (CloudFront, Lambda@Edge, WAF) don't multiply; they follow total traffic.
 - **Enabled but protecting nothing:** GuardDuty Runtime Monitoring, enabled without its Fargate agent, so it bills nothing but also protects nothing.
 - **WAF request fees scale with every request,** $0.60 per million. They become the second-largest line at high traffic. WAF logging keeps only blocked and counted requests, so it stays small unless much of the traffic is blocked.
 - **Not modeled:**
-  - S3 storage of ALB, CloudTrail, WAF and VPC flow logs;
+  - S3 storage of ALB, CloudTrail, WAF and VPC flow logs (CloudFront logs are in section 13);
   - data transfer between AZs, and the interface endpoints' per-GB charge;
   - the events stack (`modules/events`): its KMS key, and SNS and SQS requests;
   - Cloud Map service registrations and queries to its private zone;

@@ -83,6 +83,10 @@ run "prod_address_plan_and_names" {
     error_message = "private_subnet_ids is ordered AZ 1 to 3."
   }
   assert {
+    condition     = alltrue([for s in aws_subnet.private : s.timeouts.delete == "40m"])
+    error_message = "Private subnets wait up to 40 minutes on delete, for a VPC Lambda's network interfaces to be released."
+  }
+  assert {
     condition     = aws_internet_gateway.igw.vpc_id == aws_vpc.main.id && aws_internet_gateway.igw.tags.Name == "superpower-backend-igw-prod"
     error_message = "The internet gateway must be attached to the VPC and named after the app and environment."
   }

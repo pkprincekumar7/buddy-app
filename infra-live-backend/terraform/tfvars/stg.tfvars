@@ -44,9 +44,11 @@ enable_execute_command = true
 # Observability — stg: 30-day retention, every alarm, emailed (OBS-01): a problem shows
 # up here before prod. Needs the stg GitHub environment's OPS_EMAIL variable; confirm
 # the subscription email SNS sends after the first apply. No dashboard.
-log_retention_days         = 30
-enable_basic_alarms        = true
-enable_all_alarms          = true
+log_retention_days  = 30
+enable_basic_alarms = true
+enable_all_alarms   = true
+# API health canary per region (OBS-01 fix 8, canary.tf): ~$10.50 a month per region.
+enable_api_canary          = true
 enable_dashboard           = false
 xray_default_sampling_rate = 0.05
 enable_ops_email           = true

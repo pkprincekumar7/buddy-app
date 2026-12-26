@@ -306,13 +306,13 @@ variable "uploads_bucket_name" {
 }
 
 variable "regional_logging_bucket_name" {
-  description = "Pre-existing S3 logging bucket in this backend region (ALB access logs, regional CloudTrail, VPC flow logs — all write to this one bucket). Must be non-empty when enable_cloudtrail, enable_alb_access_logs or enable_vpc_flow_logs is true."
+  description = "Pre-existing S3 logging bucket in this backend region (ALB access logs, regional CloudTrail, VPC flow logs, the API canary's run artifacts — all write to this one bucket). Must be non-empty when enable_cloudtrail, enable_alb_access_logs, enable_vpc_flow_logs or enable_api_canary is true."
   type        = string
   default     = ""
 
   validation {
-    condition     = !(var.enable_cloudtrail || var.enable_alb_access_logs || var.enable_vpc_flow_logs) || length(var.regional_logging_bucket_name) > 0
-    error_message = "regional_logging_bucket_name must be set when enable_cloudtrail, enable_alb_access_logs or enable_vpc_flow_logs is true."
+    condition     = !(var.enable_cloudtrail || var.enable_alb_access_logs || var.enable_vpc_flow_logs || var.enable_api_canary) || length(var.regional_logging_bucket_name) > 0
+    error_message = "regional_logging_bucket_name must be set when enable_cloudtrail, enable_alb_access_logs, enable_vpc_flow_logs or enable_api_canary is true."
   }
 }
 
@@ -343,6 +343,12 @@ variable "enable_ops_email" {
 
 variable "enable_basic_alarms" {
   description = "Create ALB HealthyHostCount and 5XX alerting alarms. true on stg and prod, false on dev/sbx."
+  type        = bool
+  default     = false
+}
+
+variable "enable_api_canary" {
+  description = "Run a CloudWatch Synthetics canary that calls this region's ALB /api/health every 5 minutes with the origin-verify header, alarming after two failed runs (canary.tf, production-readiness review OBS-01 fix 8). About $10.50 a month per region. Needs regional_logging_bucket_name (its artifacts) and the alerts topic. true on stg and prod, false on dev/sbx."
   type        = bool
   default     = false
 }

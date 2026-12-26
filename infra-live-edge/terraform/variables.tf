@@ -190,13 +190,40 @@ variable "waf_log_retention_days" {
 }
 
 variable "global_logging_bucket_name" {
-  description = "Pre-existing S3 bucket in us-east-1 for CloudTrail and WAF logs. Set from the GLOBAL_LOGGING_BUCKET_NAME GitHub environment variable. Must be non-empty when enable_cloudtrail = true or enable_waf_logging = true."
+  description = "Pre-existing S3 bucket in us-east-1 for CloudTrail, WAF and CloudFront access logs. Set from the GLOBAL_LOGGING_BUCKET_NAME GitHub environment variable. Must be non-empty when enable_cloudtrail, enable_waf_logging or enable_cloudfront_logging is true."
   type        = string
   default     = ""
 
   validation {
-    condition     = (!var.enable_cloudtrail && !var.enable_waf_logging) || length(var.global_logging_bucket_name) > 0
-    error_message = "global_logging_bucket_name must be set when enable_cloudtrail = true or enable_waf_logging = true."
+    condition     = (!var.enable_cloudtrail && !var.enable_waf_logging && !var.enable_cloudfront_logging) || length(var.global_logging_bucket_name) > 0
+    error_message = "global_logging_bucket_name must be set when enable_cloudtrail, enable_waf_logging or enable_cloudfront_logging is true."
+  }
+}
+
+variable "enable_cloudfront_logging" {
+  description = "CloudFront standard logging (v2): every viewer request as JSON to global_logging_bucket_name under cloudfront-logs/ (cloudfront_logging.tf, production-readiness review OBS-01 fix 2). No delivery charge; S3 storage only. prod: true; dev/sbx/stg: false."
+  type        = bool
+  default     = false
+}
+
+variable "cloudfront_log_retention_days" {
+  description = "Days CloudFront access log objects (cloudfront-logs/) stay in the global logging bucket before S3 deletes them."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.cloudfront_log_retention_days >= 1 && floor(var.cloudfront_log_retention_days) == var.cloudfront_log_retention_days
+    error_message = "cloudfront_log_retention_days must be a whole number of days, 1 or more."
+  }
+}
+
+variable "log_retention_days" {
+  description = "Retention the daily sweeper (log_retention.tf) gives Lambda@Edge and API canary log groups that have none, and its own log's. The same as the backend's log_retention_days: 7 = dev/sbx, 30 = stg, 90 = prod."
+  type        = number
+
+  validation {
+    condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.log_retention_days)
+    error_message = "log_retention_days must be a retention CloudWatch Logs accepts (1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, …)."
   }
 }
 
@@ -216,6 +243,17 @@ variable "ops_email" {
   validation {
     condition     = !var.enable_alarms || length(var.ops_email) > 0
     error_message = "ops_email must be set when enable_alarms = true (the OPS_EMAIL GitHub environment variable)."
+  }
+}
+
+variable "alarm_push_device_arns" {
+  description = "AWS Console Mobile App devices that get a push for every alarm going into ALARM, in us-east-1 and each backend region (alarms.tf, AWS User Notifications, no charge). Each is the ARN the app's device shows once push notifications are on in it (arn:aws:consolemobileapp:…). From the optional ALARM_PUSH_DEVICE_ARNS GitHub environment variable, a JSON list; empty (the default) creates nothing. Needs enable_alarms."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for a in var.alarm_push_device_arns : can(regex("^arn:aws:consolemobileapp:[a-z0-9-]+:[0-9]{12}:device/.+$", a))])
+    error_message = "alarm_push_device_arns entries must be Console Mobile App device ARNs (arn:aws:consolemobileapp:<region>:<account>:device/<id>)."
   }
 }
 

@@ -141,17 +141,23 @@ resource "aws_cloudwatch_metric_alarm" "outbox_stale" {
 # ALB alerting alarms — enable_basic_alarms (stg + prod)
 # ---------------------------------------------------------------------------
 
-# One per HTTP service (services.tf): each has its own target group.
+# One per HTTP service (services.tf): each has its own target group. It fires when
+# fewer than half the service's minimum task count is healthy (at least 1), so a service
+# kept at 3 tasks alarms when it's down to 1, not only when it has none (OBS-01 fix 4).
+locals {
+  alb_healthy_hosts_threshold = { for k, s in local.http_services : k => max(1, ceil(s.min_capacity * 0.5)) }
+}
+
 resource "aws_cloudwatch_metric_alarm" "alb_healthy_hosts" {
   for_each            = { for k, s in local.http_services : k => s if var.enable_basic_alarms }
   alarm_name          = "${var.app_name}-alb-healthy-hosts-${each.key}-${var.environment}"
-  alarm_description   = "ALB target group for ${each.value.display_name} has no healthy targets — the ${each.value.display_name} service may be down."
+  alarm_description   = "ALB target group for ${each.value.display_name} has fewer than ${local.alb_healthy_hosts_threshold[each.key]} healthy target(s) (its minimum is ${each.value.min_capacity}) — the ${each.value.display_name} service is down or failing its health checks."
   namespace           = "AWS/ApplicationELB"
   metric_name         = "HealthyHostCount"
   statistic           = "Minimum"
   period              = 60
   evaluation_periods  = 1
-  threshold           = 1
+  threshold           = local.alb_healthy_hosts_threshold[each.key]
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
 
@@ -321,9 +327,10 @@ resource "aws_cloudwatch_metric_alarm" "redis_connections" {
 
 # Valkey under strain (OBS-01). It holds the rate limits, the login throttle, the LLM
 # hourly limits and the authz cache, so running out of CPU or memory slows or weakens
-# all of them; an eviction means memory is already full. Each is over every node.
+# all of them; an eviction means memory is already full; a lagging replica (prod) would
+# lose recent writes on a failover. Each is over every node.
 locals {
-  valkey_alarms = var.enable_all_alarms ? {
+  valkey_alarms = var.enable_all_alarms ? merge({
     cpu = {
       metric = "EngineCPUUtilization", stat = "Maximum", combine = "MAX", threshold = 80
       what   = "Valkey's engine CPU is over 80% on a node — it's single-threaded, so requests to it queue."
@@ -336,7 +343,17 @@ locals {
       metric = "Evictions", stat = "Sum", combine = "SUM", threshold = 0
       what   = "Valkey evicted keys: its memory is full. Limits and cached authz are being lost; size the nodes up (TF-04)."
     }
-  } : {}
+    }, var.elasticache_replica_count > 0 ? {
+    # Only replicas publish ReplicationLag, and which node is the replica changes after a
+    # failover, so it's the largest over every node (OBS-01 fix 6). A lagging replica is
+    # what a failover would promote: counters and cached authz newer than the lag are lost.
+    replication_lag = {
+      metric = "ReplicationLag", stat = "Maximum", combine = "MAX", threshold = local.valkey_replication_lag_seconds
+      what   = "A Valkey replica is over ${local.valkey_replication_lag_seconds} s behind the primary: a failover now would lose that much (rate-limit counters, cached authz). Check the primary's CPU and network, and the memory alarm."
+    }
+  } : {}) : {}
+  # Seconds behind the primary, for 3 of 5 minutes; a healthy replica is well under 1 s.
+  valkey_replication_lag_seconds = 10
 }
 
 resource "aws_cloudwatch_metric_alarm" "valkey" {
@@ -783,6 +800,66 @@ resource "aws_cloudwatch_metric_alarm" "valkey_degraded" {
 
   tags = {
     Name = "${var.app_name}-valkey-degraded-${var.environment}"
+  }
+}
+
+# OBS-01 fix 9: every runtime but the collector pings Mongo and Valkey once a minute in the
+# background (common.dependencies) and logs a line with a top-level dependency_unreachable
+# field ("mongo" or "valkey") for each one it can't reach; /health stays shallow, so the ALB
+# doesn't replace every task when a dependency blips. The same runtimes count those lines
+# into one metric, by dependency, in every environment. A metric filter with a dimension
+# can't have a default value, so a minute with no failures has no data (not breaching).
+resource "aws_cloudwatch_log_metric_filter" "dependency_unreachable" {
+  for_each = local.valkey_clients
+
+  name           = "${var.app_name}-${each.key}-dependency-unreachable-${var.environment}"
+  log_group_name = aws_cloudwatch_log_group.service[each.key].name
+  pattern        = "{ $.dependency_unreachable = * }"
+
+  metric_transformation {
+    name       = "DependencyUnreachable"
+    namespace  = "Superpower/dependencies"
+    value      = "1"
+    dimensions = { Dependency = "$.dependency_unreachable" }
+  }
+}
+
+# Two 5-minute periods in a row with a failed probe from any task, so one blip (a failover,
+# a reconnect) doesn't alarm, but one task that can't reach it for 10 minutes does.
+locals {
+  dependency_alarms = var.enable_all_alarms ? {
+    mongo = {
+      what  = "MongoDB"
+      check = "the Atlas cluster's status and alerts, the PrivateLink endpoint (stg/prod) or the Atlas IP access list (dev/sbx, after an apply), and the DB-05 failover runbook"
+    }
+    valkey = {
+      what  = "Valkey"
+      check = "the Valkey alarms (CPU, memory, connections) and the valkey-degraded alarm: rate limits and the login throttle are counted per task meanwhile"
+    }
+  } : {}
+}
+
+resource "aws_cloudwatch_metric_alarm" "dependency_unreachable" {
+  for_each = local.dependency_alarms
+
+  alarm_name          = "${var.app_name}-${each.key}-unreachable-${var.environment}"
+  alarm_description   = "Tasks couldn't reach ${each.value.what} for 10 minutes (their background probe, common.dependencies). Their log lines with dependency_unreachable=${each.key} name the service and the reason (timeout or the error), and the log stream names the task: one task is its network or its connection pool; every task is ${each.value.what} itself. Check ${each.value.check}."
+  namespace           = "Superpower/dependencies"
+  metric_name         = "DependencyUnreachable"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 2
+  datapoints_to_alarm = 2
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  dimensions          = { Dependency = each.key }
+
+  alarm_actions = local.alarm_actions
+  ok_actions    = local.alarm_actions
+
+  tags = {
+    Name = "${var.app_name}-${each.key}-unreachable-${var.environment}"
   }
 }
 

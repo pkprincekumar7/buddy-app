@@ -40,6 +40,10 @@ run "stg_ap_south_1" {
   }
 
   assert {
+    condition     = length(aws_cloudwatch_log_delivery.cloudfront) == 0 && aws_lambda_function.log_retention.environment[0].variables["RETENTION_DAYS"] == "30"
+    error_message = "stg: CloudFront access logs off (OBS-01 fix 2); the log-retention sweeper uses the environment's retention (fix 7)."
+  }
+  assert {
     condition     = local.fqdn == "superpower-stg.example.com" && jsonencode(distinct(values(local.location_to_region))) == jsonencode(["ap-south-1"])
     error_message = "Every location is served from ap-south-1 (served_from, DEC-01)."
   }

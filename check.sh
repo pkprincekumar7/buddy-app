@@ -567,6 +567,10 @@ run "jwt-validator-lambda unit tests (infra-live-edge)" \
 run "spa-rewrite CloudFront Function unit tests (infra-live-edge)" \
     node --test "$ROOT/infra-live-edge/functions/spa-rewrite.test.js"
 
+# The backend's API health canary (OBS-01 fix 8), with Synthetics and SSM faked.
+run "API health canary unit tests (infra-live-backend)" \
+    node --test "$ROOT/infra-live-backend/canary/api_health.test.js"
+
 # Shared helpers of the deploy / restart / promote backend workflows, against a
 # fake aws CLI (no AWS access needed).
 run "ecs-services.sh tests (scripts)" \
@@ -597,6 +601,9 @@ run "workflow-inputs.sh tests (scripts)" \
 # The scheduler's GitHub dispatcher (SCH-01), standard library only: no AWS or GitHub.
 run "scheduler dispatcher tests (infra-live-scheduler)" \
     "$VENV_BIN/python" "$ROOT/infra-live-scheduler/lambda/test_dispatcher.py"
+# The edge stack's daily log-retention sweeper (OBS-01 fix 7), standard library only: no AWS.
+run "log-retention sweeper tests (infra-live-edge)" \
+    "$VENV_BIN/python" "$ROOT/infra-live-edge/lambda/test_log_retention.py"
 # The service names listed in those workflows' `service` input descriptions
 # must match services.tf (they're the help text people pick names from).
 run "service lists match services.tf (scripts)" \

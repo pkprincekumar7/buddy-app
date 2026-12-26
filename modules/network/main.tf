@@ -192,6 +192,13 @@ resource "aws_subnet" "private" {
   tags = {
     Name = "${var.app_name}-backend-private-${each.key}-${var.environment}"
   }
+
+  # A Lambda in the VPC (the backend's API canary) leaves network interfaces that AWS
+  # releases up to ~20+ minutes after the function is gone; the provider waits for them
+  # while deleting the subnet, for as long as this. Unused when nothing is attached.
+  timeouts {
+    delete = "40m"
+  }
 }
 
 resource "aws_route_table" "private" {

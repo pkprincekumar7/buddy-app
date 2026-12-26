@@ -27,6 +27,10 @@ mock_provider "aws" {
 
   # The mock's random ARNs fail the provider's own ARN validation wherever one
   # resource's ARN feeds another.
+  # NAT IPs feed the ALB ingress rules for the API canary (canary.tf), which need a real address.
+  mock_resource "aws_eip" {
+    defaults = { public_ip = "203.0.113.10" }
+  }
   mock_resource "aws_lb" {
     defaults = { arn = "arn:aws:elasticloadbalancing:ap-south-1:111111111111:loadbalancer/app/superpower-backend-alb-prod/0123456789abcdef" }
   }
@@ -122,6 +126,7 @@ variables {
   cookie_domain             = "superpower.example.com"
   enable_all_alarms         = true
   enable_basic_alarms       = true
+  enable_api_canary         = true
   jwt_public_keys           = { "key-v1" = "-----BEGIN PUBLIC KEY-----\ntest\n-----END PUBLIC KEY-----\n" }
 }
 
@@ -160,8 +165,8 @@ run "prod_stack_wiring" {
     error_message = "This region's /16 from vpc_cidrs, three private subnets, three NATs in prod."
   }
   assert {
-    condition     = length(module.network.interface_endpoint_ids) == 6 && toset(module.network.endpoint_client_security_group_ids) == toset([for k, _ in local.services : aws_security_group.service[k].id])
-    error_message = "Prod gets the six interface endpoints, reachable from every task SG."
+    condition     = length(module.network.interface_endpoint_ids) == 6 && toset(module.network.endpoint_client_security_group_ids) == setunion([for k, _ in local.services : aws_security_group.service[k].id], [aws_security_group.api_canary[0].id])
+    error_message = "Prod gets the six interface endpoints, reachable from every task SG and the API canary's."
   }
 
   # -- ALB --------------------------------------------------------------------
@@ -447,11 +452,20 @@ run "prod_stack_wiring" {
   }
   assert {
     condition = (
-      toset(keys(aws_cloudwatch_metric_alarm.valkey)) == toset(["cpu", "memory", "evictions"]) &&
+      toset(keys(aws_cloudwatch_metric_alarm.valkey)) == toset(["cpu", "memory", "evictions", "replication_lag"]) &&
       alltrue([for k, a in aws_cloudwatch_metric_alarm.valkey : length(a.metric_query) == length(local.redis_member_ids) + 1]) &&
       one([for q in aws_cloudwatch_metric_alarm.valkey["evictions"].metric_query : q.expression if coalesce(q.return_data, false)]) == "SUM(METRICS())"
     )
-    error_message = "Valkey CPU, memory and eviction alarms, each over every node."
+    error_message = "Valkey CPU, memory, eviction and (with a replica) replication-lag alarms, each over every node."
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.valkey["replication_lag"].threshold == 10 &&
+      aws_cloudwatch_metric_alarm.valkey["replication_lag"].datapoints_to_alarm == 3 &&
+      one([for q in aws_cloudwatch_metric_alarm.valkey["replication_lag"].metric_query : q.expression if coalesce(q.return_data, false)]) == "MAX(METRICS())" &&
+      alltrue([for q in aws_cloudwatch_metric_alarm.valkey["replication_lag"].metric_query : one(q.metric).metric_name == "ReplicationLag" if length(q.metric) > 0])
+    )
+    error_message = "Valkey ReplicationLag: the largest over every node (only replicas publish it), over 10 s for 3 of 5 minutes (OBS-01 fix 6)."
   }
   assert {
     condition = (
@@ -466,12 +480,96 @@ run "prod_stack_wiring" {
       alltrue([for k, a in aws_cloudwatch_metric_alarm.alb_healthy_hosts : (
         a.alarm_name == "superpower-alb-healthy-hosts-${k}-prod" && a.tags["Name"] == a.alarm_name &&
         a.namespace == "AWS/ApplicationELB" && a.metric_name == "HealthyHostCount" && a.statistic == "Minimum" &&
-        a.threshold == 1 && a.comparison_operator == "LessThanThreshold" && a.treat_missing_data == "breaching" &&
+        a.threshold == max(1, ceil(local.http_services[k].min_capacity * 0.5)) && a.comparison_operator == "LessThanThreshold" && a.treat_missing_data == "breaching" &&
         a.dimensions == tomap({ TargetGroup = module.alb.target_group_arn_suffixes[k], LoadBalancer = module.alb.arn_suffix }) &&
         a.alarm_actions == toset([module.alerts.topic_arn]) && a.ok_actions == toset([module.alerts.topic_arn])
       )])
     )
     error_message = "Each HTTP service's target group alarms to the alerts topic when it has no healthy host (missing data breaching)."
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.alb_healthy_hosts["auth"].threshold == 2 &&
+      aws_cloudwatch_metric_alarm.alb_healthy_hosts["users"].threshold == 1
+    )
+    error_message = "Healthy hosts alarm under half the service's minimum, at least 1: auth (min 3) under 2, an http-tier service (min 2) under 1 (OBS-01 fix 4)."
+  }
+
+  # -- dependency signal (OBS-01 fix 9) -------------------------------------------
+  assert {
+    condition = (
+      toset(keys(aws_cloudwatch_log_metric_filter.dependency_unreachable)) == toset(keys(local.valkey_clients)) &&
+      alltrue([for k, f in aws_cloudwatch_log_metric_filter.dependency_unreachable : (
+        f.log_group_name == aws_cloudwatch_log_group.service[k].name &&
+        f.pattern == "{ $.dependency_unreachable = * }" &&
+        one(f.metric_transformation).name == "DependencyUnreachable" &&
+        one(f.metric_transformation).namespace == "Superpower/dependencies" &&
+        one(f.metric_transformation).dimensions == tomap({ Dependency = "$.dependency_unreachable" })
+      )])
+    )
+    error_message = "Every runtime but the collector counts its dependency_unreachable lines into one metric, by dependency."
+  }
+  assert {
+    condition = (
+      toset(keys(aws_cloudwatch_metric_alarm.dependency_unreachable)) == toset(["mongo", "valkey"]) &&
+      alltrue([for k, a in aws_cloudwatch_metric_alarm.dependency_unreachable : (
+        a.alarm_name == "superpower-${k}-unreachable-prod" &&
+        a.dimensions == tomap({ Dependency = k }) && a.statistic == "Sum" && a.period == 300 &&
+        a.evaluation_periods == 2 && a.datapoints_to_alarm == 2 && a.threshold == 1 &&
+        a.treat_missing_data == "notBreaching" && a.alarm_actions == toset([module.alerts.topic_arn])
+      )])
+    )
+    error_message = "A Mongo and a Valkey alarm: a failed probe in two 5-minute periods in a row."
+  }
+
+  # -- API health canary (OBS-01 fix 8) -------------------------------------------
+  assert {
+    condition = (
+      aws_synthetics_canary.api_health[0].name == "api-health-prod" &&
+      aws_synthetics_canary.api_health[0].runtime_version == "syn-nodejs-puppeteer-19.0" &&
+      aws_synthetics_canary.api_health[0].handler == "api_health.handler" &&
+      aws_synthetics_canary.api_health[0].artifact_s3_location == "s3://superpower-logs-ap-south-1/canary/" &&
+      aws_synthetics_canary.api_health[0].start_canary == true && aws_synthetics_canary.api_health[0].delete_lambda == true &&
+      one(aws_synthetics_canary.api_health[0].schedule).expression == "rate(5 minutes)" &&
+      one(aws_synthetics_canary.api_health[0].vpc_config).subnet_ids == toset(module.network.private_subnet_ids) &&
+      one(aws_synthetics_canary.api_health[0].vpc_config).security_group_ids == toset([aws_security_group.api_canary[0].id])
+    )
+    error_message = "One canary per region, every 5 minutes, in the private subnets with its own SG, artifacts under canary/ in the regional logging bucket."
+  }
+  assert {
+    condition = (
+      one(aws_synthetics_canary.api_health[0].run_config).environment_variables == tomap({
+        ALB_HOST                = "superpower-internal-ap-south-1.example.com"
+        HEALTH_PATH             = "/api/health"
+        ORIGIN_VERIFY_PARAMETER = "/superpower/prod/backend/ap-south-1/canary/origin_verify"
+      }) &&
+      aws_ssm_parameter.api_canary_origin_verify[0].type == "SecureString" &&
+      nonsensitive(aws_ssm_parameter.api_canary_origin_verify[0].value) == "current-secret"
+    )
+    error_message = "The canary calls the region's internal ALB name; the origin-verify secret is a SecureString it reads at run time, never in its environment."
+  }
+  assert {
+    condition = (
+      length(aws_vpc_security_group_ingress_rule.alb_from_nat) == 3 &&
+      alltrue([for r in aws_vpc_security_group_ingress_rule.alb_from_nat : r.security_group_id == module.alb.security_group_id && r.from_port == 443 && r.to_port == 443 && r.cidr_ipv4 == "203.0.113.10/32"]) &&
+      contains(module.network.endpoint_client_security_group_ids, aws_security_group.api_canary[0].id)
+    )
+    error_message = "The ALB takes 443 from each NAT gateway's IP (the canary's path back in), and the canary may use the interface endpoints."
+  }
+  assert {
+    condition     = aws_security_group.api_canary[0].timeouts.delete == "40m"
+    error_message = "The canary's SG waits up to 40 minutes on delete, for its function's network interfaces to be released."
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.api_canary[0].namespace == "CloudWatchSynthetics" &&
+      aws_cloudwatch_metric_alarm.api_canary[0].metric_name == "SuccessPercent" &&
+      aws_cloudwatch_metric_alarm.api_canary[0].dimensions == tomap({ CanaryName = "api-health-prod" }) &&
+      aws_cloudwatch_metric_alarm.api_canary[0].period == 300 && aws_cloudwatch_metric_alarm.api_canary[0].datapoints_to_alarm == 2 &&
+      aws_cloudwatch_metric_alarm.api_canary[0].threshold == 100 && aws_cloudwatch_metric_alarm.api_canary[0].treat_missing_data == "breaching" &&
+      aws_cloudwatch_metric_alarm.api_canary[0].alarm_actions == toset([module.alerts.topic_arn])
+    )
+    error_message = "The canary alarms after two failed (or missing) runs in a row, to the alerts topic."
   }
   assert {
     condition = (
@@ -505,7 +603,7 @@ run "prod_stack_wiring" {
       alltrue([for k, a in aws_cloudwatch_metric_alarm.pending_jobs_missing : (
         a.alarm_name == "superpower-${k}-pending-jobs-missing-prod" &&
         a.namespace == "Superpower/${k}" && a.metric_name == "PendingJobCount" && a.statistic == "SampleCount" &&
-        a.threshold == 1 && a.comparison_operator == "LessThanThreshold" && a.treat_missing_data == "breaching" &&
+        a.threshold == max(1, ceil(local.http_services[k].min_capacity * 0.5)) && a.comparison_operator == "LessThanThreshold" && a.treat_missing_data == "breaching" &&
         a.dimensions == tomap({ Environment = "prod" }) && a.alarm_actions == toset([module.alerts.topic_arn])
       )])
     )
@@ -652,6 +750,7 @@ run "dev_has_no_interface_endpoints_or_sustained_alarms" {
     enable_all_alarms         = false
     enable_basic_alarms       = false
     enable_container_insights = false
+    enable_api_canary         = false
     ecr_pull_account_ids      = ["222222222222"]
     atlas_project_id          = "" # dev: Atlas M0, the public endpoint
     runtime_sizes = {
@@ -686,6 +785,14 @@ run "dev_has_no_interface_endpoints_or_sustained_alarms" {
   assert {
     condition     = length(aws_cloudwatch_metric_alarm.processing_stuck) + length(aws_cloudwatch_metric_alarm.pending_jobs_missing) + length(aws_cloudwatch_log_metric_filter.outbox_set_aside) + length(aws_cloudwatch_metric_alarm.outbox_set_aside) + length(aws_cloudwatch_metric_alarm.alb_healthy_hosts) + length(aws_cloudwatch_metric_alarm.redis_connections) == 0
     error_message = "Dev: no stuck-job, missing-metric, set-aside-outbox, healthy-host or Valkey-connection alarms."
+  }
+  assert {
+    condition     = length(aws_synthetics_canary.api_health) + length(aws_ssm_parameter.api_canary_origin_verify) + length(aws_vpc_security_group_ingress_rule.alb_from_nat) + length(aws_cloudwatch_metric_alarm.api_canary) == 0 && !contains(keys(aws_cloudwatch_metric_alarm.valkey), "replication_lag")
+    error_message = "Dev: no API canary, no NAT ingress on the ALB, and no replication-lag alarm (no replica)."
+  }
+  assert {
+    condition     = length(aws_cloudwatch_log_metric_filter.dependency_unreachable) == length(local.valkey_clients) && length(aws_cloudwatch_metric_alarm.dependency_unreachable) == 0
+    error_message = "Dev: the dependency metric is counted (as in every environment) but has no alarm."
   }
   assert {
     condition     = length(aws_sns_topic_subscription.ops_email) == 0 && length(aws_cloudwatch_dashboard.main) == 0 && module.alerts.topic_name == "superpower-alerts-dev"

@@ -10,6 +10,7 @@ ASSETS_BUCKET_NAME (`503 downloads_not_configured`).
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from botocore.config import Config
 from pydantic import Field, field_validator
 
 from common.authz import Authorizer, AuthzConfig
+from common.dependencies import start_dependency_probe, stop_dependency_probe
 from common.internal_client import InternalClient, authz_fill
 from common.limiter import RateLimits
 from common.settings_base import ServiceSettings, filled
@@ -65,6 +67,8 @@ class Runtime:
     openai: Any = None  # AsyncOpenAI, or None without a key
     s3: Any = None  # the assets bucket's client, or None without a bucket
     cache: Any = None
+    # The background Valkey probe (common.dependencies, OBS-01); shared has no database.
+    dependency_probe: asyncio.Task[None] | None = None
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] = os.environ) -> Runtime:
@@ -115,7 +119,12 @@ class Runtime:
             cache=cache,
         )
 
+    def start(self) -> None:
+        """Start the background work: the Valkey probe (it logs when Valkey is unreachable)."""
+        self.dependency_probe = start_dependency_probe(service=SERVICE, valkey=self.cache)
+
     async def aclose(self) -> None:
+        stop_dependency_probe(self.dependency_probe)
         await self.internal.aclose()
         if self.openai is not None:
             await self.openai.close()

@@ -41,9 +41,11 @@ llm_hourly_limit    = 50
 enable_execute_command = true
 
 # Observability — sbx: same as dev (minimal retention, no alarms, no dashboard, no email alerts)
-log_retention_days         = 7
-enable_basic_alarms        = false
-enable_all_alarms          = false
+log_retention_days  = 7
+enable_basic_alarms = false
+enable_all_alarms   = false
+# API health canary per region (OBS-01 fix 8, canary.tf): ~$10.50 a month per region.
+enable_api_canary          = false
 enable_dashboard           = false
 xray_default_sampling_rate = 0.05
 enable_ops_email           = false

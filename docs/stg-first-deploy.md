@@ -97,6 +97,21 @@ it returns to its real state at the next evaluation:
 
 The scheduler's topic is tested with its failure alarm in the SCH-01 steps below.
 
+### OBS-01: the monitoring added for the review
+- [ ] **Canary:** in CloudWatch Synthetics (ap-south-1), `api-health-stg` shows passing runs every
+  5 minutes, and `superpower-api-canary-stg` is OK. A failing run with a 403 names the
+  `X-Origin-Verify` header: the canary's SSM copy and the ALB disagree.
+- [ ] **Canary alarm reaches you:** `aws cloudwatch set-alarm-state --region ap-south-1 --alarm-name superpower-api-canary-stg --state-value ALARM --state-reason "OBS-01 test"` → an `ALARM` email (and, with `ALARM_PUSH_DEVICE_ARNS` set, a push in the AWS Console Mobile App).
+- [ ] **Dependency alarms:** `superpower-mongo-unreachable-stg` and `superpower-valkey-unreachable-stg`
+  exist and are OK (no data is normal: the metric has data only when a probe fails).
+- [ ] **Log-retention sweeper:** run `superpower-stg-log-retention` once
+  (`aws lambda invoke --region us-east-1 --function-name superpower-stg-log-retention out.json`), then check that the Lambda@Edge and canary log groups in each region it lists
+  have a retention set, and `superpower-log-retention-failed-stg` stays OK.
+- [ ] **No drift:** the next `terraform-live-backend` and `terraform-live-edge` plans after the
+  apply show no changes to the canary or the log delivery.
+- [ ] **Destroy:** the next nightly destroy finishes within the job limit; the canary's security
+  group and the private subnets may wait up to 40 minutes for Lambda ENIs to go.
+
 ### EDGE-02: the origin secret rotates without 403s
 - [ ] Rotate `ORIGIN_VERIFY_SECRET` once, following [infra-operations.md](infra-operations.md#rotating-the-origin-verify-secret), while a loop runs `curl -s -o /dev/null -w '%{http_code}\n' "$HOST/api/health"` every second. No `403` should appear.
 

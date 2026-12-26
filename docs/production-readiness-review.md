@@ -53,7 +53,7 @@ In place, among others:
 What stands in the way:
 - **Checks in a deployed stg** ([stg-first-deploy.md](stg-first-deploy.md)): edge 404s and secret rotation (EDGE-02, EDGE-03), the viewer-IP header (APP-01), index builds and an Atlas failover and restore (DB-01, DB-03, DB-05), PrivateLink in use (DEC-02), a failed deploy reported as failed (CI-11), the scheduler (SCH-01), and the load tests (TF-03, TF-04).
 - **Owner steps outside the repo:** provisioning the Atlas clusters and their backups, AI-provider data agreements, the privacy policy and transfer basis (PRIV-03), and the IAM restriction on the deployed-SHA parameter (CI-10).
-- **Optional hardening with a small AWS cost:** CloudFront logs and an uptime canary (OBS-01).
+- **Monitoring checks in a deployed stg:** the API canary, the alarm email and push, and the log-retention sweeper (OBS-01).
 
 Deferred by the owner, worth revisiting before prod: prod destroy protection (DR-01), prod applies only from `main` (CI-01), per-environment OIDC trust and a narrower deploy role (SEC-04), release-signed mobile builds (MOB-01), plus CI-02, CI-05, SEC-08, SEC-09, TF-02 and parts of WAF-01 and CI-13.
 
@@ -164,7 +164,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 | MOB-01 | 🟠 High | Mobile | Prod mobile builds debug-signed and publicly downloadable | ⬜ Open · ⏸ Deferred |
 | DR-01 | 🔴 Critical | Safety | Prod destroy protection | ⬜ Open · ⏸ Deferred; a prod `destroy` already needs `confirm = destroy prod` (`check_destroy_confirmation`), the rest is open |
 | DR-02 | 🟡 Medium | Safety | Account-wide services and NAT EIPs | ⚪ Moot — one AWS account per environment, so account services belong to one environment; the Atlas allowlist is updated by hand after each apply (owner's choice) |
-| OBS-01 | 🟠 High | Observability | Alerting and edge/Valkey monitoring | 🟡 Alerts in stg and prod; ALB 5xx rate and p95, Valkey and CloudFront 5xx alarms (email, AWS-only); CloudFront logs, canary, push, relative healthy-hosts threshold, Valkey `ReplicationLag` and Lambda@Edge log retention open |
+| OBS-01 | 🟠 High | Observability | Alerting and edge/Valkey monitoring | 🟡 Code done: ALB 5xx rate and p95, Valkey (incl. `ReplicationLag` in prod) and CloudFront 5xx alarms, healthy hosts relative to the minimum, a per-region API canary (stg, prod), CloudFront logs (prod), a log-retention sweeper, a Mongo/Valkey dependency signal and optional push to the Console Mobile App; the acceptance checks need a deployed env |
 | OBS-02 | 🟡 Medium | Observability | Pending-job alarms | ✅ Done (pending count is due jobs only; `OldestPendingJobAgeSeconds` with an alarm) |
 | OBS-03 | 🟡 Medium | Observability | Dead-worker alarms | ✅ Done (no-running-task alarm for every runtime, worker health checks) |
 | NET-01 | 🟠 High if DEC-01 = B / 🟡 Medium if A | Network | VPC CIDRs across regions | ✅ Done (an Atlas CIDR is only needed if cross-region VPC peering is ever chosen; stg/prod use PrivateLink) |
@@ -977,39 +977,38 @@ Each environment has its own AWS account (`docs/environments.md`, section 1), so
 
 ### OBS-01 — Alerting and edge/Valkey monitoring 🟠
 
-> 🟡 **Partial.** Alerting is AWS-only: email through SNS, with no third-party paging, by the owner's choice.
+> 🟡 **Partial.** The code is in place; the acceptance checks need a deployed environment. Alerting is AWS-only: email through SNS, with an optional push to the AWS Console Mobile App and no third-party paging, by the owner's choice.
 
 **In place today:**
 - **Topics:** every alert topic is `modules/alerts-topic` (an SNS topic with its own customer-managed KMS key, L11), emailing `OPS_EMAIL`.
 - **stg and prod alert:** `enable_ops_email` and `enable_all_alarms` are on in both (`infra-live-backend/terraform/tfvars/stg.tfvars`, `prod.tfvars`).
 - **ALB 5xx rate:** `alb_5xx` (`infra-live-backend/terraform/cloudwatch.tf`) is the services' 5xx plus the load balancer's own (`HTTPCode_ELB_5XX_Count`) as a share of requests, over 5% for 3 of 5 minutes. Minutes under 20 requests count as 0, and `FILL` covers minutes with no 5xx data.
 - **Slow responses:** `alb_slow` fires on p95 `TargetResponseTime` over 3 s for 3 of 5 minutes.
-- **Valkey:** `valkey` alarms (where `enable_all_alarms`) on engine CPU over 80%, memory over 80%, and any evictions, each across every node.
+- **Healthy hosts (fix 4):** `alb_healthy_hosts` fires under half the service's `min_capacity`, at least 1 (`local.alb_healthy_hosts_threshold`): auth (minimum 3 in prod) alarms at 1 healthy task, not only at none.
+- **Valkey:** `valkey` alarms (where `enable_all_alarms`) on engine CPU over 80%, memory over 80%, and any evictions, each across every node. Where there's a replica (prod), `ReplicationLag` over 10 s for 3 of 5 minutes, the largest over every node, since only replicas publish it and the replica changes after a failover (fix 6).
 - **Edge** (`infra-live-edge/terraform/alarms.tf`, `enable_alarms`, stg and prod): an alert topic in us-east-1 and a `cloudfront_5xx` alarm on the distribution's `5xxErrorRate` over 5%. That's a free default metric, and it covers Lambda@Edge failures, since they reach viewers as 5xx.
-- **Checked:** stack `terraform test` assertions for the ALB and Valkey alarms (and none in dev); validate, tflint and checkov for both stacks.
+- **API canary per region (fix 8):** `infra-live-backend/terraform/canary.tf` (`enable_api_canary`, stg and prod) runs a CloudWatch Synthetics canary (`infra-live-backend/canary/api_health.js`, `syn-nodejs-puppeteer-19.0`) every 5 minutes. It calls the region's ALB by its internal name with the `X-Origin-Verify` header and alarms (`api-canary`) after two failed or missing runs. The secret is a SecureString SSM parameter read at run time, never in the canary's environment, and headers are kept out of the run's artifacts (under `canary/` in the regional logging bucket). The canary runs in the private subnets; its calls reach the ALB from the NAT IPs, which get an ingress rule of their own (the ALB still takes the internet only from CloudFront, and every request still needs the header). About $10.50 a month per region.
+- **CloudFront access logs (fix 2):** `infra-live-edge/terraform/cloudfront_logging.tf` (`enable_cloudfront_logging`, prod): standard logging v2, JSON, to the global logging bucket under `cloudfront-logs/`, deleted after `cloudfront_log_retention_days` (90). Cookie logging stays off, so the session cookies aren't in them.
+- **Log retention (fix 7):** `infra-live-edge/terraform/log_retention.tf` runs `infra-live-edge/lambda/log_retention.py` once a day. It goes through every enabled region and gives the Lambda@Edge groups (`/aws/lambda/us-east-1.<fn>`) and the canary's (`/aws/lambda/cwsyn-api-health-<env>-*`), which AWS creates with no retention, the environment's `log_retention_days`. A failed run alarms (`log-retention-failed`, where `enable_alarms`).
+- **Dependency signal (fix 9):** each service's `/health` stays shallow (it doesn't check Mongo or Valkey, so a blip can't make the ALB replace every task at once). Instead every runtime but the collector runs `backend/common/dependencies.py` in the background: once a minute it pings Mongo (`ping`) and Valkey (`PING`) with a 5 s limit and logs a line with a top-level `dependency_unreachable` field for each one it can't reach. `aws_cloudwatch_log_metric_filter.dependency_unreachable` counts them from every runtime into `DependencyUnreachable` (`Superpower/dependencies`, by `Dependency`), and `mongo-unreachable` / `valkey-unreachable` alarm on two 5-minute periods in a row (stg, prod). The log stream names the task. About $0.80 a month per region (two metrics, two alarms).
+- **Push:** with `ALARM_PUSH_DEVICE_ARNS` set (edge, a JSON list of Console Mobile App device ARNs), AWS User Notifications pushes every alarm going into ALARM, in us-east-1 and each backend region, to those devices (`alarms.tf`, no charge). On-call paging would need Incident Manager, which may not be open to new accounts.
+- **Checked:** stack and per-environment `terraform test` assertions for every alarm above and the canary, logging, sweeper and push wiring; `node --test` for the canary script and the Python tests for the sweeper (`./check.sh scripts`, CI's `lambda-edge-test`).
 
 **Still open:**
-- CloudFront access logs (fix 2).
-- The healthy-hosts alarm (`alb_healthy_hosts`) fires at `< 1`, not relative to the minimum (fix 4).
-- Valkey `ReplicationLag` (fix 6).
-- Retention on the Lambda@Edge log groups (fix 7).
-- An outside uptime check per region (CloudWatch Synthetics, fix 8).
-- Push notifications to the AWS Console Mobile app (AWS User Notifications). On-call paging would need Incident Manager, which may not be open to new accounts.
+- The acceptance checks below, in a deployed stg (then prod).
 
-**Fix (for what's open):**
-2. Enable CloudFront standard logging (v2) in prod.
-4. Healthy-hosts threshold relative to the minimum, e.g. `< ceil(min_capacity * 0.5)`.
-6. Add a Valkey `ReplicationLag` alarm where there's a replica (prod).
-7. **Lambda@Edge log retention:** logs are created in **every regional-edge-cache region** (about 13), not just the provider regions. Use a scheduled script/Lambda that sets retention on every `/aws/lambda/us-east-1.<fn>` group across regions.
-8. **Per-region synthetic health:** `/api/health` through CloudFront reaches only one region. Add **CloudWatch Synthetics** canaries that hit each regional ALB directly with the origin-verify header. Route 53 health checks **can't** send custom headers, so they'd get the ALB's 403.
-9. Keep each service's `/health` **shallow** for the ALB: it doesn't check Mongo or Valkey, which avoids cascading failure. Add a separate dependency signal (a metric for Mongo/Valkey reachability per task) instead of deepening the health check.
-
-⚠️ **Pitfall:** `Region=Global` applies to `AWS/CloudFront`, not `AWS/Lambda`. Lambda@Edge's `AWS/Lambda` metrics are per region, under the function name `us-east-1.<fn>`.
+⚠️ **Pitfalls:**
+- `Region=Global` applies to `AWS/CloudFront`, not `AWS/Lambda`. Lambda@Edge's `AWS/Lambda` metrics are per region, under the function name `us-east-1.<fn>`.
+- Route 53 health checks can't send custom headers, so they'd get the ALB's 403: that's why the canary is Synthetics.
+- The canary's name (`api-health-<env>`) appears in both stacks (the backend's `canary.tf`, the edge sweeper's prefixes): rename both together.
+- On destroy, the canary's network interfaces (it runs in the VPC) are released up to ~20+ minutes after it's gone, and the security group and subnets can't be deleted until then. The provider waits for them; the canary's security group and the private subnets (`modules/network`) wait up to 40 minutes instead of the default 15 and 20, inside the backend job's 60.
+- `aws_synthetics_canary` has no `source_code_hash`, so its zip's file name carries the source's hash; a code change is a new path, which Terraform sees.
+- The notification hub is account-wide. If one was made by hand in us-east-1, the first apply with `ALARM_PUSH_DEVICE_ARNS` fails creating it: delete or import it.
 
 **Acceptance criteria:**
-- A test alarm email arrives in stg (email only, by the owner's choice).
-- Edge, Valkey and latency alarms exist.
-- No log group has unlimited retention.
+- A test alarm email arrives in stg (and a push, if a device is listed).
+- Edge, Valkey, latency, canary and dependency alarms exist; the canary's runs pass in stg, and stopping Valkey on the local stack logs `dependency_unreachable=valkey` from every runtime within a minute or two.
+- No log group has unlimited retention (after the sweeper's first run).
 
 ---
 
@@ -1480,7 +1479,7 @@ The remaining work, by phase. Deferred items stay with the owner (see the [Findi
 | **1 — Stop the bleeding** | The stg checks for EDGE-02 (rotate once), EDGE-03, APP-01 and CI-11; CI-10's `ssm:PutParameter` restriction (IAM, outside the repo). ⏸ SEC-04, CI-01's branch rule, MOB-01 | Closes the paths to prod and confirms the edge and rollout fixes on a deployed environment |
 | **2 — Pipeline gates** | ⏸ CI-02, CI-13's two-job split | Reviewed plans and a credential-free frontend build |
 | **3 — Auth, secrets & data** | PRIV-03's owner steps (provider agreements, privacy policy, transfer basis). ⏸ SEC-08, SEC-09, WAF-01 #2–4 | Legal obligations and the remaining security posture |
-| **4 — Resilience & correctness** | The stg checks for DB-03, DB-05 (Test Failover) and SCH-01; OBS-01's CloudFront logs and canary. ⏸ CI-05 | Confirms failover and scheduling behaviour; closes monitoring gaps |
+| **4 — Resilience & correctness** | The stg checks for DB-03, DB-05 (Test Failover) and SCH-01; OBS-01's canary, push and log-retention checks. ⏸ CI-05 | Confirms failover and scheduling behaviour; closes monitoring gaps |
 | **5 — Scale & structure** | The TF-03 and TF-04 load tests. ⏸ TF-02 | Sizes the services and Valkey from measured load |
 | **6 — Polish** | L12 (read-only root filesystem), on hold until stg can test it | Hardening |
 | **7 — Global Cluster (future)** | DB-01 Stage 2 (M30+ Global Cluster), EDGE-01 Stage 2, PRIV-03 residency, multi-region prod compute (revisit DEC-01), CI-05 prod waves | Only once the M30+ Global Cluster exists |

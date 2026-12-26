@@ -37,6 +37,7 @@ variables {
   enable_cloudtrail             = false
   enable_waf_logging            = false
   enable_alarms                 = true
+  log_retention_days            = 30
 }
 
 run "distribution" {
@@ -517,4 +518,138 @@ run "ops_email_required_for_alarms" {
   }
 
   expect_failures = [var.ops_email]
+}
+
+# OBS-01 fix 7: the daily sweeper gives Lambda@Edge and API canary log groups a retention.
+run "log_retention_sweeper" {
+  command = apply
+
+  assert {
+    condition = (
+      aws_lambda_function.log_retention.function_name == "superpower-stg-log-retention" &&
+      aws_lambda_function.log_retention.runtime == "python3.13" &&
+      aws_lambda_function.log_retention.handler == "log_retention.lambda_handler" &&
+      jsondecode(aws_lambda_function.log_retention.environment[0].variables["LOG_GROUP_PREFIXES"]) == ["/aws/lambda/us-east-1.superpower-stg-jwt-validator", "/aws/lambda/cwsyn-api-health-stg-"] &&
+      aws_lambda_function.log_retention.environment[0].variables["RETENTION_DAYS"] == "30" &&
+      aws_cloudwatch_log_group.log_retention.retention_in_days == 30
+    )
+    error_message = "The sweeper sets log_retention_days on the validator's and the canary's log groups, and its own log has the same retention."
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_event_rule.log_retention.schedule_expression == "rate(1 day)" &&
+      aws_cloudwatch_event_target.log_retention.arn == aws_lambda_function.log_retention.arn &&
+      aws_lambda_permission.log_retention.principal == "events.amazonaws.com" &&
+      aws_lambda_permission.log_retention.source_arn == aws_cloudwatch_event_rule.log_retention.arn
+    )
+    error_message = "It runs once a day, invoked only by its own rule."
+  }
+  assert {
+    condition = (
+      one([for st in jsondecode(aws_iam_role_policy.log_retention.policy).Statement : st if st.Sid == "SetRetention"]).Resource == [
+        "arn:aws:logs:*:111111111111:log-group:/aws/lambda/us-east-1.superpower-stg-jwt-validator*",
+        "arn:aws:logs:*:111111111111:log-group:/aws/lambda/cwsyn-api-health-stg-*",
+      ] &&
+      one([for st in jsondecode(aws_iam_role_policy.log_retention.policy).Statement : st if st.Sid == "SetRetention"]).Action == "logs:PutRetentionPolicy"
+    )
+    error_message = "It may change the retention only of the groups it sweeps."
+  }
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.log_retention_errors[0].dimensions == tomap({ FunctionName = "superpower-stg-log-retention" }) && aws_cloudwatch_metric_alarm.log_retention_errors[0].alarm_actions == toset([module.edge_alerts[0].topic_arn])
+    error_message = "A failed run alarms to the edge topic."
+  }
+}
+
+# OBS-01 fix 2: prod's CloudFront access logs, to cloudfront-logs/ in the global logging bucket.
+run "cloudfront_logging" {
+  command = apply
+
+  variables {
+    environment                   = "prod"
+    spa_bucket_name               = "superpower-prod-spa"
+    assets_bucket_name            = "superpower-prod-assets"
+    uploads_bucket_names          = { "ap-south-1" = "superpower-prod-uploads-ap-south-1" }
+    enable_cloudtrail             = true
+    enable_cloudfront_logging     = true
+    global_logging_bucket_name    = "superpower-global-logs"
+    cloudfront_log_retention_days = 60
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_log_delivery_source.cloudfront[0].log_type == "ACCESS_LOGS" &&
+      aws_cloudwatch_log_delivery_source.cloudfront[0].resource_arn == aws_cloudfront_distribution.frontend.arn &&
+      aws_cloudwatch_log_delivery_destination.cloudfront_s3[0].output_format == "json" &&
+      one(aws_cloudwatch_log_delivery_destination.cloudfront_s3[0].delivery_destination_configuration).destination_resource_arn == "arn:aws:s3:::superpower-global-logs/cloudfront-logs" &&
+      aws_cloudwatch_log_delivery.cloudfront[0].delivery_destination_arn == aws_cloudwatch_log_delivery_destination.cloudfront_s3[0].arn
+    )
+    error_message = "The distribution's access logs go as JSON to cloudfront-logs/ in the global logging bucket."
+  }
+  assert {
+    condition = (
+      one([for st in jsondecode(aws_s3_bucket_policy.global_logging[0].policy).Statement : st if st.Sid == "CloudFrontLogsDelivery"]).Principal.Service == "delivery.logs.amazonaws.com" &&
+      one([for st in jsondecode(aws_s3_bucket_policy.global_logging[0].policy).Statement : st if st.Sid == "CloudFrontLogsDelivery"]).Resource == "arn:aws:s3:::superpower-global-logs/cloudfront-logs/*" &&
+      one([for st in jsondecode(aws_s3_bucket_policy.global_logging[0].policy).Statement : st if st.Sid == "CloudFrontLogsDelivery"]).Condition.StringEquals["aws:SourceAccount"] == "111111111111" &&
+      one([for st in jsondecode(aws_s3_bucket_policy.global_logging[0].policy).Statement : st if st.Sid == "CloudFrontLogsDelivery"]).Condition.ArnLike["aws:SourceArn"] == "arn:aws:logs:us-east-1:111111111111:delivery-source:*"
+    )
+    error_message = "Only this account's log deliveries may write, and only under cloudfront-logs/."
+  }
+  assert {
+    condition     = contains([for r in aws_s3_bucket_lifecycle_configuration.global_logging[0].rule : "${r.id} ${one(r.filter).prefix} ${one(r.expiration).days}" if length(r.expiration) > 0], "expire-cloudfront-logs cloudfront-logs/ 60")
+    error_message = "CloudFront logs expire after cloudfront_log_retention_days."
+  }
+}
+
+# Off by default, and push alerts only with a device to send to.
+run "no_cloudfront_logging_or_push_by_default" {
+  command = apply
+
+  assert {
+    condition     = length(aws_cloudwatch_log_delivery.cloudfront) + length(aws_cloudwatch_log_delivery_source.cloudfront) == 0
+    error_message = "No CloudFront logging unless enable_cloudfront_logging."
+  }
+  assert {
+    condition     = length(aws_notifications_notification_hub.main) + length(aws_notifications_notification_configuration.alarms) + length(aws_notifications_event_rule.alarms) + length(aws_notifications_channel_association.alarms) == 0
+    error_message = "No User Notifications resources without alarm_push_device_arns."
+  }
+}
+
+run "alarm_push_to_the_mobile_app" {
+  command = apply
+
+  variables {
+    alarm_push_device_arns = ["arn:aws:consolemobileapp:us-east-1:111111111111:device/abc123"]
+  }
+
+  assert {
+    condition = (
+      aws_notifications_notification_hub.main[0].notification_hub_region == "us-east-1" &&
+      aws_notifications_event_rule.alarms[0].source == "aws.cloudwatch" &&
+      aws_notifications_event_rule.alarms[0].event_type == "CloudWatch Alarm State Change" &&
+      aws_notifications_event_rule.alarms[0].regions == toset(["us-east-1", "ap-south-1"]) &&
+      jsondecode(aws_notifications_event_rule.alarms[0].event_pattern) == { detail = { state = { value = ["ALARM"] } } } &&
+      keys(aws_notifications_channel_association.alarms) == ["arn:aws:consolemobileapp:us-east-1:111111111111:device/abc123"]
+    )
+    error_message = "Alarms going into ALARM in us-east-1 and every backend region are pushed to each listed device."
+  }
+}
+
+run "alarm_push_device_arns_must_be_mobile_devices" {
+  command = plan
+
+  variables {
+    alarm_push_device_arns = ["arn:aws:sns:us-east-1:111111111111:topic"]
+  }
+
+  expect_failures = [var.alarm_push_device_arns]
+}
+
+run "log_retention_days_must_be_a_cloudwatch_value" {
+  command = plan
+
+  variables {
+    log_retention_days = 45
+  }
+
+  expect_failures = [var.log_retention_days]
 }

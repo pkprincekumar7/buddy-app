@@ -638,6 +638,10 @@ jobs:
       - name: Run spa-rewrite CloudFront Function unit tests
         run: node --test infra-live-edge/functions/spa-rewrite.test.js
 
+      # The backend's API health canary (OBS-01): Synthetics and SSM are fakes.
+      - name: Run API health canary unit tests
+        run: node --test infra-live-backend/canary/api_health.test.js
+
       # The deploy / restart / promote backend workflows' shared helpers,
       # against a fake aws CLI (no AWS access).
       - name: Run ecs-services.sh tests
@@ -681,6 +685,10 @@ jobs:
       # runner's Python is enough; no AWS or GitHub access.
       - name: Run scheduler dispatcher tests
         run: python3 infra-live-scheduler/lambda/test_dispatcher.py
+
+      # The edge stack's log-retention sweeper (OBS-01): standard library only, no AWS.
+      - name: Run log-retention sweeper tests
+        run: python3 infra-live-edge/lambda/test_log_retention.py
 
       # The service names in deploy/restart/promote's `service` input
       # descriptions (help text) must match services.tf, in deploy_order.

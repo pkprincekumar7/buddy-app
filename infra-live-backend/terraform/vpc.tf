@@ -29,7 +29,9 @@ module "network" {
 
   # Every service's tasks reach ECR, Secrets Manager, CloudWatch Logs and
   # metrics, and X-Ray through the interface endpoints (stg/prod).
-  endpoint_client_security_groups = {
-    for k, s in local.services : k => { id = aws_security_group.service[k].id, description = "HTTPS from ${s.display_name} task SG" }
-  }
+  # The API canary (canary.tf) publishes its metrics and logs through them too.
+  endpoint_client_security_groups = merge(
+    { for k, s in local.services : k => { id = aws_security_group.service[k].id, description = "HTTPS from ${s.display_name} task SG" } },
+    var.enable_api_canary ? { api_canary = { id = aws_security_group.api_canary[0].id, description = "HTTPS from the API health canary SG" } } : {},
+  )
 }

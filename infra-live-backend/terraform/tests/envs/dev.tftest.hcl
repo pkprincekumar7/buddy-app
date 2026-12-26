@@ -43,6 +43,10 @@ run "dev_ap_south_1" {
   }
 
   assert {
+    condition     = length(aws_synthetics_canary.api_health) == 0 && length(aws_vpc_security_group_ingress_rule.alb_from_nat) == 0
+    error_message = "dev: no API health canary, so no NAT ingress on the ALB."
+  }
+  assert {
     condition     = length(local.services) == 18 && local.alb_internal_fqdn == "superpower-internal-dev-ap-south-1.example.com"
     error_message = "Every runtime, and the region's internal ALB name."
   }

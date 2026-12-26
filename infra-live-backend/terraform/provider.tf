@@ -17,6 +17,11 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.28"
     }
+    # The API health canary's zip (canary.tf, OBS-01).
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.0"
+    }
     # The Atlas side of the PrivateLink endpoint in stg and prod (atlas.tf, DEC-02).
     mongodbatlas = {
       source  = "mongodb/mongodbatlas"

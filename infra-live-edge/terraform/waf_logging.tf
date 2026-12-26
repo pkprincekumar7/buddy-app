@@ -129,18 +129,35 @@ resource "aws_wafv2_web_acl_logging_configuration" "main" {
 # ---------------------------------------------------------------------------
 # Global S3 logging bucket policy
 # Bucket is created manually. Terraform manages policy only.
-# Grants CloudTrail s3:GetBucketAcl + s3:PutObject on /cloudtrail/*.
+# Grants CloudTrail s3:GetBucketAcl + s3:PutObject on /cloudtrail/*, and, where
+# enable_cloudfront_logging, the CloudWatch Logs delivery service s3:PutObject on
+# /cloudfront-logs/* for this account's delivery sources (cloudfront_logging.tf).
 # Firehose access is via the firehose IAM role above, not this policy.
 # ---------------------------------------------------------------------------
 
 resource "aws_s3_bucket_policy" "global_logging" {
-  count    = var.enable_cloudtrail ? 1 : 0
+  count    = (var.enable_cloudtrail || var.enable_cloudfront_logging) ? 1 : 0
   provider = aws.us_east_1
   bucket   = var.global_logging_bucket_name
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat(var.enable_cloudfront_logging ? [
+      {
+        Sid       = "CloudFrontLogsDelivery"
+        Effect    = "Allow"
+        Principal = { Service = "delivery.logs.amazonaws.com" }
+        Action    = "s3:PutObject"
+        Resource  = "arn:aws:s3:::${var.global_logging_bucket_name}/${local.cloudfront_logs_prefix}/*"
+        Condition = {
+          StringEquals = {
+            "s3:x-amz-acl"      = "bucket-owner-full-control"
+            "aws:SourceAccount" = data.aws_caller_identity.current.account_id
+          }
+          ArnLike = { "aws:SourceArn" = "arn:aws:logs:us-east-1:${data.aws_caller_identity.current.account_id}:delivery-source:*" }
+        }
+      },
+      ] : [], [
       {
         Sid       = "CloudTrailAclCheck"
         Effect    = "Allow"
@@ -169,7 +186,7 @@ resource "aws_s3_bucket_policy" "global_logging" {
         Resource  = ["arn:aws:s3:::${var.global_logging_bucket_name}", "arn:aws:s3:::${var.global_logging_bucket_name}/*"]
         Condition = { Bool = { "aws:SecureTransport" = "false" } }
       }
-    ]
+    ])
   })
 }
 
@@ -177,15 +194,30 @@ resource "aws_s3_bucket_policy" "global_logging" {
 # Global logging bucket lifecycle (production-readiness review, SEC-02)
 # WAF logs are kept var.waf_log_retention_days, then deleted, so blocked
 # requests' details (redacted, but still IPs, paths and query strings) don't
-# pile up for ever. The bucket itself is manual and outlives the environment;
+# pile up for ever. CloudFront access logs (cloudfront_logging.tf, prod) are kept
+# var.cloudfront_log_retention_days for the same reason. The bucket itself is manual and outlives the environment;
 # this rule set is its whole lifecycle configuration, so a rule added by hand
 # would be replaced: add it here. CloudTrail logs (cloudtrail/) have no expiry.
 # ---------------------------------------------------------------------------
 
 resource "aws_s3_bucket_lifecycle_configuration" "global_logging" {
-  count    = (var.enable_cloudtrail || var.enable_waf_logging) ? 1 : 0
+  count    = (var.enable_cloudtrail || var.enable_waf_logging || var.enable_cloudfront_logging) ? 1 : 0
   provider = aws.us_east_1
   bucket   = var.global_logging_bucket_name
+
+  dynamic "rule" {
+    for_each = var.enable_cloudfront_logging ? [1] : []
+    content {
+      id     = "expire-cloudfront-logs"
+      status = "Enabled"
+      filter {
+        prefix = "${local.cloudfront_logs_prefix}/"
+      }
+      expiration {
+        days = var.cloudfront_log_retention_days
+      }
+    }
+  }
 
   rule {
     id     = "expire-waf-logs"

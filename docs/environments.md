@@ -131,6 +131,7 @@ Settings that matter (backend):
 | `enable_cloudtrail`, `enable_alb_access_logs` | Write to that region's `REGIONAL_LOGGING_BUCKET_NAMES` entry. |
 | `enable_basic_alarms`, `enable_all_alarms`, `enable_dashboard`, `xray_default_sampling_rate` | Observability level, and the share of ordinary traces the collector keeps (errors and slow traces are always kept). |
 | `enable_ops_email` | `true` requires the `OPS_EMAIL` variable. |
+| `enable_api_canary` | A Synthetics canary per region calling its ALB's `/api/health` every 5 minutes, with an alarm (`canary.tf`, OBS-01). About $10.50 a month per region. Needs that region's `REGIONAL_LOGGING_BUCKET_NAMES` entry (its artifacts go under `canary/`). On in stg and prod. |
 | `enable_execute_command` | ECS Exec shell access (keep `false` for prod-like data). |
 
 Settings that matter (edge):
@@ -141,6 +142,8 @@ Settings that matter (edge):
 | `enable_cloudtrail` | Needs `GLOBAL_LOGGING_BUCKET_NAME`. |
 | `enable_waf`, `enable_waf_logging` | `enable_waf_logging` needs `enable_waf` and `GLOBAL_LOGGING_BUCKET_NAME`. |
 | `waf_log_retention_days` | Days WAF logs stay in the global logging bucket before S3 deletes them (default 90, SEC-02). The edge stack owns that bucket's whole lifecycle configuration: put any other rule (say, for `cloudtrail/`) there, not in the console. |
+| `enable_cloudfront_logging`, `cloudfront_log_retention_days` | CloudFront standard logs (v2) as JSON to the global logging bucket under `cloudfront-logs/`, deleted after `cloudfront_log_retention_days` (default 90; OBS-01). Needs `GLOBAL_LOGGING_BUCKET_NAME`. On in prod. |
+| `log_retention_days` | Required. The retention the daily sweeper (`log_retention.tf`) gives the Lambda@Edge and API canary log groups AWS creates with none; set it as the backend's `log_retention_days` (7 dev/sbx, 30 stg, 90 prod). |
 | `cloudfront_price_class` | `PriceClass_100` (cheap) or `PriceClass_All`. |
 
 Run `terraform fmt -recursive` and commit.
@@ -286,9 +289,10 @@ Under **Settings → Environments → `<env>` → Variables** (not Secrets): thr
 
 | Name (kind) | When |
 |---|---|
-| `GLOBAL_LOGGING_BUCKET_NAME` (variable) | Always for `prod`; for others when edge `enable_cloudtrail` or `enable_waf_logging` is `true` |
+| `GLOBAL_LOGGING_BUCKET_NAME` (variable) | Always for `prod`; for others when edge `enable_cloudtrail`, `enable_waf_logging` or `enable_cloudfront_logging` is `true` |
 | `ATLAS_PROJECT_ID` (variable), `MONGODB_ATLAS_PUBLIC_KEY` and `MONGODB_ATLAS_PRIVATE_KEY` (secrets) | stg and prod (required): the Atlas project and a project-scoped API key, for the PrivateLink endpoint Terraform makes (DEC-02). Not set in dev and sbx |
 | `OPS_EMAIL` (variable) | When backend `enable_ops_email = true` or edge `enable_alarms = true` (both on in stg and prod), or scheduler `enable_alarms = true` (stg). Use a team address, since variables show in logs. |
+| `ALARM_PUSH_DEVICE_ARNS` (variable) | Optional, where edge `enable_alarms = true`: a JSON list of AWS Console Mobile App device ARNs (`["arn:aws:consolemobileapp:…:device/…"]`) that get a push for every alarm going into ALARM (edge `alarms.tf`, AWS User Notifications, no charge). Turn on push notifications in the app first; the device's ARN is then in User Notifications. Unset: no push |
 | `GIT_ACTIONS_PAT` (secret) | When using the scheduler (`terraform-live-scheduler.yml`): a **fine-grained** GitHub token, this repository only, **Actions: Read and write** and nothing else (SEC-03). Settings → Developer settings → Personal access tokens → Fine-grained tokens. It expires: renew it and re-apply the scheduler |
 | `IOS_CLIENT_ID` (variable: a public OAuth client ID); `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` (secrets). `IOS_APPLE_TEAM_ID` (variable) is optional: the build reads the Team ID from the provisioning profile, and checks it against this when set | Only for building iOS IPAs (`build-ios-ipa.yml`) |
 

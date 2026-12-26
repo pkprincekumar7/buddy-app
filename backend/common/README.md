@@ -8,7 +8,7 @@ Only code that **must behave the same in every service**, where separate copies 
 - token and authz checks, and the permission table;
 - the event envelope, outbox, versions, tombstones and topic check;
 - the internal-call client and service tokens;
-- telemetry, logging and metrics conventions.
+- telemetry, logging and metrics conventions, and the background probe of Mongo and Valkey every runtime runs (`dependencies.py`, OBS-01).
 - how a service runs: `python -m common.serve <service>` serves `app` on 8000 and `internal_app` on 8001.
 
 Code used by one service lives in that service. Code used by a few is an optional extra: `[generation]` (discover, grow, transform, release) and `[uploads]` (children, transform).

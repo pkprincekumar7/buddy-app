@@ -22,6 +22,7 @@ from pymongo import AsyncMongoClient
 
 from common import upload_tracking
 from common.authz import Authorizer, AuthzConfig
+from common.dependencies import start_dependency_probe, stop_dependency_probe
 from common.events.store import Db, ensure_outbox, ensure_tombstones
 from common.generation.llm_limit import DEFAULT_LIMIT, LlmHourlyLimit
 from common.generation.switch import GenerationSwitch
@@ -83,6 +84,9 @@ class Runtime:
 
     # The background index build this task started, if any (prepare).
     index_build: asyncio.Task[Outcome] | None = None
+    # The background Mongo and Valkey probe this task started (common.dependencies,
+    # OBS-01): logs each one it can't reach, apart from /health.
+    dependency_probe: asyncio.Task[None] | None = None
 
     @property
     def db(self) -> Db:
@@ -154,8 +158,12 @@ class Runtime:
         self.index_build = await prepare_database(
             self.db, ensure, service=SERVICE, release=self.settings.release
         )
+        self.dependency_probe = start_dependency_probe(
+            service=SERVICE, mongo=self.client, valkey=self.cache
+        )
 
     async def aclose(self) -> None:
+        stop_dependency_probe(self.dependency_probe)
         stop_index_build(self.index_build)
         await self.internal.aclose()
         await self.client.close()

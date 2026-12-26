@@ -33,6 +33,8 @@ frontend/retire-jsrepo.json
 # Terraform-generated Lambda zips — rebuilt on every plan/apply
 infra-live-edge/terraform/*.zip
 infra-live-scheduler/lambda/*.zip
+infra-live-backend/canary/*.zip
+infra-live-edge/lambda/*.zip
 
 # Terraform provider caches (local init)
 .terraform/

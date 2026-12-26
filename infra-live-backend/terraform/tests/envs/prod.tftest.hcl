@@ -46,6 +46,14 @@ run "prod_ap_south_1" {
   }
 
   assert {
+    condition     = contains(keys(aws_cloudwatch_metric_alarm.valkey), "replication_lag")
+    error_message = "prod: its Valkey replica gets a replication-lag alarm (OBS-01 fix 6)."
+  }
+  assert {
+    condition     = length(aws_synthetics_canary.api_health) == 1 && length(aws_cloudwatch_metric_alarm.api_canary) == 1
+    error_message = "prod: the API health canary and its alarm (OBS-01 fix 8)."
+  }
+  assert {
     condition     = length(local.services) == 18 && local.alb_internal_fqdn == "superpower-internal-ap-south-1.example.com"
     error_message = "Every runtime, and the region's internal ALB name."
   }

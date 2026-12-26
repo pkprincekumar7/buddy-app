@@ -39,6 +39,10 @@ run "sbx_1_region" {
   }
 
   assert {
+    condition     = length(aws_cloudwatch_log_delivery.cloudfront) == 0 && aws_lambda_function.log_retention.environment[0].variables["RETENTION_DAYS"] == "7"
+    error_message = "sbx: CloudFront access logs off (OBS-01 fix 2); the log-retention sweeper uses the environment's retention (fix 7)."
+  }
+  assert {
     condition     = local.fqdn == "superpower-sbx.example.com" && length(local.regional_alb_fqdns) == 1 && length(distinct(values(local.location_to_region))) == 3
     error_message = "Each location routes to its own region; only the deployed ones have an ALB."
   }

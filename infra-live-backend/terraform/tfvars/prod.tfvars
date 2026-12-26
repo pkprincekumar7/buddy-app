@@ -43,9 +43,11 @@ llm_hourly_limit    = 200
 enable_execute_command = false
 
 # Observability — prod: 90-day retention, all alarms, dashboard enabled, email alerts on
-log_retention_days         = 90
-enable_basic_alarms        = true
-enable_all_alarms          = true
+log_retention_days  = 90
+enable_basic_alarms = true
+enable_all_alarms   = true
+# API health canary per region (OBS-01 fix 8, canary.tf): ~$10.50 a month per region.
+enable_api_canary          = true
 enable_dashboard           = true
 xray_default_sampling_rate = 0.01
 enable_ops_email           = true
