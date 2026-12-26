@@ -16,7 +16,8 @@
 #
 # It also holds two checks that read more than the inputs: prod applies only what stg
 # applied first (check_stg_first), and a single-stack destroy keeps the destroy order
-# (check_destroy_order).
+# (check_destroy_order). A prod destroy also needs a typed confirmation
+# (check_destroy_confirmation).
 #
 # Tests: scripts/workflow-inputs.test.sh
 
@@ -56,6 +57,17 @@ check_optional_sha() {
 check_action() {
   [[ "$1" =~ ^(plan|apply|plan-destroy|destroy|drift)$ ]] && return 0
   echo "::error::action must be plan, apply, plan-destroy, destroy or drift, not '$1'."
+  return 1
+}
+
+# check_destroy_confirmation ACTION ENVIRONMENT CONFIRM → a prod destroy runs only when
+# CONFIRM is exactly "destroy prod". Nothing else refuses one, and it takes the live site
+# down and hard-deletes its service secrets. Every other action and environment passes,
+# so the nightly schedule (dev, sbx, stg) and plan-destroy need no confirmation.
+check_destroy_confirmation() {
+  [[ "$1" == "destroy" && "$2" == "prod" ]] || return 0
+  [[ "$3" == "destroy prod" ]] && return 0
+  echo "::error::a prod destroy takes the live site down and deletes its secrets: type 'destroy prod' in the confirm input to run it."
   return 1
 }
 

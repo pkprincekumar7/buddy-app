@@ -2,7 +2,7 @@
 
 `app` is public (port 8000, ALB rule 100: `/api/v1/children` and `/api/v1/children/*`
 that no circle claims); `internal_app` is internal (port 8001, Cloud Map only). Each
-endpoint is in docs/auth-users-split-api.md:
+endpoint is in docs/api.md:
 
 - `GET /api/v1/children` (Home, one query), `POST`, and `GET` / `PATCH` / `DELETE
   /api/v1/children/{id}`; `POST …/{id}/avatar/presign` for a photo;

@@ -120,7 +120,7 @@ locals {
   ]
 
   # Who must confirm an account deletion (10.3): all seven of common.deletion.PARTICIPANTS,
-  # now that each is built (build plan 3.5, 5.5).
+  # now that each is built.
   deletion_participants = ["users", "children", "onboarding", "discover", "grow", "transform", "release"]
   deletion_environment  = [{ name = "DELETION_PARTICIPANTS", value = join(",", local.deletion_participants) }]
 
@@ -201,7 +201,7 @@ locals {
     }
   }
 
-  # Valkey as the service's own RBAC user (9.3, build plan 2.3).
+  # Valkey as the service's own RBAC user (9.3).
   valkey_policy = {
     for s in local.split_services : s => {
       Version = "2012-10-17"

@@ -1,6 +1,6 @@
 """common.generation.jobs against a real MongoDB replica set (design 4.1, 8).
 
-The build plan's 1.6 check: two concurrent starts create one job; a failed insert leaves
+Two concurrent starts create one job; a failed insert leaves
 no stuck `generating`; jobs from another region's locations aren't claimed.
 """
 

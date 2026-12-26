@@ -1,4 +1,4 @@
-"""The build plan's 1.2 check, end to end: MongoDB outbox → relay → SNS → SQS → consumer.
+"""Events end to end: MongoDB outbox → relay → SNS → SQS → consumer.
 
 Runs against in-process Moto (the same topology scripts/local-aws-setup.py creates) and a
 real MongoDB replica set:

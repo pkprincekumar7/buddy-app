@@ -30,7 +30,7 @@ A setup failure stops the run straight away (exit 1). Setup (the Python venvs, `
 | `app` | frontend-app: eslint, prettier, typecheck, Jest and its coverage floor | yes |
 | `backend-test` | pytest with the coverage gates, for common, tools and each service (needs the compose `mongo` and `valkey`) | yes |
 | `playwright` | the web app's browser tests and their coverage floor | yes |
-| `scripts` | the edge functions' tests, every `scripts/*.test.sh`, the scheduler dispatcher, the service lists, shellcheck, actionlint (every workflow), the routing and gateway sync checks | yes |
+| `scripts` | the edge functions' tests, every `scripts/*.test.sh`, the scheduler dispatcher, the service lists, the Claude skills' paths, shellcheck, actionlint (every workflow), the routing and gateway sync checks | yes |
 | `security` | bandit, pip-audit, npm and yarn audit, retire.js, gitleaks, semgrep, hadolint, checkov, zizmor, trivy fs and config, the frontends' SBOMs | yes |
 | `images` | each service image built, then trivy, its SBOM and dockle (needs Docker running) | yes |
 | `api` | each service's OpenAPI spec up to date, spectral | yes |
@@ -110,6 +110,7 @@ which `check.sh` doesn't read.
 | The same, faster | `./check.sh --parallel` |
 | One area | `./check.sh app` (or `frontend`, `backend-lint`, …) |
 | The backend tests | `docker compose up -d mongo valkey`, then `./check.sh backend-test` |
+| The Claude skills' paths, after editing a skill or renaming a file it names | `./check.sh scripts`, or just that check: `python3 scripts/check-skill-paths.py` |
 | The end-to-end journeys | `docker compose --env-file .env --env-file .env.test up -d --build`, then `./check.sh e2e` |
 | The Android smoke set | `./check.sh maestro-android` |
 | The iOS smoke set | `./check.sh maestro-ios` |

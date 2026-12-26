@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create the local S3 buckets and event topology in Moto for end-to-end runs (build plan 0.3, 1.2).
+"""Create the local S3 buckets and event topology in Moto for end-to-end runs.
 
 docker compose runs it on every `up`, as the one-shot `moto-setup` (in auth's image), once the
 `moto` service is healthy and before any other service starts. By hand, against the moto

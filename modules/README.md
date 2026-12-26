@@ -76,3 +76,9 @@ and `trivy config` on `modules/` in the Security Scan; `./check.sh` runs them al
 - **One-off settings stay in the root.** Things only one caller needs, such as the API's
   environment variables or the worker's queue-depth scaling, are passed in rather than hard-coded
   in a module.
+- **The Claude skills name modules.** `diagnose-incident` sends people to the alarms defined in
+  `modules/events` and `modules/ecs-service` (each with an `alarm_description`), and
+  `add-backend-service` cites this README. Renaming or removing a module, or this file, fails
+  `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI), so fix the skills in the same
+  change. The check doesn't notice alarms moving into another module: when they do, search
+  `.claude/skills/` by hand.

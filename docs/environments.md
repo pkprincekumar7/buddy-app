@@ -5,6 +5,14 @@ with the others, no matter how environments are spread across AWS accounts and r
 
 Read this top to bottom the first time. Afterwards, [Checklist](#9-checklist) is enough.
 
+**The Claude skills (`.claude/skills/`) follow this doc by section number.** `new-environment`
+walks §1–§9 step by step (§3.1–§3.4 for the code changes, "§4 step 5" for promoting images), and
+`destroy-environment` undoes §3 and §4–§7 in reverse. `scale-service` and `add-backend-service` use
+§2, §3.3 and §5. `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if this
+file moves, but it doesn't check section numbers or what a section says. So when you renumber,
+reorder or change a step, fix the skills in the same change:
+`grep -rn "environments.md" .claude/skills` (and then their `§` references).
+
 ---
 
 ## 1. The model
@@ -320,7 +328,8 @@ For stg, the step-by-step version, with the checks that close the production-rea
    promotion reads the source with the source's `ROLE_ARN` and writes the target with the
    target's, so source and target may be in different accounts.
 5. **Optional nightly start/stop** (non-prod only): run `terraform-live-scheduler.yml` with
-   `schedule_enabled = true`. It can never be enabled for `prod`.
+   `action = apply`, `schedule_enabled = true` and the full `target_aws_regions` (the defaults
+   are `plan`, `false` and `ap-south-1`). It can never be enabled for `prod`.
 
 ---
 

@@ -1,5 +1,4 @@
 """The auth service: credentials, roles, sessions, email lookup, the allow-list.
 
-Built in Phase 3 of docs/auth-users-split-build-plan.md; for now it holds only the
-country → location data registration needs (build plan 0.2).
+Its routes are in docs/api.md and its design in docs/auth-users-split.md (sections 5, 6 and 9).
 """

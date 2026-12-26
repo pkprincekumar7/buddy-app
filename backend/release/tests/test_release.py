@@ -1,4 +1,4 @@
-"""The release endpoints (build plan 5.5). The plan's checks:
+"""The release endpoints. The plan's checks:
 - completion when `watching` first becomes non-empty;
 - regeneration clears `watching` but keeps completion;
 - at most 8 items (and the page's six).

@@ -67,7 +67,7 @@ beforeEach(async () => {
   await SecureStore.setItemAsync('superpower.access_token', 'parent-token');
 });
 
-describe('the growth-area saves (build plan 7.6)', () => {
+describe('the growth-area saves', () => {
   it('carry every stored field, since a save replaces them all', () => {
     expect(
       areaSave(STORED, 'Self care', { answers: { self_care_gq1: 'Daily' } }),
@@ -163,7 +163,7 @@ describe('whether stored recommendations are current', () => {
   });
 });
 
-describe('a growth-area generation (build plan 7.6)', () => {
+describe('a growth-area generation', () => {
   it('asks for a kind (with the name for a new area), then polls its job', async () => {
     const sent = network({
       [`POST ${AREA}/generation`]: json(202, {

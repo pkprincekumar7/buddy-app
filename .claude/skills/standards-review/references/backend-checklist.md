@@ -7,20 +7,20 @@
 2. **Access policy on every route** — routes are registered on a `common.routers.PolicyRouter`
    with an explicit policy (`public()`, `signed_in()`, `require("<permission>")`,
    `require_self_or("<permission>")`); routes ask for a permission, never a role
-   (`common/permissions.py`). The service's tests run `assert_every_route_has_a_policy(app)`.
+   (`backend/common/permissions.py`). The service's tests run `assert_every_route_has_a_policy(app)`.
    Internal routes list their callers with `allow_callers(...)`.
 3. **No duplicated cross-cutting logic** — token checks, authz, internal calls, the outbox and
-   rate limits come from `common/` (`authz.py`, `internal_client.py`, `events/`, `limiter.py`),
+   rate limits come from `backend/common/` (`authz.py`, `internal_client.py`, `events/`, `limiter.py`),
    not re-implemented in a service. Code used by one service stays in that service; `common`
    never imports a service and services never import each other (import-linter,
-   `tools/import_contracts.py`). A write another service copies publishes its event in the same
+   `backend/tools/import_contracts.py`). A write another service copies publishes its event in the same
    transaction through the outbox (`common.events.add_to_outbox`), never straight to SNS from a
-   route; new events start in `common/events/catalogue.json` with a schema in
-   `common/events/schemas/`, and handlers are safe to run twice and in any order. A write that
+   route; new events start in `backend/common/events/catalogue.json` with a schema in
+   `backend/common/events/schemas/`, and handlers are safe to run twice and in any order. A write that
    checks tombstones calls `write_guards` on the same keys before `is_tombstoned`, in the
    write's transaction (`versioned_upsert` and `start_job` already do).
 4. **Settings parsed once** — the service's `ServiceSettings` subclass (`app/runtime.py`, based
-   on `common/settings_base.py`) is read when the `Runtime` is built (`Runtime.from_env`), never
+   on `backend/common/settings_base.py`) is read when the `Runtime` is built (`Runtime.from_env`), never
    per request.
 5. **Resource lifecycle** — long-lived clients (Mongo, Valkey, AWS, the internal client, LLM SDK
    clients) live on the `Runtime`, built in `lifespan`, and are closed in its `aclose()`; both
@@ -30,7 +30,7 @@
    the committed `backend/openapi/<service>.json` is accurate. Request models use
    `ConfigDict(extra="forbid")` and bound every string, list and number.
 7. **OpenAPI security schemes** — auth-protected routes use FastAPI security utilities
-   (`APIKeyCookie`, `HTTPBearer`, via `common/authz.py`) so the requirement is visible in the
+   (`APIKeyCookie`, `HTTPBearer`, via `backend/common/authz.py`) so the requirement is visible in the
    OpenAPI schema.
 8. **List/detail response-shape parity** — when a resource is exposed through both a list
    endpoint (often with a field projection) and a get-by-id endpoint, the projection includes
@@ -48,7 +48,7 @@
     Each service's tests are in `<service>/tests/` with a 99% line + branch gate per service
     (`common` and `tools` run together, gated on `common`); assertions check behaviour (stored
     documents, outbox events, responses, audit events), not just executed lines. Helpers live in
-    `<service>/tests/<service>_testkit.py`, or `common/events/testing.py` when services share
+    `<service>/tests/<service>_testkit.py`, or `backend/common/events/testing.py` when services share
     them; code only a test uses isn't in `app/`. `live_service` tests (real Mongo/Valkey) skip
     without `MONGODB_TEST_URI`/`REDIS_URL`, which then fails the coverage gate, and a skip fails
     CI. Tests drive routes via
@@ -60,7 +60,7 @@
     `HTTPException(status_code, detail={"code": "<snake_case>", "msg": "..."})` through the
     service's `error(...)`/`_error(...)` helper; the apps read `detail.code`, so a code is part of
     the contract and isn't renamed casually. Two existing errors are plain strings with no code,
-    by design and not to be copied: the rate limiter's 429 (`common/limiter.py`) and each
+    by design and not to be copied: the rate limiter's 429 (`backend/common/limiter.py`) and each
     service's 503 from `runtime_ready`. Cross-module errors that don't need FastAPI use a
     plain exception class, converted to `HTTPException` only at the route boundary.
 12. **Mongo id/index/schema discipline** — no `ObjectId` introduced (string UUIDs only); each
@@ -74,7 +74,7 @@
     own `dependencies=[...]`, so an over-limit request is refused before the route's database
     work. They're counted in Valkey, falling back to per-task counting while Valkey is
     unreachable; flag it only if that fallback is removed. The hourly LLM limit is shared by
-    every circle (`common/generation/llm_limit.py`). New Valkey keys follow the scoped,
+    every circle (`backend/common/generation/llm_limit.py`). New Valkey keys follow the scoped,
     colon-separated, purpose-prefixed convention with an explicit TTL.
 14. **Blocking-call offload** — every blocking SDK/client call inside `async def` (boto3) is
     offloaded via `asyncio.to_thread`. Only CPU-heavy work a burst could pile up (bcrypt,
@@ -82,7 +82,7 @@
     `run_in_executor`. The LLM providers use their SDKs' async clients, not a thread.
 15. **Logging correctness** — module logger (`logging.getLogger(__name__)`), never `print()`.
     `common.serve` and each worker call `common.telemetry.setup_observability`, which sets up JSON
-    logs (`common/logging.py`) with `service`, `trace_id`/`span_id` and `request_id`; queryable
+    logs (`backend/common/logging.py`) with `service`, `trace_id`/`span_id` and `request_id`; queryable
     facts go in `extra={...}`. Never log names, emails, prompts or LLM answers.
 16. **Mongo query injection safety** — no endpoint merges a raw client `dict[str, Any]` into a
     Mongo filter or operator payload: `$set`/`$unset` payloads come only from a Pydantic model's
@@ -100,7 +100,7 @@
     `minimum: 0`).
 19. **A new public route is complete** — its path is in the service's route inventory test
     (the `api_routes(main.app)` set), `backend/openapi/<service>.json` is regenerated
-    (`tools/export-openapi.py`) and both apps' clients synced (`scripts/sync-api-clients.mjs`),
+    (`backend/tools/export-openapi.py`) and both apps' clients synced (`scripts/sync-api-clients.mjs`),
     `docs/api.md` describes it, and `scripts/e2e/full-journey.py` calls it through `check(...)`
     (`poll(...)` doesn't log the request; both are in `scripts/e2e/stack.py`).
 20. **Workers stay observable** — a worker's loops run alongside

@@ -85,7 +85,7 @@ class Runtime:
             ),
             internal=internal,
             # The limiter's keys are prefixed with the service name: its Valkey user may
-            # write only LIMITS:LIMITER/onboarding/* (build plan 2.3).
+            # write only LIMITS:LIMITER/onboarding/*.
             limits=RateLimits(
                 settings.redis_url,
                 prefix=SERVICE,

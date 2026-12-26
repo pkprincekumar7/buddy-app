@@ -23,7 +23,7 @@ from common.models import ANSWER_FIELDS
 CONVERSATIONS = "conversations"
 SCHEMA_VERSION = 1
 
-# The API's limits (docs/auth-users-split-api.md, PUT …/onboarding).
+# The API's limits (docs/api.md, onboarding).
 LIST_FIELDS: tuple[str, ...] = ("strengths", "hobbies")
 TEXT_FIELDS: tuple[str, ...] = tuple(f for f in ANSWER_FIELDS if f not in LIST_FIELDS)
 LIST_MAX_ITEMS = 20

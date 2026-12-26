@@ -1,7 +1,7 @@
 """The grow service's two apps, run by `python -m common.serve grow`.
 
 `app` is public (port 8000, ALB rule 30: `/api/v1/children/*/growth-areas*`); `internal_app`
-is internal (port 8001, Cloud Map only). Each endpoint is in docs/auth-users-split-api.md:
+is internal (port 8001, Cloud Map only). Each endpoint is in docs/api.md:
 
 - `GET /api/v1/children/{id}/growth-areas`: every area, in one query;
 - `PUT …/growth-areas/{area_id}`: the parent's progress through an area, and its completion;

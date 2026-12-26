@@ -1,4 +1,4 @@
-// One typed client per service (build plan 7.1), from the specs in backend/openapi/: the
+// One typed client per service, from the specs in backend/openapi/: the
 // types in ./generated are written by scripts/sync-api-clients.mjs, so a path, a body or a
 // response that changes in a service fails the typecheck here.
 //

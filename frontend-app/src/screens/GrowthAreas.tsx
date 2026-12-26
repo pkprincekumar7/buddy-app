@@ -144,7 +144,7 @@ export default function GrowthAreas() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   /**
-   * The child's areas as grow stores them (build plan 7.6), which also carry the
+   * The child's areas as grow stores them, which also carry the
    * generated question sets. Each save's answer replaces its entry, so everything
    * below derived from these stays current.
    */

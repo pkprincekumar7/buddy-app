@@ -1,4 +1,4 @@
-"""tools/services.py and tools/import_contracts.py: services found from the tree (build plan 0.5).
+"""tools/services.py and tools/import_contracts.py: services found from the tree.
 
 The contract tests build throwaway packages shaped like the real backend (common and two
 services), lint them with the generated config, and check that each import the design forbids

@@ -1,48 +1,33 @@
 # Service split: auth, users and the journey circles
 
-**Status:** built. Proposed 2026-10-22; this is now the design record of the split as built (`backend/<service>/app/`, `backend/common/`, `infra-live-backend/terraform/`, `modules/`). Decisions taken are in section 17.
-**Greenfield:** no environment holds real data yet, so there is **no data migration**. Every database starts empty, and the services are built directly in their final shape (section 16).
-**Scope:** split the single backend into services that each own their code and their database. That covers authentication, the user profile, the child, each journey circle and a stateless shared service. Cross-service data moves by **events into local copies**. Everything is ready for an Atlas Global Cluster later.
+**Status:** built. The design of the backend services as they are (`backend/<service>/app/`, `backend/common/`, `infra-live-backend/terraform/`, `modules/`). Decisions taken are in section 17.
+**Scope:** backend services that each own their code and their database. That covers authentication, the user profile, the child, each journey circle and a stateless shared service. Cross-service data moves by **events into local copies**. Everything is ready for an Atlas Global Cluster later.
 
 Related: [jwt-keys.md](jwt-keys.md), [infra-operations.md](infra-operations.md#adding-a-backend-service), [getting-started.md](getting-started.md), [production-readiness-review.md](production-readiness-review.md) (DB-01 database plan, DB-02 connection budget, EDGE-01 global login).
 
+**Section numbers are referenced elsewhere.** The Claude skills (`.claude/skills/`) cite them:
+`add-backend-service` uses §7 (events, §7.4 for handlers safe to run twice), §10.3 (deletion) and
+§13 (internal calls), and `rotate-secret` sends the email pepper to §6.5. `backend/CLAUDE.md`
+cites them too, in its headings ("Events (section 7)", "Access policy (… 11.2)").
+`scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if this file moves, but not
+if a section is renumbered or rewritten. So when you renumber a section, or change what §6.5 or
+§10.3 says, fix those in the same change: `grep -rn "auth-users-split" .claude/skills`, and the
+headings of `backend/CLAUDE.md`.
+Also, when a service is added, `add-backend-service` asks for this doc to be updated.
+
 ---
 
-## 1. Starting point: the current code
-
-The code below exists, but nothing it has written needs to be kept. This section is only what the new design replaces.
-
-| Area | Today |
-|---|---|
-| Code | One FastAPI app. `APP_COMPONENT` (`auth` / `admin` / `api` / `worker`, plus `all` for local runs) picks which routers a task mounts, but all components share every module and **one database**. |
-| User data | One `users` document holds both credentials and profile: `email`, `password_hash`, `full_name`, `role`, `country_code`, `location`, `preferences {tts_enabled, dark_mode, last_visited_path}`, `is_locked`, `tokens_revoked_at`, `is_being_deleted`, `created_at`, `updated_at`. |
-| Child data | One `children` document mixes the child (name, age, gender, school, avatar) with **onboarding** answers and traits, the **discover** AI personality (`personality`, `pending_personality_vm`), the journey progress flags and the jobs lock (`active_jobs`). Six flags are stored; `grow_completed` is derived live from `growth_areas` (`services/journey_progress.py`). `PATCH /api/v1/children/{id}` refuses the flags, but they're still **client-reported**: `POST /children/{id}/progress/{flag}` sets them one-way after a precondition check, and `conversational_onboarding_completed` is set when the client PATCHes `onboarding_completed = true`. |
-| Circle data | `growth_areas` (grow), `ninety_day_plans` (transform: main page, tracking, 3-month plan in one document), `observations` (release), `jobs` (all AI generation). |
-| AI prompts | **Built in the browser** (`ninetyDayPlanPrompt.ts`, `growthQuestionsPrompt.ts`, `lifePathwayPrompt.ts`, …) and sent to `/llm/invoke` or `/jobs`. A signed-in user can send any prompt, at your cost. |
-| Ids | `_id` is a **UUIDv4 string** (`str(uuid.uuid4())`). Every other collection stores it as `user_id`. |
-| Email uniqueness and login | `email_index` (unsharded): `_id` = **plaintext email**, `user_id`, `location`. Login is a point read there, then `users.find_one({_id, location})`. |
-| Sessions | `sessions`: `_id` = refresh-token `jti`, `user_id`, `location`, `expires_at`, swept by a background task. |
-| Per-request check | `deps.get_current_user` reads `users` **on every request** (exists, `is_locked`, `tokens_revoked_at` vs `iat`, `role`). |
-| Admin | A separate ECS service under `/api/v1/admin/*`. An admin is a `users` document with `role: "admin"`, promoted by hand in mongosh ([getting-started.md](getting-started.md)). |
-| Account deletion | `DELETE /api/v1/user/me` deletes from seven collections directly. It doesn't delete the user's `jobs` or their S3 uploads. |
-| `last_visited_path` | Written on every navigation by both frontends, **never read back**. |
-| Secrets | One `backend-secrets` JSON and **one shared ECS execution role**, which can read every key. |
-| Image and deploys | **One `backend` image** in one ECR repository per environment and region (`ecr_repository_url` in SSM). The deploy workflow builds it once and rolls it out to every selected service. |
-| Health routes | `/health` (the container and target-group check) and `/api/health` (build metadata). `/api/health` sits outside `/api/v1`, reaches the backend through the ALB's catch-all rule, and is in the edge's `PURE_BYPASS_PATHS`. |
-| Redis access | One shared AUTH token (`REDIS_AUTH_TOKEN`) for every task. If Redis is unreachable, the app falls back to per-task in-memory rate limits. |
-| Email in logs | `sha256(email)[:16]`: unkeyed, so it can be matched against a list of candidate emails. |
-
-### How the circles depend on each other
+## 1. How the circles depend on each other
 
 The seven circles are separate screens, but their AI generation reads earlier circles' data, and each unlocks only after the previous one:
 
-| Circle | Its generation reads | Today's code |
-|---|---|---|
-| Discover (personality) | Onboarding answers and traits | `PersonalityJourney.tsx` |
-| Grow (questions, life pathway, recommendations) | Personality traits, onboarding `strengths` / `hobbies`, growth answers | `growthQuestionsPrompt.ts`, `lifePathwayPrompt.ts`, `GrowthAreas.tsx` |
-| Transform (90-day plan, tracker) | Onboarding/discover `strengths`, growth data | `ninetyDayPlanPrompt.ts` |
-| Release (observations) | Onboarding answers, growth answers | `observationsData.ts` |
-| All | The progress chain: profile → conversation → discover → grow → transform → release → connect | `children.py` (`mark_journey_progress`) |
+| Circle | Its generation reads |
+|---|---|
+| Discover (personality) | Onboarding answers and traits |
+| Grow (questions, life pathway, recommendations) | Personality traits, onboarding `strengths` / `hobbies`, growth answers |
+| Transform (90-day plan, tracker) | Onboarding/discover `strengths`, growth data |
+| Release (observations) | Onboarding answers, growth answers |
+| All | The progress chain: profile → conversation → discover → grow → transform → release → connect |
 
 These dependencies are why cross-service data moves by events into **local copies** (section 7), not by calls between services at request time.
 
@@ -315,7 +300,7 @@ These collections appear in several databases with the same shape. `common` owns
 |---|---|---|---|
 | `onboarding_inputs` | child id | The seven answers: `strengths`, `hobbies`, `thinking_pattern`, `communication_style`, `energy_level`, `social_behaviour`, `emotional_behaviour` | `onboarding.conversation_completed`, `onboarding.answers_updated` |
 | `personality_inputs` | child id | `traits` (summary), `strengths` | `discover.personality_finalised` |
-| `growth_inputs` | `{child_id}:{area_id}` (one per area) | `child_id`, `area_id`, `area_name`, `answers`, `child_activity_results`, `recommendations`, `ai_three_month_recommendations`, `reflections`, `child_games` (what the Life Pathway and observation prompts need; the Life Pathway prefers the AI recommendations, as today; `child_games` is the child's child view game results, the observations' child evidence) | `grow.area_completed`, `grow.area_updated` |
+| `growth_inputs` | `{child_id}:{area_id}` (one per area) | `child_id`, `area_id`, `area_name`, `answers`, `child_activity_results`, `recommendations`, `ai_three_month_recommendations`, `reflections`, `child_games` (what the Life Pathway and observation prompts need; the Life Pathway prefers the AI recommendations; `child_games` is the child's child view game results, the observations' child evidence) | `grow.area_completed`, `grow.area_updated` |
 
 **`tombstones`** (every service that holds per-child or per-user data or copies; 7.4):
 
@@ -338,9 +323,9 @@ Written in the same transaction as the deletion. Before any upsert of a copy, a 
 | `user_id`, `child_id`, `location` | string | ✅ | |
 | `type` | enum | ✅ | The service's own job types only (below). The API calls it `kind`, with a short name (`plan` for `generate_ninety_day_plan`, …). |
 | `target` | object | — | Which of the service's own documents receives the result, e.g. `{area_id}` for grow |
-| `status` | enum `pending` / `processing` / `completed` / `failed` | ✅ | Today's `result_ready` disappears: the server validates and stores the result itself |
+| `status` | enum `pending` / `processing` / `completed` / `failed` | ✅ | The server validates and stores the result itself; no client step finalises it |
 | `input_version` | int | ✅ | Version of the local inputs the prompt was built from |
-| `llm_attempt`, `max_llm_attempts` | int | ✅ | Retries with backoff, as today |
+| `llm_attempt`, `max_llm_attempts` | int | ✅ | Retries with backoff |
 | `retry_after` | date | — | |
 | `claimed_at` | date | — | Set when a worker takes the job |
 | `claim_id` | string | — | New on every claim. Ending or retrying a job matches it, so a worker whose job was retaken (stale after 10 minutes) changes nothing. A job retaken more often than `max_llm_attempts` allows is failed instead of run again; a job whose processing crashes is failed at once |
@@ -348,18 +333,16 @@ Written in the same transaction as the deletion. Before any upsert of a copy, a 
 | `created_at`, `updated_at` | date | ✅ | |
 | `completed_at` | date | — | Set when the job ends as `completed` **or** `failed`; the TTL index deletes it 7 days later (section 14) |
 
-**Region scope, as today:** a region's workers claim only jobs whose `location` is in `locations_for_region(region)`, and the pending-job count is scoped the same way (today's `worker.py` does both). Without it, every region would claim, and count, every region's jobs from the global database.
+**Region scope:** a region's workers claim only jobs whose `location` is in `locations_for_region(region)`, and the pending-job count is scoped the same way. Without it, every region would claim, and count, every region's jobs from the global database.
 
-Gone from today's jobs: the client-supplied `payload` (the prompt), `write_back` and the cross-collection allow-list. The server builds the prompt from its own data, and the job can write only to its own service's documents.
+A job carries no prompt and no write target from the client: the server builds the prompt from its own data, and the job can write only to its own service's documents.
 
-| Service | Job types (today's names) |
+| Service | Job types |
 |---|---|
 | discover | `generate_personality_analysis` |
 | grow | `generate_growth_parent_questions`, `generate_recommendations` |
 | transform | `generate_life_pathway`, `generate_ninety_day_plan`, `generate_event_tracker` |
 | release | `generate_observations` |
-
-`generate_activity` is dropped: only `ChildActivityGame.tsx` uses it, and that component is deleted (section 8).
 
 ---
 
@@ -371,7 +354,7 @@ Gone from today's jobs: the client-supplied `payload` (the prompt), `write_back`
 |---|---|---|---|
 | `_id` | string (UUIDv4) | ✅ | The user id; `sub` in every token |
 | `email` | string | ✅ | Normalised (6.3). Plaintext, but only here, in the user's own zone. **The only place a user's email is stored.** |
-| `password_hash` | string | ✅ | bcrypt, cost 12, as today. Google sign-ups get a random unusable password hashed the same way. |
+| `password_hash` | string | ✅ | bcrypt, cost 12. Google sign-ups get a random unusable password hashed the same way. |
 | `role` | enum `parent` / `admin` | ✅ | **The single source of truth for roles** (section 11) |
 | `country_code` | string (ISO 3166-1 alpha-2) | ✅ | Validated against `COUNTRY_TO_REGION` / `BLOCKED_COUNTRIES` |
 | `location` | string | ✅ | From `resolve_region(country_code)`. **Immutable**: moving a user means moving their documents, not updating a field. |
@@ -393,7 +376,7 @@ Auth also has an `outbox` (4.1): it publishes `user.deletion_requested`. It also
 | `_id` | string (UUIDv4) | ✅ | The refresh token's `jti` |
 | `user_id`, `location` | string | ✅ | |
 | `family_id` | string (UUIDv4) | ✅ | Rotation chain; reuse of a rotated token revokes the whole family (9.1) |
-| `expires_at` | date | ✅ | TTL index deletes the row when it passes (section 14), replacing today's cleanup task |
+| `expires_at` | date | ✅ | TTL index deletes the row when it passes (section 14) |
 | `rotated_at`, `replaced_by` | date, string | — | Set when the token is refreshed, instead of deleting the row, so a reuse can be recognised (9.1) |
 | `created_at` | date | ✅ | |
 
@@ -459,9 +442,9 @@ Users also has `outbox`, `tombstones` and `guards` (4.1): it publishes `user.dat
 
 **Deliberately absent:**
 - **`email`:** auth holds it. A service that needs it calls auth's internal API.
-- **`full_name`:** it's gone from storage, APIs and tokens. The apps join the non-empty name parts with single spaces where they show a name; no service needs a full name.
-- **`dark_mode`:** stored today, but neither app reads or writes it: the web theme is locked to dark on purpose (`frontend/src/lib/theme.tsx`). Add it back when theming is turned on.
-- **`last_visited_path`:** it's written but never read today. Remove it, along with its writes in `frontend/src/lib/AuthContext.tsx`, `frontend/src/hooks/useStartOver.ts` and the same two files in `frontend-app/`.
+- **`full_name`:** it isn't stored, returned by the APIs or put in tokens. The apps join the non-empty name parts with single spaces where they show a name; no service needs a full name.
+- **`dark_mode`:** neither app reads or writes it: the web theme is locked to dark on purpose (`frontend/src/lib/theme.tsx`). Add it when theming is turned on.
+- **`last_visited_path`:** nothing would read it, so it isn't stored and neither app writes it.
 
 ---
 
@@ -497,7 +480,7 @@ email_index: { _id: key, key_version: 1, user_id, location, status }
 | Login | Normalise → HMAC → `email_index` → `{user_id, location}` → targeted read of `auth.auth` |
 | Allow-list check | Normalise → HMAC → `allowed_emails` point read |
 | Find an account by email (admin) | Normalise → HMAC → `email_index` → `auth.auth` |
-| Logs | Log `key[:16]` instead of today's unkeyed `sha256(email)[:16]` |
+| Logs | Log `key[:16]`, a prefix of the keyed HMAC, so a logged email can't be matched against a list of addresses |
 
 **Normalisation must be identical everywhere:** one function, `auth.emails.normalise()` (only auth handles emails, so it lives in auth), which trims and lower-cases and nothing else. No Gmail dot or `+tag` stripping, because that changes which mailbox the address means. Any difference between code paths silently creates duplicate accounts.
 
@@ -650,9 +633,9 @@ This costs one internal call only in the rare case where the copy is behind; nor
 | `user.data_deleted` | each service | — (the confirming service is the producer topic it came from, 7.2) | auth (deletion saga) |
 | `user.role_changed` | auth | `role` | **Reserved, not published yet:** no service consumes it. Role changes are already audited in auth's `audit` collection and the service log (11.3). Publish it when a consumer exists, such as a notification sender. |
 | `user.profile_updated` | users | `first_name`, `middle_name`, `last_name` | **Reserved, not published yet:** its only planned consumer is connect (display names), which doesn't exist. Publish it when connect is built. |
-| `child.changed` | children | **The full `child_access` snapshot:** `user_id`, `name`, `age`, `gender`, `is_deleted` (soft delete, 10.2) and all seven `progress` flags. One event per write, whatever changed (7.4). Replaces separate created / updated / progress events. | onboarding, discover, grow, transform, release (and connect once built): copies, unlock checks (12.4). Transform also clears Life Pathway milestones when `age` or `gender` differs from its copy. |
+| `child.changed` | children | **The full `child_access` snapshot:** `user_id`, `name`, `age`, `gender`, `is_deleted` (soft delete, 10.2) and all seven `progress` flags. One event per write, whatever changed (7.4); there are no separate created / updated / progress events. | onboarding, discover, grow, transform, release (and connect once built): copies, unlock checks (12.4). Transform also clears Life Pathway milestones when `age` or `gender` differs from its copy. |
 | `child.deleted` | children | `user_id` | every circle (delete that child's data; published by the purge, 30 days after the soft delete) |
-| `onboarding.conversation_completed` | onboarding | `strengths`, `hobbies`, `thinking_pattern`, `communication_style`, `energy_level`, `social_behaviour`, `emotional_behaviour` (today's seven answers; add new ones as optional fields, 7.8) | discover (starts the personality), grow, transform, release; children (progress) |
+| `onboarding.conversation_completed` | onboarding | `strengths`, `hobbies`, `thinking_pattern`, `communication_style`, `energy_level`, `social_behaviour`, `emotional_behaviour` (the seven answers; add new ones as optional fields, 7.8) | discover (starts the personality), grow, transform, release; children (progress) |
 | `onboarding.answers_updated` | onboarding | the same seven answers | grow, transform, release. Not discover: the personality isn't regenerated when answers change (12.1). |
 | `discover.personality_finalised` | discover | `traits` (summary), `strengths` | grow, transform (copies) |
 | `discover.completed` | discover | — | children (progress): the parent has passed the reveal splash |
@@ -728,11 +711,11 @@ Solid arrows between circles are the order a parent goes through them. Dotted ar
 
 **Each circle owns its generation:** job types, prompt building, LLM calls and storing results all happen in its own service, in its own database.
 
-| Today | New |
+| Part | How it works |
 |---|---|
-| The browser builds prompts and posts them to `/llm/invoke` or `/jobs` | The browser asks for a result: `POST /api/v1/children/{id}/personality/generation`. The **server** builds the prompt from its own data plus its local copies. |
-| One shared `jobs` collection with a write-back allow-list into other collections | A `jobs` collection **per generating service**. A job can write only to its own service's collections. |
-| `active_jobs` lock on the child document | An `active` field on the circle's own document (one job per type per child) |
+| Asking for a result | The browser asks for a result: `POST /api/v1/children/{id}/personality/generation`. The **server** builds the prompt from its own data plus its local copies. |
+| Jobs | A `jobs` collection **per generating service**. A job can write only to its own service's collections. |
+| One job at a time | An `active_job_id` / `active_jobs` field on the circle's own document (one job per type per child) |
 
 Shared code in `common.generation`:
 - the job model and queue (stored in the calling service's database);
@@ -740,13 +723,11 @@ Shared code in `common.generation`:
 - the **per-user LLM rate limit in Redis** (keyed by `user_id`), so the hourly limit applies across every circle, not per service;
 - a prompt-template helper.
 
-Results the client used to "finalise" (for example `pending_personality_vm` → `personality.view_model`) are now validated and promoted **by the server** when the job completes. That removes the client's ability to save arbitrary JSON into those fields.
+Results are validated and stored **by the server** when the job completes (for example discover's `view_model`), so a client can't save arbitrary JSON into those fields.
 
-**`/llm/invoke` is removed.** Nothing sends raw prompts to the backend.
+**No endpoint takes a prompt.** Nothing sends raw prompts to the backend.
 
-**LLM keys** are injected only into the workers of services that generate (discover, grow, transform and release; onboarding only collects answers), plus shared, whose speech-to-text uses OpenAI (`OPENAI_API_KEY`), as `/audio/transcribe` does today.
-
-**Removing `/llm/invoke` breaks no live page.** Its only synchronous callers are `RecommendationsPhase.tsx` and `ChildActivityGame.tsx`, and neither is rendered: nothing imports `RecommendationsPhase`, and `ChildActivityGame` is used only by it. Delete both components along with the endpoint.
+**LLM keys** are injected only into the workers of services that generate (discover, grow, transform and release; onboarding only collects answers), plus shared, whose speech-to-text uses OpenAI (`OPENAI_API_KEY`).
 
 ---
 
@@ -754,7 +735,7 @@ Results the client used to "finalise" (for example `pending_personality_vm` → 
 
 ### 9.1 Login and sessions
 
-1. **Throttle by email key and IP, first:** normalise and HMAC the email; after 5 failures in the last 15 min (a moving window) for that key from one IP, reject further attempts from that IP, before any lookup. Counting per key *and* IP means nobody can lock a user out from elsewhere. Across every IP, 10 failures in 15 min for one email slow its logins to one a minute: a slowdown, not a lockout (`auth/app/throttle.py`). Counters live in Valkey, as well as today's per-IP limits.
+1. **Throttle by email key and IP, first:** normalise and HMAC the email; after 5 failures in the last 15 min (a moving window) for that key from one IP, reject further attempts from that IP, before any lookup. Counting per key *and* IP means nobody can lock a user out from elsewhere. Across every IP, 10 failures in 15 min for one email slow its logins to one a minute: a slowdown, not a lockout (`auth/app/throttle.py`). Counters live in Valkey, with the per-IP rate limits.
 2. Read `email_index`. If there's no `active` row, run a dummy bcrypt check (timing-safe) and return 401.
 3. Read `auth.auth` with `{_id, location}`, a targeted single-zone read.
 4. Verify the password (the dummy hash if the account is being deleted).
@@ -772,11 +753,11 @@ Login runs in the bootstrap region (edge PURE_BYPASS); step 2 may be one cross-r
 
 | Claim | Access | Refresh | Notes |
 |---|---|---|---|
-| `iss`, `aud`, `iat`, `exp`, `type` | ✅ | ✅ | As today; access 30 min, refresh 24 h |
-| `iat_ms` | ✅ | ✅ | **New:** the issue time in milliseconds, compared with `revoked_at_ms` (9.3). `iat` stays in seconds, as the JWT standard requires |
+| `iss`, `aud`, `iat`, `exp`, `type` | ✅ | ✅ | Access 30 min, refresh 24 h |
+| `iat_ms` | ✅ | ✅ | The issue time in milliseconds, compared with `revoked_at_ms` (9.3). `iat` stays in seconds, as the JWT standard requires |
 | `sub` | ✅ | ✅ | The user id |
 | `location` | ✅ | ✅ | The edge routes on it; services use it for targeted queries |
-| `role` | ✅ | — | **New:** today's access token has no `role`. For cheap coarse checks only; the cached role is authoritative (9.3) |
+| `role` | ✅ | — | For cheap coarse checks only; the cached role is authoritative (9.3) |
 | `jti`, `family_id` | — | ✅ | |
 | `email`, names | ❌ | ❌ | A JWT is signed, not encrypted: anyone holding the cookie can read it |
 
@@ -810,9 +791,9 @@ TTL 1 h
 - **TTL 1 hour:** the change stream keeps entries current, so the TTL only limits how long a missed update could survive, for example after a Valkey failover that loses a write. One extra auth read per active user per hour is the cost.
 - **Eviction:** none. `maxmemory-policy = noeviction` (`modules/redis`), so rate-limit counters and locks are never evicted. A full Valkey refuses writes instead: the services count their limits per task, and the Valkey memory and valkey-degraded alarms fire.
 - **Redis RBAC users:** every service can read `authz:*`; only `auth` and `auth-worker` can write.
-  - **Today** every task shares one AUTH token. ElastiCache RBAC replaces it: a user group on the replication group, one ElastiCache user per service, each with an access string limiting its key patterns and commands. For example `on ~authz:* +get` for a reader, and `~authz:*` write commands for auth.
-  - A replication group uses either an AUTH token or a user group, not both. So `modules/redis` swaps `auth_token` for `user_group_ids`, plus a new `aws_elasticache_user` / `aws_elasticache_user_group` per service. The same RBAC users also control the rate-limit and LLM-limit keys (15.1).
-  - **IAM authentication** for those users (Valkey 7+): each task gets a short-lived token from its task role, so there are no Redis passwords to store or rotate. Use passwords in Secrets Manager only if IAM auth turns out not to fit the client.
+  - **ElastiCache RBAC**, not a shared AUTH token: a user group on the replication group, one ElastiCache user per service, each with an access string limiting its key patterns and commands. For example `on ~authz:* +get` for a reader, and `~authz:*` write commands for auth.
+  - A replication group uses either an AUTH token or a user group, not both. So `modules/redis` sets `user_group_ids` (from `rbac_services`) instead of `auth_token`, with one `aws_elasticache_user` per service in an `aws_elasticache_user_group`. The same RBAC users also control the rate-limit and LLM-limit keys (15.1).
+  - **IAM authentication** for those users (Valkey 7+): each task gets a short-lived token from its task role, so there are no Redis passwords to store or rotate.
 
 **When Redis is unreachable:**
 - **The authz check still works, at a cost:**
@@ -821,7 +802,7 @@ TTL 1 h
   - A lock, revocation or deletion therefore takes effect within 30 s while Redis is down, rather than at once.
 - **Auth must carry that load:** it scales on CPU, and its `/internal/authz` endpoint is a single indexed read. The "Redis unreachable" alarm (an ElastiCache health or connection-error metric) tells operators the slower mode is on.
 - **Fail closed still applies:** only if Redis and auth are both unavailable does a request get **503**.
-- **Rate limits** fall back to per-task in-memory limits, as today. The cross-service hourly LLM limit becomes per task until Redis returns.
+- **Rate limits** fall back to per-task in-memory limits. The cross-service hourly LLM limit becomes per task until Redis returns.
 - **Login's per-key-and-IP throttle** (9.1) also falls back to per task, so a short Redis outage weakens it rather than blocking logins.
 
 **Login, then a later request:**
@@ -886,7 +867,7 @@ sequenceDiagram
 ### 10.2 Child deletion
 
 `DELETE /api/v1/children/{id}`:
-1. **Soft delete:** the children service sets `is_deleted` and publishes `child.changed` (with `is_deleted: true`). Each circle marks its `child_access` copy deleted, so the child disappears everywhere at once, but its data is kept for **30 days**, as today's soft delete promises.
+1. **Soft delete:** the children service sets `is_deleted` and publishes `child.changed` (with `is_deleted: true`). Each circle marks its `child_access` copy deleted, so the child disappears everywhere at once, but its data is kept for **30 days**.
 2. **Purge:** after 30 days, the `children-worker` purge job hard-deletes the child, its avatar and its own outbox rows about the child, and publishes `child.deleted`.
 3. **Each circle then deletes** its data for that child, plus its S3 objects (plan photos) and its outbox rows about the child (`child.deleted` rows stay), drops the child from its `child_access` copy and writes a tombstone. Pending or running generation jobs for that child are marked `failed` (`error: "cancelled"`), and a job that finishes later finds the tombstone and stores nothing.
 
@@ -995,7 +976,7 @@ The permission check is the single place every request passes, so it writes the 
 
 - **Where:** every `privileged: true` event and every denial is a JSON line on the `buddy.audit` logger (`common/audit.py`), so it goes to the service's own log group. Auth's go to its `audit` collection as well. No dedicated audit log group is built.
 - **Alarms:** none are built for audit events yet (privileged actions per admin per hour, denied privileged attempts, role changes).
-- **Optional extra:** admin-only permissions can also require a source-IP range or MFA in the same check. That replaces the path-based restriction `/admin/*` would have allowed.
+- **Optional extra:** admin-only permissions can also require a source-IP range or MFA in the same check. With no `/admin/` URLs (decision 8), this check is where such a restriction goes.
 
 ### 11.4 Admins
 
@@ -1009,7 +990,7 @@ The permission check is the single place every request passes, so it writes the 
 
 ### 12.1 Data owned by each
 
-| Service | Database: collections | Main fields (from today's `children`, `growth_areas`, …) |
+| Service | Database: collections | Main fields |
 |---|---|---|
 | children | `children`: `children`, `child_intros`, `kid_activity`, `outbox`, `tombstones`, `guards` | `_id` (child id), `user_id`, `location`, `name`, `age`, `gender`, `school`, `avatar_id` (emoji avatar), `avatar_key` (S3 key of an uploaded photo), `progress {profile, conversation, discover, grow, transform, release, connect}`, `is_deleted`, `deleted_at`, `created_at`, `updated_at`, `version` |
 | onboarding | `onboarding`: `conversations`, `child_access`, `outbox`, `tombstones`, `guards` | One `conversations` document per child, created when the chat is finished: the seven answers and the completion time (fields below) |
@@ -1019,18 +1000,17 @@ The permission check is the single place every request passes, so it writes the 
 | release | `release`: `observations`, `jobs`, `child_access`, `onboarding_inputs`, `growth_inputs`, `outbox`, `tombstones`, `guards` | `source`, `items`, `watching`, `span`, `started_at`, `status`, `completed_at` (fields below) |
 | connect | `connect` (when built) | TBD |
 
-**Today's child fields that change:**
+**Child data, and where it lives:**
 
-| Today (`children`) | New | Why |
+| Data | Where and how | Why |
 |---|---|---|
-| `avatar_url` (stores the S3 key; the API swaps it for a presigned URL on read) | `avatar_key` in children. The API still returns a short-lived `avatar_url`, built on read as today. | The stored value is a key, not a URL, so the name says so |
-| `created_date` (an API alias of `created_at`; lists sort by `-created_date`) | `created_at` in the API too; lists sort by `-created_at` | One name for one field |
-| `onboarding_completed` (set by the client with `PATCH`; the backend then sets `conversational_onboarding_completed`) | Onboarding's own `completed_at`, set **by the onboarding service** when the chat's answers are saved at the end. It publishes `onboarding.conversation_completed`, and children sets `progress.conversation`. | The client no longer reports its own completion |
-| `onboarding_phase` (1 / 2 / 3), `current_phase` (always `"foundation"`) | **Dropped.** Children's `progress` says which stage a child is at. While the chat is in progress, its place is kept in the app, as today. | The phase number duplicated progress; `current_phase` never changes |
-| `strengths` … `emotional_behaviour` on the child | `conversations.answers` in onboarding | The answers belong to the circle that collects them |
-| `onboarding_profile_completed` (set by `POST …/progress/{flag}`) | Children sets `progress.profile` itself, when `name`, `age` and `gender` are first all present after a create or update | The profile step's data is the child, so children can derive it without being told |
-| `visited_tabs` (initialised and `$addToSet` by `PATCH`, read by no client) | **Dropped**, with its handling in `routers/children.py` | Unused, like `last_visited_path` |
-| `active_jobs`, `pending_personality_vm` | An `active` field on each circle's own document; discover's server-side result (section 8) | The jobs lock and draft results belong to the circle that generates them |
+| Uploaded photo | `avatar_key` in children: the S3 key. The API returns a short-lived `avatar_url`, built on read. | The stored value is a key, not a URL, so the name says so |
+| Creation time | `created_at`, in the API too; lists sort by `-created_at` | One name for one field |
+| Onboarding completion | Onboarding's own `completed_at`, set **by the onboarding service** when the chat's answers are saved at the end. It publishes `onboarding.conversation_completed`, and children sets `progress.conversation`. | The client doesn't report its own completion |
+| Onboarding stage | No phase field: children's `progress` says which stage a child is at. While the chat is in progress, its place is kept in the app. | A phase number would duplicate progress |
+| `strengths` … `emotional_behaviour` | `conversations.answers` in onboarding, not on the child | The answers belong to the circle that collects them |
+| Profile step | Children sets `progress.profile` itself, when `name`, `age` and `gender` are first all present after a create or update | The profile step's data is the child, so children can derive it without being told |
+| Generation lock and results | An `active_job_id` / `active_jobs` field on each circle's own document; discover's server-side result (section 8) | The jobs lock and draft results belong to the circle that generates them |
 
 **`children` database, `children` collection** (one document per child):
 
@@ -1078,8 +1058,8 @@ No `profiles` collection: the profile step's data is the child in children. No `
 | `completed_at` | date | ✅ | When the chat was finished; publishes `onboarding.conversation_completed` |
 | `created_at`, `updated_at`, `schema_version`, `version` | | ✅ | Conventions; `version` is carried by `onboarding.*` events |
 
-- **Saving: once, at the end.** The chat keeps the answers in the app while the parent goes through it, as today. When the seventh is given, it sends all seven in one `PUT /api/v1/children/{id}/onboarding`. That's one call per conversation instead of seven, and the document exists only once the conversation is complete, so there's no `in_progress` state on the server.
-- **Leaving mid-chat:** the place is kept in the app, as today's resume summary does. Nothing is stored on the server until the end, so another device starts the chat again.
+- **Saving: once, at the end.** The chat keeps the answers in the app while the parent goes through it. When the seventh is given, it sends all seven in one `PUT /api/v1/children/{id}/onboarding`. That's one call per conversation, not one per answer, and the document exists only once the conversation is complete, so there's no `in_progress` state on the server.
+- **Leaving mid-chat:** the place is kept in the app. Nothing is stored on the server until the end, so another device starts the chat again.
 - **Editing later:** sending all seven answers again after completion publishes `onboarding.answers_updated` with the new values. The personality isn't regenerated.
 - **Validation:** the seven fields and their allowed values live in `onboarding`'s schema. Chat wording and UI stay in the clients.
 
@@ -1090,9 +1070,9 @@ No `profiles` collection: the profile step's data is the child in children. No `
 | `_id` | string | ✅ | **The child id**: one personality per child, enforced by the shard-key index (section 14) |
 | `user_id`, `child_id`, `location` | string | ✅ | |
 | `status` | enum `not_started` / `generating` / `ready` / `failed` | ✅ | No document means `not_started`. The page shows "generating…" until `ready` |
-| `view_model` | object | — | What the Discover page renders. Today's `personality.view_model`, now **built and validated by the server** instead of by the browser's `adaptAiPersonalityToViewModel` |
-| `analysis` | object | — | The raw LLM output (today's `pending_personality_vm`). Kept for support; never returned to clients |
-| `source` | enum `llm` | ✅ | As today's `personality.source` |
+| `view_model` | object | — | What the Discover page renders, **built and validated by the server** from the LLM output |
+| `analysis` | object | — | The raw LLM output. Kept for support; never returned to clients |
+| `source` | enum `llm` | ✅ | Where the personality came from |
 | `active_job_id` | string | — | The jobs lock (one generation per child) |
 | `finalised_at` | date | — | Publishes `discover.personality_finalised` |
 | `viewed_at` | date | — | Set by `POST …/personality/viewed` when the parent passes the reveal splash, only if `status` is `ready`; publishes `discover.completed` |
@@ -1102,7 +1082,7 @@ Discover also has `jobs`, `child_access`, `onboarding_inputs`, `outbox`, `tombst
 
 **No regeneration:** a personality is generated once, from the answers at the end of the conversation. Changing an answer later doesn't regenerate it or mark it out of date, so Discover needs no extra screen for that. A new generation happens only after a failure, or after "Start over", which deletes the child.
 
-**`grow` database, `growth_areas` collection** (one per child per area, as today):
+**`grow` database, `growth_areas` collection** (one per child per area):
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -1110,13 +1090,13 @@ Discover also has `jobs`, `child_access`, `onboarding_inputs`, `outbox`, `tombst
 | `user_id`, `child_id`, `location` | string | ✅ | |
 | `area_id` | string, ≤ 50 | ✅ | |
 | `area_name` | string, ≤ 100 | ✅ | |
-| `status` | enum `in_progress` / `completed` | ✅ | Today's legacy rows without it are treated as completed; greenfield rows always have it |
+| `status` | enum `in_progress` / `completed` | ✅ | Always set |
 | `step` | string, ≤ 100 | — | Wizard step while `in_progress` |
 | `parent_questions` | object | — | Generated once per area (`generate_growth_parent_questions`) |
 | `answers` | map of question id → string (≤ 1,000), ≤ 100 keys | ✅ | Parent's answers, keyed by ids from `parent_questions` |
-| `child_activity` | object | — | `{selections: string[] ≤ 50, results: {summary ≤ 2,000, strengths ≤ 20, suggested_activities ≤ 20}}`. Replaces today's duplicate `child_activity_selections` |
+| `child_activity` | object | — | `{selections: string[] ≤ 50, results: {summary ≤ 2,000, strengths ≤ 20, suggested_activities ≤ 20}}` |
 | `recommendations` | string[], ≤ 50 | — | |
-| `ai_three_month_recommendations` | array | — | Generated (`generate_recommendations`) and stored directly; today's `pending_recommendations` staging is gone |
+| `ai_three_month_recommendations` | array | — | Generated (`generate_recommendations`) and stored directly, with no staging field |
 | `recommendations_run_at` | date or null | — | The `at` of the world run the recommendations were written from; null when the child hadn't played the area's world |
 | `recommendations_input` | string | — | Hash of the answers and feedback the recommendations were written from; missing reads as not current |
 | `child_games` | string[], ≤ 3 | — | That world run's games as `Played …` lines. Sent in grow's area events, never on the public area |
@@ -1125,15 +1105,15 @@ Discover also has `jobs`, `child_access`, `onboarding_inputs`, `outbox`, `tombst
 | `completed_at` | date | — | Publishes `grow.area_completed`; the first one also `grow.completed` |
 | `created_at`, `updated_at`, `schema_version`, `version` | | ✅ | |
 
-Whole document ≤ 64 KB, as today's request cap. **Dropped** (read by no client today, or only by the deleted `RecommendationsPhase.tsx` / `ChildActivityGame.tsx`): `selected_activity`, `parent_liked`, `want_child_activity`, `interactive_step`, `interactive_answers`, `interactive_draft`, `generated_activity`, `show_game`, `pending_child_activity`. Grow also has `world_runs`, `jobs`, `child_access`, `onboarding_inputs`, `personality_inputs`, `outbox`, `tombstones`, `guards`.
+Whole document ≤ 64 KB. Grow also has `world_runs`, `jobs`, `child_access`, `onboarding_inputs`, `personality_inputs`, `outbox`, `tombstones`, `guards`.
 
-**`transform` database, `plans` collection** (one per child; today's `ninety_day_plans`):
+**`transform` database, `plans` collection** (one per child):
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `_id` | string | ✅ | **The child id**: one plan per child (section 14) |
 | `user_id`, `child_id`, `location` | string | ✅ | |
-| `life_pathway` | map of area id → object | — | Life Pathway milestones per completed growth area, generated (`generate_life_pathway`). An area's entry is cleared when the child's `age` or `gender` changes (as today) or that area's answers change (`grow.area_updated`). Moved here from grow: the Life Pathway page is the Transform circle's page. |
+| `life_pathway` | map of area id → object | — | Life Pathway milestones per completed growth area, generated (`generate_life_pathway`). An area's entry is cleared when the child's `age` or `gender` changes or that area's answers change (`grow.area_updated`). It lives in transform because the Life Pathway page is the Transform circle's page. |
 | `ask` | string, ≤ 2,000 | — | The parent's goal for the 90 days |
 | `plan` | object | — | Main page and 3-month plan, generated (`generate_ninety_day_plan`) |
 | `track_steps` | object | — | Event tracker, generated (`generate_event_tracker`) once the event is set |
@@ -1142,14 +1122,14 @@ Whole document ≤ 64 KB, as today's request cap. **Dropped** (read by no client
 | `track_done`, `track_inputs`, `track_sittings` | map → bool, map → string, map → bool | — | Tracker progress |
 | `feedback` | map → object | — | Per-item feedback |
 | `event_name` | string, ≤ 200 | — | |
-| `event_date` | date | — | Today a string (≤ 32); stored as a date |
+| `event_date` | date | — | Stored as a date |
 | `event_set` | bool | ✅ | Default `false` |
 | `photos` | map of field key → string[] | — | S3 keys under the child's plan-photo prefix; the API returns short-lived URLs |
 | `active_jobs` | map of job type → job id | — | |
 | `completed_at` | date | — | Set when `plan` exists and `event_set` is true, whichever happens last; publishes `transform.completed` (12.4) |
 | `created_at`, `updated_at`, `schema_version`, `version` | | ✅ | |
 
-Map keys follow today's pattern `^[a-zA-Z0-9:_-]{1,100}$`; whole document ≤ 64 KB. Transform also has `kid_quests`, `jobs`, `child_access`, `onboarding_inputs`, `personality_inputs`, `growth_inputs`, `outbox`, `tombstones`, `guards`.
+Map keys follow the pattern `^[a-zA-Z0-9:_-]{1,100}$`; whole document ≤ 64 KB. Transform also has `kid_quests`, `jobs`, `child_access`, `onboarding_inputs`, `personality_inputs`, `growth_inputs`, `outbox`, `tombstones`, `guards`.
 
 **`release` database, `observations` collection** (one per child):
 
@@ -1159,18 +1139,18 @@ Map keys follow today's pattern `^[a-zA-Z0-9:_-]{1,100}$`; whole document ≤ 64
 | `user_id`, `child_id`, `location` | string | ✅ | |
 | `status` | enum `not_started` / `generating` / `ready` / `failed` | ✅ | No document means `not_started` |
 | `source` | string, ≤ 50 | — | |
-| `items` | object[], ≤ 8 | — | Observation patterns, validated by the server (icon and source enums) instead of by the client; today's `pending_observations` staging is gone |
+| `items` | object[], ≤ 8 | — | Observation patterns, validated by the server (icon and source enums) and stored directly, with no staging field |
 | `watching` | string[] (≤ 100 each), ≤ 8 | — | Patterns the parent chose to watch |
 | `span` | string, ≤ 50 | — | |
-| `started_at` | date | — | Today a string (≤ 64); stored as a date |
+| `started_at` | date | — | Stored as a date |
 | `active_job_id` | string | — | |
 | `completed_at` | date | — | Set when `watching` first becomes non-empty; publishes `release.completed` (12.4) |
 | `created_at`, `updated_at`, `schema_version`, `version` | | ✅ | |
 
-`items` ≤ 64 KB, as today. Release also has `jobs`, `child_access`, `onboarding_inputs`, `growth_inputs`, `outbox`, `tombstones`, `guards`.
+`items` ≤ 64 KB. Release also has `jobs`, `child_access`, `onboarding_inputs`, `growth_inputs`, `outbox`, `tombstones`, `guards`.
 
-Two other changes from today:
-- **Discover's AI personality leaves the child document**, so onboarding stores only the answers. Discover starts generating the moment the conversation completes (on `onboarding.conversation_completed`), so its page opens quickly, but the result is stored in discover's own database.
+Two more design points:
+- **Discover's AI personality isn't on the child document**, and onboarding stores only the answers. Discover starts generating the moment the conversation completes (on `onboarding.conversation_completed`), so its page opens quickly, but the result is stored in discover's own database.
 - **Transform stays one document per child.** Its sections load together, and targeted `$set`s update one section at a time. Split a section out only if it grows large or another page needs it on its own.
 
 ### 12.2 One request per page, one read per stage
@@ -1184,7 +1164,7 @@ Two other changes from today:
 | Transform (Life Pathway and 90-day plan) | `GET /api/v1/children/{id}/transform` | transform | 3 (`child_access`, the plan document, `growth_inputs` for the area list) |
 | Release | `GET /api/v1/children/{id}/observations` | release | 2 (`child_access`, `observations`) |
 
-Every read is in the service's own database, and none calls another service. Pages no longer gather other circles' data, because generation happens server-side (section 8).
+Every read is in the service's own database, and none calls another service. No page gathers other circles' data, because generation happens server-side (section 8).
 
 ### 12.3 Ownership checks
 
@@ -1211,19 +1191,19 @@ Every read is in the service's own database, and none calls another service. Pag
 - **Rule:** one-way, and in order **as the producers enforce it**: a circle can't complete until it's unlocked, which its own service checks (with confirm-before-deny). Children sets each flag as its event arrives, **without** checking that the previous flag is already set. Events aren't ordered, so `grow.completed` may arrive before `discover.completed`; rejecting it would lose it, and retrying would only fill the DLQ.
 - **What "done" means for each circle.** The circle's service decides it from its own data. Discover and Connect also need one action from the parent (passing the reveal, opening Connect), and the server accepts it only when the data condition holds, so it can't be used to skip ahead:
 
-  | Circle | Done when | Event | Today |
-  |---|---|---|---|
-  | discover | **The personality is ready and the parent has passed the reveal splash** (`POST …/personality/viewed`, refused unless `status` is `ready`) | `discover.completed` | `discover_completed`, set by the client on the same splash, with no check that a personality exists |
-  | grow | The first growth area reaches `completed` | `grow.completed` | `grow_completed`, already derived from `growth_areas` |
-  | transform | **The 90-day plan is generated (`plan` set) and the parent has set the Day-90 event (`event_set = true`, with `event_date`)** | `transform.completed` | `transform_visited`, set on first visit |
-  | release | **The parent picks at least one observation pattern to watch (`watching` goes from empty to non-empty)** | `release.completed` | `release_visited`, set on first visit |
-  | connect | Opened for the first time (no completion state yet) | None while children records the visit itself; `connect.visited` once a connect service exists | `connect_visited`, set on first visit |
+  | Circle | Done when | Event |
+  |---|---|---|
+  | discover | **The personality is ready and the parent has passed the reveal splash** (`POST …/personality/viewed`, refused unless `status` is `ready`) | `discover.completed` |
+  | grow | The first growth area reaches `completed` | `grow.completed` |
+  | transform | **The 90-day plan is generated (`plan` set) and the parent has set the Day-90 event (`event_set = true`, with `event_date`)** | `transform.completed` |
+  | release | **The parent picks at least one observation pattern to watch (`watching` goes from empty to non-empty)** | `release.completed` |
+  | connect | Opened for the first time (no completion state yet) | None while children records the visit itself; `connect.visited` once a connect service exists |
 
-  - **Product change:** today Release unlocks as soon as Transform is opened, and Connect as soon as Release is opened. Now each needs the previous circle's real work done.
+  - **Real work, not a visit:** Release and Connect unlock only once the previous circle's work is done, not when it's opened.
   - **Where it's set:** transform sets `completed_at` in the same transaction as the write that makes the condition true, whichever comes last: the plan job finishing, or the `PATCH` that sets the event. Release does the same on the `PATCH` that first adds a pattern to `watching`. That write also adds the outbox row.
   - **One-way:** clearing the event or un-watching every pattern later doesn't re-lock the next circle.
   - **Connect** keeps a visit endpoint, `POST /api/v1/children/{id}/connect/visit`, until it has a completion state of its own; then it follows the same pattern. A `GET` never has that side effect.
-  - This replaces today's `POST /children/{id}/progress/{flag}` for every flag.
+  - No endpoint sets a progress flag directly.
 
 ---
 
@@ -1252,17 +1232,17 @@ Circle endpoints sit under `/api/v1/children/{id}/…`, and ALB path patterns ac
 Notes:
 - **Generation and job status** for a circle sit under that circle's path (`/api/v1/children/{id}/personality/generation`, `…/generation/{job_id}`), so they route with it.
 - **Health:**
-  - **`/api/health`** (build metadata) moves to shared. Today it reaches the backend through the catch-all, and without a catch-all it would get the fixed 404. The edge keeps it in `PURE_BYPASS_PATHS`, unchanged.
+  - **`/api/health`** (build metadata) is served by shared, through its own rule (140): with no catch-all, an unrouted path gets the fixed 404. The edge keeps it in `PURE_BYPASS_PATHS`.
   - **`/health`** stays on every service, for its own target group's health check. The ALB calls it on the task directly, so it needs no listener rule.
-- **Edge:** the JWT validator needs no path changes. Login, Google sign-in, refresh, logout, register and `/api/health` keep their paths, and every other new path is ordinary authenticated `/api/*` traffic.
+- **Edge:** the JWT validator lets login, Google sign-in, refresh, logout, register and `/api/health` through without an access token; every other path is ordinary authenticated `/api/*` traffic.
 - **Condition values:** every rule has at most 2 patterns + 2 origin-verify values, under AWS's limit of 5. There are 11 rules (12 once connect is built), far below the ALB's 100.
 - **Mid-path patterns:** `*` also matches `/`, so `/api/v1/children/*/onboarding*` would catch a growth-area path whose `area_id` starts with `onboarding`. Grow therefore refuses area ids that start with another circle's path word (the API reference has the list).
-- **`modules/alb`:** its validation requires exactly one catch-all target today. It needs:
-  - **no catch-all target** allowed, with a fixed-response 404 at priority 50000 instead;
-  - nothing for `*` mid-path: ALB supports it, and the module's `path_patterns` already pass any string;
-  - several rules for one target (shared at 130 and 140): a `routes` input mirroring `shared/service-routes.json` (build plan 2.1);
-  - shorter target group names, `<app>-<service>-<env>-<hash>`: with `-tg-`, `onboarding` and `transform` are over AWS's 32 characters.
-- **Tests:** a test in each service checks its route paths against these patterns, as `test_main.py` does today.
+- **`modules/alb`:**
+  - **no catch-all target** is needed: without one, a fixed-response 404 sits at priority 50000;
+  - nothing special for `*` mid-path: ALB supports it, and the module's `path_patterns` pass any string;
+  - several rules for one target (shared at 130 and 140) come from a `routes` input mirroring `shared/service-routes.json`;
+  - target group names are `<app>-<service>-<env>-<hash>`, with no `-tg-`: with it, `onboarding` and `transform` would be over AWS's 32 characters.
+- **Tests:** each service's tests pin its route paths, and `scripts/sync-gateway.mjs --check` (in `check.sh`) fails if a public path in `backend/openapi/*.json` doesn't reach its own service.
 
 ### 13.2 Internal calls
 
@@ -1297,87 +1277,81 @@ Internal endpoints live under `/internal/*`, on a **separate port (8001)**. **Th
 ### 13.3 The shared service
 
 These capabilities are used by many circles and hold no data:
-- `POST /api/v1/speech/transcriptions`: today's `/api/v1/audio/transcribe`, used by the shared voice-input component.
-- `GET /api/v1/downloads/apk`: the same path as today.
-- `GET /api/health`: build metadata, as today (13.1).
+- `POST /api/v1/speech/transcriptions`: speech-to-text, used by the shared voice-input component.
+- `GET /api/v1/downloads/apk`: the Android APK link.
+- `GET /api/health`: build metadata (13.1).
 
 It has no database and doesn't publish events. Like every service, it also serves `/health` for its target group.
 
 ### 13.4 Full API list
 
-Every endpoint in the plan, by service. Request, response and error details per endpoint are in [auth-users-split-api.md](auth-users-split-api.md). **✳** marks an endpoint first defined here: the rest of this document implies it, through today's equivalent or a feature it describes, but doesn't spell it out. Each public path falls under one ALB rule in 13.1.
+Every endpoint, by service. Limits and errors per route are in [api.md](api.md); exact shapes are in the OpenAPI specs (`backend/openapi/`). **✳** marks an endpoint that only this list names: the rest of this document implies it, through a feature it describes, but doesn't spell it out. Each public path falls under one ALB rule in 13.1.
 
 **Public API** (port 8000, through CloudFront and the public ALB):
 
-| Service | Method | URL | Today's equivalent |
-|---|---|---|---|
-| auth | POST | `/api/v1/auth/register` | same |
-| auth | POST | `/api/v1/auth/login` | same |
-| auth | POST | `/api/v1/auth/google` | same |
-| auth | POST | `/api/v1/auth/refresh` | same |
-| auth | POST | `/api/v1/auth/logout` | same |
-| auth | POST | `/api/v1/auth/logout-all` ✳ | none |
-| auth | GET | `/api/v1/auth/me` | same |
-| auth | DELETE | `/api/v1/auth/account` | `DELETE /api/v1/user/me` |
-| auth | GET | `/api/v1/auth/accounts` | `GET /api/v1/admin/users` |
-| auth | POST | `/api/v1/auth/accounts/search` ✳ (email in the body) | `GET /api/v1/admin/users/by-email/{email}` |
-| auth | POST | `/api/v1/auth/accounts/{id}/lock` | `PATCH /api/v1/admin/users/{id}/lock` |
-| auth | POST | `/api/v1/auth/accounts/{id}/unlock` | `PATCH /api/v1/admin/users/{id}/unlock` |
-| auth | PATCH | `/api/v1/auth/accounts/{id}/role` | none (role set by hand in mongosh) |
-| auth | GET | `/api/v1/auth/allowed-emails` | `GET /api/v1/admin/allowed-emails` |
-| auth | POST | `/api/v1/auth/allowed-emails/search` ✳ (email in the body) | `GET /api/v1/admin/allowed-emails/{email}` |
-| auth | POST | `/api/v1/auth/allowed-emails` | `POST /api/v1/admin/allowed-emails` |
-| auth | DELETE | `/api/v1/auth/allowed-emails/{key}` ✳ | `DELETE /api/v1/admin/allowed-emails/{email}` |
-| users | GET | `/api/v1/users/{user_id}/profile` (`me` allowed) | none (names are on `GET /auth/me` today) |
-| users | PATCH | `/api/v1/users/{user_id}/profile` | none |
-| users | GET | `/api/v1/users/{user_id}/preferences` | `GET /api/v1/user/preferences` |
-| users | PATCH | `/api/v1/users/{user_id}/preferences` | `PATCH /api/v1/user/preferences` |
-| users | GET | `/api/v1/users/profiles` ✳ (`?ids=…`; admins: names for up to 100 accounts) | none (`full_name` is on today's admin user list) |
-| children | GET | `/api/v1/children` (`?sort=-created_at`; `?user_id=` for admin tools only) | same |
-| children | POST | `/api/v1/children` | same |
-| children | GET | `/api/v1/children/{id}` | same |
-| children | PATCH | `/api/v1/children/{id}` | same, without the onboarding and personality fields |
-| children | DELETE | `/api/v1/children/{id}` | same |
-| children | POST | `/api/v1/children/{id}/avatar/presign` ✳ | same path |
-| children | GET | `/api/v1/children/{id}/kids` ✳ | none (child view) |
-| children | POST | `/api/v1/children/{id}/kids/events` ✳ | none (child view) |
-| children | GET | `/api/v1/children/{id}/intros` ✳ | none |
-| children | POST | `/api/v1/children/{id}/intros/{key}` ✳ | none |
-| onboarding | GET | `/api/v1/children/{id}/onboarding` | the trait fields of `GET /children/{id}` |
-| onboarding | PUT | `/api/v1/children/{id}/onboarding` (all seven answers, once at the end of the chat) | the trait fields of `PATCH /children/{id}`, also sent once at the end |
-| discover | GET | `/api/v1/children/{id}/personality` | `personality` on `GET /children/{id}` |
-| discover | POST | `/api/v1/children/{id}/personality/generation` | `POST /api/v1/jobs` (personality analysis) |
-| discover | GET | `/api/v1/children/{id}/personality/generation/{job_id}` | `GET /api/v1/jobs/{job_id}` |
-| discover | POST | `/api/v1/children/{id}/personality/viewed` ✳ | `POST /children/{id}/progress/discover_completed` |
-| discover | GET | `/api/v1/children/{id}/personality/powers` ✳ | none (child view) |
-| grow | GET | `/api/v1/children/{id}/growth-areas` | `GET /api/v1/user/completed-growth-areas` |
-| grow | PUT | `/api/v1/children/{id}/growth-areas/{area_id}` ✳ | `POST /api/v1/user/completed-growth-areas` (upsert one area) |
-| grow | POST | `/api/v1/children/{id}/growth-areas/{area_id}/generation` ✳ (body `kind`: `parent_questions`, `recommendations`) | `POST /api/v1/jobs` |
-| grow | GET | `/api/v1/children/{id}/growth-areas/{area_id}/generation/{job_id}` ✳ | `GET /api/v1/jobs/{job_id}` |
-| grow | GET | `/api/v1/children/{id}/growth-areas/worlds` ✳ | none (child view) |
-| grow | POST | `/api/v1/children/{id}/growth-areas/worlds/{world}/runs` ✳ | none (child view) |
-| transform | GET | `/api/v1/children/{id}/transform` | `GET /api/v1/user/ninety-day-plan` |
-| transform | PATCH | `/api/v1/children/{id}/transform` ✳ | `PATCH /api/v1/user/ninety-day-plan` |
-| transform | POST | `/api/v1/children/{id}/transform/generation` ✳ (body `kind`: `life_pathway` with `area_id`, `plan`, `event_tracker`) | `POST /api/v1/jobs` |
-| transform | GET | `/api/v1/children/{id}/transform/generation/{job_id}` ✳ | `GET /api/v1/jobs/{job_id}` |
-| transform | POST | `/api/v1/children/{id}/transform/photos/presign` ✳ | `POST /api/v1/user/ninety-day-plan/photo-presign` |
-| transform | GET | `/api/v1/children/{id}/transform/quests` ✳ | none (child view) |
-| transform | PUT | `/api/v1/children/{id}/transform/quests/current` ✳ | none (child view) |
-| transform | POST | `/api/v1/children/{id}/transform/quests/log` ✳ | none (child view) |
-| release | GET | `/api/v1/children/{id}/observations` | `GET /api/v1/user/observations` |
-| release | PATCH | `/api/v1/children/{id}/observations` ✳ | `PATCH /api/v1/user/observations` |
-| release | POST | `/api/v1/children/{id}/observations/generation` ✳ | `POST /api/v1/jobs` |
-| release | GET | `/api/v1/children/{id}/observations/generation/{job_id}` ✳ | `GET /api/v1/jobs/{job_id}` |
-| children (connect, until it's built) | POST | `/api/v1/children/{id}/connect/visit` | `POST /children/{id}/progress/connect_visited` |
-| shared | POST | `/api/v1/speech/transcriptions` | `POST /api/v1/audio/transcribe` |
-| shared | GET | `/api/v1/downloads/apk` (signed in, parents only) | same |
-| shared | GET | `/api/health` | same |
-
-**Removed:** `POST /api/v1/llm/invoke` and `GET /api/v1/llm/providers` (no replacement: prompts are built server-side). Also removed, with their replacements in the table above:
-- `POST /api/v1/jobs` and `GET /api/v1/jobs/{job_id}`: each circle's `…/generation`;
-- `DELETE /api/v1/user/completed-growth-areas`: no replacement. Neither app calls it; "Start over" deletes the whole child.
-- `POST /api/v1/children/{id}/progress/{flag}`: progress follows each circle's completion event, discover's `…/personality/viewed` and connect's visit endpoint;
-- every `/api/v1/admin/*` and `/api/v1/user/*` path: auth, users and the circle services.
+| Service | Method | URL |
+|---|---|---|
+| auth | POST | `/api/v1/auth/register` |
+| auth | POST | `/api/v1/auth/login` |
+| auth | POST | `/api/v1/auth/google` |
+| auth | POST | `/api/v1/auth/refresh` |
+| auth | POST | `/api/v1/auth/logout` |
+| auth | POST | `/api/v1/auth/logout-all` ✳ |
+| auth | GET | `/api/v1/auth/me` |
+| auth | DELETE | `/api/v1/auth/account` |
+| auth | GET | `/api/v1/auth/accounts` |
+| auth | POST | `/api/v1/auth/accounts/search` ✳ (email in the body) |
+| auth | POST | `/api/v1/auth/accounts/{id}/lock` |
+| auth | POST | `/api/v1/auth/accounts/{id}/unlock` |
+| auth | PATCH | `/api/v1/auth/accounts/{id}/role` |
+| auth | GET | `/api/v1/auth/allowed-emails` |
+| auth | POST | `/api/v1/auth/allowed-emails/search` ✳ (email in the body) |
+| auth | POST | `/api/v1/auth/allowed-emails` |
+| auth | DELETE | `/api/v1/auth/allowed-emails/{key}` ✳ |
+| users | GET | `/api/v1/users/{user_id}/profile` (`me` allowed) |
+| users | PATCH | `/api/v1/users/{user_id}/profile` |
+| users | GET | `/api/v1/users/{user_id}/preferences` |
+| users | PATCH | `/api/v1/users/{user_id}/preferences` |
+| users | GET | `/api/v1/users/profiles` ✳ (`?ids=…`; admins: names for up to 100 accounts) |
+| children | GET | `/api/v1/children` (`?sort=-created_at`; `?user_id=` for admin tools only) |
+| children | POST | `/api/v1/children` |
+| children | GET | `/api/v1/children/{id}` |
+| children | PATCH | `/api/v1/children/{id}` |
+| children | DELETE | `/api/v1/children/{id}` |
+| children | POST | `/api/v1/children/{id}/avatar/presign` ✳ |
+| children | GET | `/api/v1/children/{id}/kids` ✳ |
+| children | POST | `/api/v1/children/{id}/kids/events` ✳ |
+| children | GET | `/api/v1/children/{id}/intros` ✳ |
+| children | POST | `/api/v1/children/{id}/intros/{key}` ✳ |
+| onboarding | GET | `/api/v1/children/{id}/onboarding` |
+| onboarding | PUT | `/api/v1/children/{id}/onboarding` (all seven answers, once at the end of the chat) |
+| discover | GET | `/api/v1/children/{id}/personality` |
+| discover | POST | `/api/v1/children/{id}/personality/generation` |
+| discover | GET | `/api/v1/children/{id}/personality/generation/{job_id}` |
+| discover | POST | `/api/v1/children/{id}/personality/viewed` ✳ |
+| discover | GET | `/api/v1/children/{id}/personality/powers` ✳ |
+| grow | GET | `/api/v1/children/{id}/growth-areas` |
+| grow | PUT | `/api/v1/children/{id}/growth-areas/{area_id}` ✳ |
+| grow | POST | `/api/v1/children/{id}/growth-areas/{area_id}/generation` ✳ (body `kind`: `parent_questions`, `recommendations`) |
+| grow | GET | `/api/v1/children/{id}/growth-areas/{area_id}/generation/{job_id}` ✳ |
+| grow | GET | `/api/v1/children/{id}/growth-areas/worlds` ✳ |
+| grow | POST | `/api/v1/children/{id}/growth-areas/worlds/{world}/runs` ✳ |
+| transform | GET | `/api/v1/children/{id}/transform` |
+| transform | PATCH | `/api/v1/children/{id}/transform` ✳ |
+| transform | POST | `/api/v1/children/{id}/transform/generation` ✳ (body `kind`: `life_pathway` with `area_id`, `plan`, `event_tracker`) |
+| transform | GET | `/api/v1/children/{id}/transform/generation/{job_id}` ✳ |
+| transform | POST | `/api/v1/children/{id}/transform/photos/presign` ✳ |
+| transform | GET | `/api/v1/children/{id}/transform/quests` ✳ |
+| transform | PUT | `/api/v1/children/{id}/transform/quests/current` ✳ |
+| transform | POST | `/api/v1/children/{id}/transform/quests/log` ✳ |
+| release | GET | `/api/v1/children/{id}/observations` |
+| release | PATCH | `/api/v1/children/{id}/observations` ✳ |
+| release | POST | `/api/v1/children/{id}/observations/generation` ✳ |
+| release | GET | `/api/v1/children/{id}/observations/generation/{job_id}` ✳ |
+| children (connect, until it's built) | POST | `/api/v1/children/{id}/connect/visit` |
+| shared | POST | `/api/v1/speech/transcriptions` |
+| shared | GET | `/api/v1/downloads/apk` (signed in, parents only) |
+| shared | GET | `/api/health` |
 
 **Health** (port 8000, called by each target group directly, not routed): `GET /health` on every HTTP service.
 
@@ -1419,7 +1393,7 @@ Each `…/status` returns `{completed}`; each read-through endpoint returns exac
 | Collection | Indexes |
 |---|---|
 | `auth.auth` | `{location, _id}` unique · `{location, created_at}` (admin listing, newest first; once sharded, mongos merges the zones' sorted results) · `{location, role}` · partial `{location, is_being_deleted}` · partial `{location, is_locked}` |
-| `auth.sessions` | `{location, _id}` unique · `{location, user_id}` · `{location, family_id}` · TTL `{expires_at}` (replaces the cleanup task) |
+| `auth.sessions` | `{location, _id}` unique · `{location, user_id}` · `{location, family_id}` · TTL `{expires_at}` |
 | `auth.email_index` | `_id` · `{user_id}` · partial `{status, reserved_at}` where `reserved` |
 | `auth.allowed_emails` | `_id` |
 | `auth.deletions` | `_id` · `{requested_at}` |
@@ -1451,67 +1425,42 @@ Each `…/status` returns `{completed}`; each read-through endpoint returns exac
 | ECS execution role | Can read only that service's secret and its service-token private key |
 | ECS task role | Only that service's AWS access. For example:<br>– children: `uploads/*/*/avatar/*` only;<br>– transform: `uploads/*/*/ninety-day-plan/*` only. The two sub-prefixes don't overlap, so neither service can touch the other's objects;<br>– shared: `s3:ListBucket` and `s3:GetObject` on `app-assets/applications/android/` in the assets bucket (us-east-1), for the APK link;<br>– publishers: `sns:Publish` on **their own topic only** (7.2);<br>– consumers: their own queue. |
 | ECR repository | One image per service (`SERVICE` build argument); each ships only its own dependencies |
-| Redis RBAC user | One ElastiCache user per service (IAM auth), replacing today's shared AUTH token (9.3). Reads `authz:*`; auth also writes it. Rate-limit keys under the service's own prefix, plus the shared LLM-limit keys for generating services. |
+| Redis RBAC user | One ElastiCache user per service (IAM auth, 9.3). Reads `authz:*`; auth also writes it. Rate-limit keys under the service's own prefix, plus the shared LLM-limit keys for generating services. |
 
 ### 15.2 `services.tf` and workflows
 
-- **Runtimes:** one entry per runtime (plus the shared `otel-collector`, 15.5): `auth`, `auth-worker`, `users`, `users-worker`, `children`, `children-worker`, `onboarding`, `onboarding-worker`, `discover`, `discover-worker`, `grow`, `grow-worker`, `transform`, `transform-worker`, `release`, `release-worker` and `shared` (plus `connect` and `connect-worker` later). The existing `admin`, `backend` and `worker` entries are removed.
+- **Runtimes:** one entry per runtime (plus the shared `otel-collector`, 15.5): `auth`, `auth-worker`, `users`, `users-worker`, `children`, `children-worker`, `onboarding`, `onboarding-worker`, `discover`, `discover-worker`, `grow`, `grow-worker`, `transform`, `transform-worker`, `release`, `release-worker` and `shared` (plus `connect` and `connect-worker` later).
 - **Entry fields:** each entry has `image = null`, meaning its service's ECR repository (only the collector names a public image), and `secret_keys`, the keys of its service's secret it gets. A generating circle's HTTP runtime gets no LLM keys.
-- **Workflows:** restart and the roll-out step of deploy and promote already handle any number of services, in parallel. **Building and copying images doesn't** yet. Today there's one `backend` image and one ECR repository per environment and region, and deploy builds once.
+- **Workflows:** restart, deploy and promote handle any number of services, in parallel, with one image per service:
   - **Deploy:** a build matrix over the selected services, each `docker build --build-arg SERVICE=<name>` into **that service's** ECR repository (`<app>/<env>/<service>`). Each roll-out then uses its own image.
   - **Workers** share their service's image and repository (section 2). The matrix builds one image per service, not per runtime.
   - **Promote:** copies each selected service's image tag between that service's repositories in the two environments.
-  - **SSM manifest:** each `ecs_services` entry gains its `ecr_repository_url`, replacing the single `ecr_repository_url` parameter.
-  - **Help text:** update the `service` input descriptions, which `scripts/check-service-lists.sh` checks.
+  - **SSM manifest:** each `ecs_services` entry carries its own `ecr_repository_url`.
+  - **Help text:** the `service` input descriptions list the runtimes; `scripts/check-service-lists.sh` checks them against `services.tf`.
 - **CI:**
-  - `check.yml`'s "openapi.json up to date" and spectral steps run once per service spec (`tools/export-openapi` writes one each).
-  - The import-linter contract (section 2) and the event contract tests (7.8) are added to the backend job.
-- **New Terraform:**
+  - `check.yml`'s "OpenAPI spec up to date" and Spectral steps run once per service spec (`tools/export-openapi.py --service` writes one each).
+  - The import-linter contract (section 2) runs in the Backend Lint job; the event contract tests (7.8) run with the backend tests.
+- **Terraform:**
   - an `events` module: one SNS topic per producing service, SQS queue + DLQ per consumer subscribed to the topics it needs (raw delivery off), queue policies allowing `sqs:SendMessage` only from those topics, filter policies, alarms on DLQ depth and oldest-message age;
   - per-service ECR repositories, secrets and roles;
   - service discovery: a Cloud Map private DNS namespace per environment per region, a Cloud Map service plus a `service_registries` block for each registered ECS service (an optional `service_discovery` input on `modules/ecs-service`), and the `internal-callers` security group (13.2);
   - `modules/redis` RBAC users and user group (9.3).
 
-### 15.3 Rough cost of the split
+### 15.3 Rough cost
 
-What the split adds to today's bill in [aws-cost-estimate.md](aws-cost-estimate.md). The figures are for one region at on-demand list prices (ap-south-1, 720 h), with the same rates and traffic assumptions as that file. Confirm with the AWS Pricing Calculator before budgeting.
+The costs per environment and region are in [aws-cost-estimate.md](aws-cost-estimate.md), worked out from the code: one region at on-demand list prices (ap-south-1, 720 h). Confirm with the AWS Pricing Calculator before budgeting.
 
-**Sizing assumed:**
+**Sizing** (`runtime_sizes` in each environment's tfvars: CPU / memory × minimum tasks):
 
-| Env | Runtimes | Today |
-|---|---|---|
-| dev / sbx | 17 runtimes + 1 collector, all 256 / 512 × 1 | 4 services at 256 / 512 |
-| stg | 8 HTTP services and 8 workers at 512 / 1024 × 1; auth 512 / 1024 × 2; collector 256 / 512 × 2 | API 2, worker 1, auth 2, admin 1 |
-| prod, **HA** | 8 HTTP services at 1 vCPU / 2 GB × 2 (two, for availability); auth 2 vCPU / 4 GB × 3; 4 generating workers (discover, grow, transform, release) at 1 vCPU / 2 GB × 2; 4 other workers (auth, users, children, onboarding) at 512 / 1024 × 2; collector 512 / 1024 × 2 (it tail-samples every trace, 15.5) | API 15, worker 5, auth 3, admin 1 |
-| prod, **lean** | As HA, but **1 task per worker**. Prod runs this today (`tfvars/prod.tfvars`: `worker` and `generating-worker` desired 1) | — |
+| Tier | Runtimes | dev / sbx | stg | prod |
+|---|---|---|---|---|
+| `http` | users, children, onboarding, discover, grow, transform, release, shared | 256 / 512 × 1 | 512 / 1024 × 1 | 1 vCPU / 2 GB × 2 (two, for availability) |
+| `auth` | auth | 256 / 512 × 1 | 512 / 1024 × 2 | 2 vCPU / 4 GB × 3 |
+| `worker` | auth, users, children and onboarding workers | 256 / 512 × 1 | 512 / 1024 × 1 | 512 / 1024 × 1 |
+| `generating-worker` | discover, grow, transform and release workers | 256 / 512 × 1 | 512 / 1024 × 1 | 1 vCPU / 2 GB × 1 |
+| `collector` | `otel-collector` | 256 / 512 × 1 | 256 / 512 × 2 | 512 / 1024 × 2 (it tail-samples every trace, 15.5) |
 
-These are minimum counts; autoscaling adds tasks above them as today. Prod's HTTP capacity stays close to today's: 16 tasks of 1 vCPU across 8 services, against 15 API tasks now.
-
-**Fixed monthly increase, per environment per region:**
-
-| Item | dev | sbx | stg | prod (HA) | prod (lean) | Notes |
-|---|---|---|---|---|---|---|
-| ECS Fargate | +$131 | +$131 | +$187 | +$317 | +$93 | $168 / $168 / $355 / $1,307 / $1,083, against $37 / $37 / $168 / $990 today |
-| **Container Insights** (prod only, `enable_container_insights`) | $0 | $0 | $0 | +$105 | +$105 | Metrics grow with the service count: 12 + 25 per service, so 112 → 462 metrics at $0.30. Off in dev/sbx/stg |
-| Custom metrics (15.5) | +$5 | +$5 | +$5 | +$5 | +$5 | 20 alarm and scaling metrics at $0.30 (about $6; this table was worked out for the planned 16, about $5); everything else uses free AWS metrics or Logs Insights |
-| Cloud Map service discovery (13.2) | +$2 | +$2 | +$2 | +$3 | +$3 | Namespace (private hosted zone, $0.50) plus $0.10 per registered task a month; DNS lookups are a few cents at this volume |
-| CloudWatch alarms | +$5 | +$5 | +$8 | +$14 | +$14 | About 68 / 68 / 103 / 182 alarms, against 18 / 18 / 22 / 40 today: scaling alarms per runtime, 24 event alarms, per-runtime CPU/memory alarms in prod |
-| Secrets Manager (9 secrets instead of 1) | +$3 | +$3 | +$3 | +$3 | +$3 | $0.40 per secret. The pepper lives inside these; the service-token keys are SSM parameters (13.2), so there are no extra secrets |
-| SQS idle long polling | ≈ $0 | ≈ $0 | ≈ $0 | +$1 | ≈ $0 | Mostly inside the 1M free requests |
-| **Total** | **+$146** | **+$146** | **+$205** | **+$448** | **+$223** | |
-| Optional: SNS + SQS interface endpoints | — | — | +$37 | +$56 | +$56 | Only if the queues' traffic should avoid NAT, as the other AWS APIs already do in stg and prod |
-
-**New totals at 1K MAU:**
-
-| Env | Today | With the split |
-|---|---|---|
-| dev | $124 | **≈ $270** |
-| sbx | $124 | **≈ $270** |
-| stg | $420 | **≈ $625** (≈ $662 with endpoints) |
-| prod (HA) | $1,440 | **≈ $1,888** (≈ $1,944 with endpoints) |
-| prod (lean) | $1,440 | **≈ $1,663** (≈ $1,719 with endpoints) |
-
-With the non-prod schedule (about 7 h a day), the environment is destroyed at night and rebuilt in the afternoon (aws-cost-estimate.md), so the hourly items (Fargate, alarms, the Cloud Map registrations and the custom metrics) drop to about 7/24; only the secrets keep billing. The increase is then about +$45 for dev and sbx ((131 + 5 + 5 + 2) × 7/24 + 3) and +$62 for stg ((187 + 5 + 8 + 2) × 7/24 + 3), giving about $83 / $83 / $189.
+These are minimum counts; autoscaling adds tasks above them, up to each tier's `max_capacity`. Prod runs **1 task per worker** (lean); 2 per worker (HA) would add about $224 a month per region.
 
 **What grows with traffic (prod):**
 
@@ -1523,25 +1472,26 @@ With the non-prod schedule (about 7 h a day), the environment is destroyed at ni
 
 Unbatched SQS calls would cost about 3× the SNS + SQS row.
 
-**Not in the totals:**
-- **MongoDB Atlas** (not an AWS cost): change streams and transactions need a dedicated cluster, M10 or larger, at around $57 a month per cluster. Every environment needs one; it's already planned in DB-01.
-- **Valkey:** every request now reads `authz:{user_id}`. The current `cache.t4g.medium` × 2 is enough at first. Move prod to `cache.r7g.large` (about +$165 a month) around 10M MAU, or earlier if CPU credits run low.
-- **ECR:** 9 repositories instead of 1, about $2 a month with lifecycle policies.
-- **Logs:** volume follows requests rather than service count, so it changes little.
+**Also worth knowing:**
+- **MongoDB Atlas** (not an AWS cost): change streams and transactions need a dedicated cluster, M10 or larger, at around $57 a month per cluster. Every environment needs one; it's planned in DB-01.
+- **Valkey:** every request reads `authz:{user_id}`. Prod's `cache.t4g.medium` × 2 is enough at first. Move prod to `cache.r7g.large` (about +$165 a month) around 10M MAU, or earlier if CPU credits run low.
+- **Optional SNS + SQS interface endpoints:** about +$37 a month in stg and +$56 in prod, per region, only if the queues' traffic should avoid NAT, as the other AWS APIs already do in stg and prod.
+- **Logs:** volume follows requests rather than service count.
 
 **Where the money goes:**
-- **Extra Fargate tasks** are the largest increase. In prod, the choice between HA and lean workers alone is $224 a month per region. Lean is fine for workers, because SQS holds messages while a task is replaced.
-- **Container Insights** is the second largest in prod and is easy to miss. It's already off in dev, sbx and stg (`enable_container_insights = false`): ECS still publishes the free per-service `CPUUtilization` and `MemoryUtilization` metrics that autoscaling, alarms and the dashboard use.
+- **Fargate tasks** are the largest cost: $1,083 of prod's $1,704 a month at 1K MAU. Lean is fine for workers, because SQS holds messages while a task is replaced.
+- **Container Insights** is on in prod only (`enable_container_insights`), and its metrics grow with the runtime count. In dev, sbx and stg, ECS still publishes the free per-service `CPUUtilization` and `MemoryUtilization` metrics that autoscaling, alarms and the dashboard use.
 - **The event system itself** costs little until about 10M MAU.
-- **Every extra prod region** repeats the fixed increase: about +$448 (HA) or +$223 (lean).
+- **Every extra prod region** repeats the per-region costs.
+- **The non-prod schedule** (about 7 h a day) destroys dev, sbx and stg at night and rebuilds them in the afternoon, so their hourly items cost about 7/24 as much ([aws-cost-estimate.md](aws-cost-estimate.md), "Scheduled non-prod environments").
 
 ### 15.4 Local development
 
-`APP_COMPONENT=all` disappears. A `docker-compose.yml` runs every runtime, plus MongoDB (as a replica set, which change streams and transactions require), Valkey and Moto (SNS, SQS and S3), with seeded test data. Without it, every local change needs 17 processes started by hand.
+A `docker-compose.yml` runs every runtime, plus MongoDB (as a replica set, which change streams and transactions require), Valkey and Moto (SNS, SQS and S3), with seeded test data. Without it, every local change needs 17 processes started by hand.
 
 ### 15.5 Tracing and metrics
 
-**Today:** the backend has **no OpenTelemetry or X-Ray instrumentation**. The ADOT sidecar was therefore removed from every environment (`enable_adot_sidecar = false`): AWS's default collector config only *forwards* what the app sends it. ECS already publishes per-service CPU and memory metrics (`AWS/ECS`; Container Insights adds task-level ones in prod), and logs go to CloudWatch Logs. With many services and events, tracing becomes worth having, and this is the plan for it.
+Every service is instrumented with OpenTelemetry (`common.telemetry`) and sends its traces to a shared collector, which exports them to X-Ray. No task has an ADOT sidecar (`enable_adot_sidecar` defaults to `false` in `modules/ecs-service`). ECS publishes per-service CPU and memory metrics (`AWS/ECS`; Container Insights adds task-level ones in prod), and logs go to CloudWatch Logs.
 
 **1. Instrument once, in `common.telemetry`**, so every service gets it by importing one module:
 
@@ -1566,14 +1516,14 @@ Unbatched SQS calls would cost about 3× the SNS + SQS row.
 
 | Option | How | Cost shape | Use it when |
 |---|---|---|---|
-| **Shared collector** (recommended) | One small ADOT collector ECS service per environment per region (1 task in dev/sbx, 2 in stg/prod for availability), reached at `otel-collector.{app}-{env}.internal:4318` through Cloud Map DNS (13.2), on OTLP/HTTP. Apps export OTLP traces to it, and it exports them to X-Ray. Scaling and alarm metrics don't go through it (safeguard 1 under step 5). | A few small tasks per environment per region, whatever the number of app tasks | Default. The collector also does **tail sampling**: keep 100% of error and slow traces, and a small share of the rest. Only a collector can decide that after seeing the whole trace. |
+| **Shared collector** (used) | One small ADOT collector ECS service per environment per region (1 task in dev/sbx, 2 in stg/prod for availability), reached at `otel-collector.{app}-{env}.internal:4318` through Cloud Map DNS (13.2), on OTLP/HTTP. Apps export OTLP traces to it, and it exports them to X-Ray. Scaling and alarm metrics don't go through it (safeguard 1 under step 5). | A few small tasks per environment per region, whatever the number of app tasks | Default. The collector also does **tail sampling**: keep 100% of error and slow traces, and a small share of the rest. Only a collector can decide that after seeing the whole trace. |
 | Direct OTLP to AWS | Apps send OTLP straight to the X-Ray / CloudWatch OTLP endpoints (signed with the task role), with no collector | Nothing to run | Fine where head sampling (decided at the start of a request) is enough. **Check current OTLP-endpoint support in each region before choosing it.** |
-| ~~Sidecar in every task~~ | — | 256 CPU / 512 MiB in **every** task, so it grows with task count | Don't. That's why it was removed. |
+| ~~Sidecar in every task~~ | — | 256 CPU / 512 MiB in **every** task, so it grows with task count | Don't (decision 17). |
 
 **4. Sampling:**
 - **The SDK sends every trace to the collector** (100% head sampling), and the **collector decides** (tail sampling): it keeps every error and slow trace, plus `xray_default_sampling_rate` of the rest (5% non-prod, 1% prod). Sampling in the SDK as well would drop most error traces before the collector could see them.
-- **Cost:** what reaches X-Ray is about the same 1% plus the error and slow traces, so the X-Ray figures below hold. The collector does more work: plan **2 × 512 / 1024** in prod, scaling on CPU, instead of 256 / 512.
-- This replaces today's X-Ray error rule, which only works when X-Ray decides the sampling itself.
+- **Cost:** what reaches X-Ray is about the same 1% plus the error and slow traces, so the X-Ray figures in 15.3 hold. The collector does more work: prod runs it at **2 × 512 / 1024**, scaling on CPU.
+- No X-Ray sampling rule is used: one applies only when X-Ray decides the sampling itself.
 
 **5. Metrics:** publish a custom metric **only when an alarm or a scaling policy needs it**. Each one costs $0.30 a month per distinct label combination, and AWS already publishes most of what's needed for free.
 
@@ -1608,8 +1558,8 @@ A query costs $0.005 per GB scanned, so a weekly report over a month of prod log
 **Scaling and alarm safeguards:**
 
 1. **Scaling and alarm metrics bypass the collector.** The collector carries traces only, so if it's down you lose traces, not scaling or alerts.
-   - Services call `PutMetricData` themselves, batched once a minute, as `worker.py` does today. That costs about $0.01 per 1,000 calls: cents a month per publisher.
-   - Each task role gets `cloudwatch:PutMetricData`, restricted to its own namespace with the `cloudwatch:namespace` condition, as the worker's role is today.
+   - Services call `PutMetricData` themselves, batched once a minute. That costs about $0.01 per 1,000 calls: cents a month per publisher.
+   - Each task role gets `cloudwatch:PutMetricData`, restricted to its own namespace with the `cloudwatch:namespace` condition.
    - **`PendingJobCount` is published by one leader per region in the circle's HTTP service** (a per-region Valkey lock: `SET NX` with a 2-minute expiry, renewed by the leader), not by its workers. The HTTP service creates the jobs, so the count keeps arriving when every worker has crashed. That's the OBS-03 fix.
    - **The outbox-age metric is published by the relay** in the worker. If the relay dies, the metric stops, and safeguard 3 catches that.
 2. **SQS metric gaps.**
@@ -1619,7 +1569,7 @@ A query costs $0.005 per GB scanned, so a weekly report over a month of prod log
    - Dead consumers are caught by the `ApproximateAgeOfOldestMessage` alarm. A message arriving makes the queue active again, so its age is reported and keeps growing.
 3. **Missing-metric alarms**, so a silent publisher isn't mistaken for an idle one:
    - **Outbox stale:** the alarm on the oldest unpublished `outbox` row uses **`treat_missing_data = "breaching"`**. A dead relay then alarms after 10 minutes without data. A healthy relay publishes `0` every minute, even when it's idle.
-   - **Pending jobs missing:** one alarm per generating service on the `SampleCount` of `PendingJobCount`, `< 1` for 10 minutes, with `treat_missing_data = "breaching"`. That's 4 extra alarms, about $0.40 a month, within the rounding of 15.3.
+   - **Pending jobs missing:** one alarm per generating service on the `SampleCount` of `PendingJobCount`, `< 1` for 10 minutes, with `treat_missing_data = "breaching"`. That's 4 extra alarms, about $0.40 a month.
    - Both are on in stg and prod, where alarms are enabled. Scaling keeps working without them; they only say that a signal it depends on has stopped.
 4. **SQS-depth scaling for consumers:**
    - **Step scaling** on `ApproximateNumberOfMessagesVisible` for each worker's queue, with `ApproximateAgeOfOldestMessage` as a second scale-out trigger.
@@ -1641,149 +1591,149 @@ A query costs $0.005 per GB scanned, so a weekly report over a month of prod log
 
 ---
 
-## 16. Repository layout and build order
+## 16. Repository layout
 
-The whole repository after the split. **[new]** is added, **[changed]** is edited, **[removed]** is deleted; anything unmarked stays as it is. Connect gets no folder until it has data of its own (13.4).
+The repository, by area. Connect gets no folder until it has data of its own (13.4).
 
 ```text
 buddy-app/
 ├── backend/
-│   ├── common/                          [new]  the protocol layer, versioned and pinned by each service (section 2)
+│   ├── common/                                 the protocol layer: the buddy-common package, pinned by each service (section 2)
 │   │   ├── authz.py                            JWT verify (JWT_PUBLIC_KEYS), authz cache with 30 s local fallback, require(), require_self_or() as FastAPI deps (9.3, 11.2)
 │   │   ├── permissions.py                      role → permission table (11.2)
 │   │   ├── audit.py                            audit events written by the permission check (11.3)
 │   │   ├── routers.py                          deny-by-default router: refuses a route without a policy (11.2)
-│   │   ├── events/                             outbox, relay (own-region rows), SNS publisher, SQS consumer, opt-in inbox (7.3)
+│   │   ├── events/                             outbox store and relay (own-region rows), envelope, SNS publisher, SQS consumer, opt-in inbox (7.3)
 │   │   │   ├── catalogue.json                  producer, consumers and schema of every event (7.6); also read by modules/events
+│   │   │   ├── catalogue.py, schemas.py        load the catalogue and validate payloads against the schemas
 │   │   │   ├── topology.py                     topics, queues and filter policies derived from the catalogue (7.2); creates them in local Moto
 │   │   │   ├── testing.py                      contract and replay-twice harnesses (7.4, 7.8)
 │   │   │   └── schemas/                        versioned JSON Schemas, e.g. child.changed.v1.json (7.8)
-│   │   ├── generation/                         [extra: discover, grow, transform, release]  job model and queue, LLM client, per-user hourly LLM limit, prompt helper (8)
+│   │   ├── generation/                         [extra: generation; discover, grow, transform, release] (8)
+│   │   │   ├── jobs.py                         the job model and queue
+│   │   │   ├── llm.py, llm_limit.py            the LLM client and the per-user hourly LLM limit
+│   │   │   ├── prompts.py, fit.py              server-side prompt building; clipping LLM text that is longer than the schema allows
+│   │   │   └── switch.py                       reads the generation kill switch (infra-live-backend generation_switch.tf)
 │   │   ├── deletion.py                         PARTICIPANTS for the deletion saga (10.3)
 │   │   ├── models.py                           child_access, *_inputs and jobs: validators, section-14 indexes, copy builders from events, the unlock check (4.1, 12.4)
+│   │   ├── mongo.py                            the MongoDB client: transactions read a majority-committed snapshot
+│   │   ├── index_builds.py                     index builds off the startup path (DB-03)
+│   │   ├── serve.py                            python -m common.serve <service>: public app on 8000, internal app on 8001 (13.2)
 │   │   ├── internal_client.py                  service tokens, Cloud Map DNS client: random IP, retry once, 30 s keep-alive (13.2)
+│   │   ├── cookies.py, origin.py               session cookie names; telling browser requests apart and refusing cross-site writes (AUTH-05)
+│   │   ├── body_limit.py                       a cap on request bodies before the app reads them
+│   │   ├── cache_control.py                    Cache-Control: no-store on every response that sets none
+│   │   ├── validation.py                       422 responses that don't echo the submitted values (PRIV-01)
 │   │   ├── telemetry.py                        OpenTelemetry setup, trace context in events (15.5)
-│   │   ├── metrics.py                          PutMetricData for the 20 alarm and scaling metrics (15.5)
-│   │   ├── uploads.py                          [extra: children, transform]  presign, key prefixes, HeadObject check with the 5 MB limit (from today's services/s3_uploads.py)
+│   │   ├── metrics.py                          PutMetricData for the alarm and scaling metrics (15.5)
+│   │   ├── heartbeat.py                        a worker's heartbeat file for its container health check (APP-06)
+│   │   ├── uploads.py                          [extra: uploads; children, transform]  presign, key prefixes, HeadObject check with the 5 MB limit
+│   │   ├── upload_tracking.py                  photos no document points at, swept by the service's worker
 │   │   ├── regions.py                          location ↔ region ↔ Atlas zone lookups and locations_for_region: workers and relays scope by region (4.1, 7.3)
 │   │   ├── regions_data.py                     [generated by scripts/sync-routing.mjs from shared/routing.json; don't edit]
-│   │   ├── limiter.py                          moving-window rate limits (limits.aio) in Valkey, as FastAPI dependencies per_ip / per_user (from today's app/limiter.py)
+│   │   ├── valkey.py                           Valkey clients that sign in with an IAM token, one RBAC user per service (9.3)
+│   │   ├── limiter.py                          moving-window rate limits (limits.aio) in Valkey, as FastAPI dependencies per_ip / per_user
 │   │   ├── logging.py                          JSON logs with trace_id and request_id (15.5)
 │   │   ├── settings_base.py                    settings every service shares
+│   │   ├── pyproject.toml                      the package's version, dependencies and extras ([generation], [uploads])
 │   │   └── tests/
 │   │
-│   ├── auth/                            [new]  public: register, login, google, refresh, logout(-all), me, account, accounts, allowed-emails
+│   ├── auth/                                   public: register, login, google, refresh, logout(-all), me, account, accounts, allowed-emails
 │   │   ├── emails.py                           normalise() and the HMAC key (6.3): only auth handles emails
-│   │   ├── countries.py                        resolve_region and the blocked-country check (from today's app/routing.py): only registration resolves a location
+│   │   ├── countries.py                        resolve_region and the blocked-country check: only registration resolves a location
 │   │   ├── countries_data.py                   [generated by scripts/sync-routing.mjs: COUNTRY_TO_REGION, BLOCKED_COUNTRIES; don't edit]
-│   │   ├── app/                                routers, models, store.py (auth database and indexes, section 14), internal router (port 8001)
+│   │   ├── app/                                main.py (public and internal apps), store.py (auth database and indexes, section 14), registration, sessions,
+│   │   │                                       tokens, google, admin, authz_cache and authz_stream, deletion, reaper, throttle, audit
 │   │   ├── worker.py                           authz change stream, deletion saga, reservation reaper, outbox relay; publishes user.deletion_requested, consumes user.data_deleted
 │   │   ├── promote_admin.py                    first admin per environment: python -m auth.promote_admin --user-id <uuid> (11.4)
+│   │   ├── seed.py                             the local allow-list: python -m auth.seed (local stack only)
 │   │   ├── tests/                              route-policy test, ownership matrix, event contract tests
-│   │   └── requirements.txt
-│   ├── users/                           [new]  profile, preferences, batch profile lookup; internal PUT/DELETE for the saga
+│   │   └── requirements.txt                    one buddy-common==X.Y.Z pin, plus the service's own packages
+│   ├── users/                                  profile, preferences, batch profile lookup; internal PUT/DELETE for the saga
 │   │   └── app/  worker.py  tests/  requirements.txt
-│   ├── children/                        [new]  children, avatar presign, Connect visit (until connect exists); internal read-through
+│   ├── children/                               children, avatar presign, Connect visit (until connect exists); internal read-through
 │   │   └── app/  worker.py  tests/  requirements.txt      worker also runs the 30-day purge (10.2)
-│   ├── onboarding/                      [new]  the conversation (PUT once at the end); internal status and answers
+│   ├── onboarding/                             the conversation (PUT once at the end); internal status and answers
 │   │   └── app/  worker.py  tests/  requirements.txt      no app/generation.py: onboarding calls no LLM
-│   ├── discover/                        [new]  personality, generation, viewed; internal status and summary
+│   ├── discover/                               personality, generation, viewed; internal status and summary
 │   │   └── app/ (with generation.py)  worker.py  tests/  requirements.txt
-│   ├── grow/                            [new]  growth areas, two generation kinds, worlds; internal status and areas
+│   ├── grow/                                   growth areas, two generation kinds, worlds; internal status and areas
 │   │   └── app/ (with generation.py)  worker.py  tests/  requirements.txt
-│   ├── transform/                       [new]  Life Pathway, 90-day plan, photos; internal status
+│   ├── transform/                              Life Pathway, 90-day plan, photos; internal status
 │   │   └── app/ (with generation.py)  worker.py  tests/  requirements.txt
-│   ├── release/                         [new]  observations; internal status
+│   ├── release/                                observations; internal status
 │   │   └── app/ (with generation.py)  worker.py  tests/  requirements.txt
-│   ├── shared/                        [new]  speech-to-text, APK link, /api/health; no database, no worker
+│   ├── shared/                                 speech-to-text, APK link, /api/health; no database, no worker
 │   │   └── app/  tests/  requirements.txt
 │   │
-│   ├── app/                             [removed]  today's single FastAPI app; its code moves into common/ and the services above
-│   ├── worker.py                        [removed]  today's shared jobs worker; each service has its own worker.py
-│   ├── tests/                           [removed]  today's tests, rewritten into each service's tests/ and common/tests/
 │   ├── tools/
-│   │   ├── export-openapi.py            [changed]  writes one spec per service: openapi/<service>.json
-│   │   ├── import_contracts.py          [new]      generates the import-linter contracts from the services in the tree and runs lint-imports
-│   │   ├── services.py                  [new]      the backend services, found from the tree, so CI and check.sh keep no list
-│   │   ├── atlas_zone_ranges.py         [changed]  Global Cluster zones (section 14): imports ATLAS_ZONE_FOR_REGION and REGION_TO_LOCATIONS from common.regions instead of app.routing, and lists each service's sharded collections itself instead of reading app.models
+│   │   ├── export-openapi.py                   writes one spec per service: openapi/<service>.json
+│   │   ├── import_contracts.py                 generates the import-linter contracts from the services in the tree and runs lint-imports
+│   │   ├── services.py                         the backend services, found from the tree, so CI and check.sh keep no list
+│   │   ├── atlas_zone_ranges.py                Global Cluster zones (section 14): imports ATLAS_ZONE_FOR_REGION and REGION_TO_LOCATIONS from common.regions, and lists each service's sharded collections
 │   │   └── tests/
-│   ├── openapi/                         [new]  auth.json, users.json, children.json, … (replaces the root openapi.json)
-│   ├── Dockerfile                       [changed]  --build-arg SERVICE=<name>; installs the pinned common version (with that service's extras) plus that service only
-│   ├── pyproject.toml                   [changed]  no import-linter contracts written here: tools/import_contracts.py generates them (services import only common, section 2); common published as a versioned package with optional extras ([generation], [uploads])
-│   └── requirements*.txt                [changed]  split: common, then each service's own requirements.txt
+│   ├── openapi/                                auth.json, users.json, children.json, …, shared.json: one committed spec per service
+│   ├── Dockerfile                              --build-arg SERVICE=<name>; installs the buddy-common wheel (with that service's extras) plus that service only
+│   ├── pyproject.toml                          tool settings; no import-linter contracts written here: tools/import_contracts.py generates them (services import only common, section 2)
+│   └── requirements-{dev,test,lint,security}.txt   tooling; each service's runtime packages are in its own requirements.txt
 │
-├── openapi.json                         [removed]  replaced by backend/openapi/<service>.json
-├── docker-compose.yml                   [changed]  every runtime, MongoDB as a replica set, Valkey, Moto (SNS, SQS, S3), seeded data (15.4)
+├── docker-compose.yml                          MongoDB as a replica set, Valkey, Moto (SNS, SQS, S3), the nginx gateway, the web frontend, and every service and worker (15.4)
 │
 ├── modules/
-│   ├── alb/                             [changed]  allow no catch-all target, with a fixed 404 at priority 50000 (13.1)
-│   ├── ecs-service/                     [changed]  optional service_discovery input (Cloud Map registration), internal port 8001
-│   ├── redis/                           [changed]  RBAC: user group and one ElastiCache user per service with IAM auth, instead of auth_token (9.3)
-│   ├── network/                                    unchanged (optional SNS/SQS interface endpoints are a variable, 15.3)
-│   └── events/                          [new]  SNS topic per producer, SQS queue + DLQ per consumer, filter policies, DLQ and age alarms (7.2)
+│   ├── alb/                                    no catch-all target allowed, with a fixed 404 at priority 50000 (13.1)
+│   ├── ecs-service/                            optional service_discovery input (Cloud Map registration), internal port 8001
+│   ├── redis/                                  RBAC: user group and one ElastiCache user per service with IAM auth (9.3)
+│   ├── network/                                VPC, subnets, NAT; S3 gateway endpoint, and ECR, Secrets Manager, Logs and X-Ray interface endpoints when there is more than one NAT gateway
+│   └── events/                                 SNS topic per producer, SQS queue + DLQ per consumer, filter policies, DLQ and age alarms (7.2)
 │
 ├── infra-live-backend/terraform/
-│   ├── services.tf                      [changed]  one entry per runtime (17 + otel-collector), with image = null (its service's ECR repository) and secret_keys
-│   ├── ecs.tf                           [changed]  per-service execution and task roles
-│   ├── ecr.tf                           [changed]  one repository per service
-│   ├── secrets.tf                       [changed]  one secret per service; auth's also holds the user JWT key and the pepper
-│   ├── service_tokens.tf                [new]      service-token keys: each service's private-key SSM parameter (INTERNAL_SIGNING_KEY) and the public-key map (INTERNAL_PUBLIC_KEYS, 13.2)
-│   ├── otel_collector.tf                [new]      the shared OpenTelemetry collector's config (15.5)
-│   ├── generation_switch.tf             [new]      the generation kill switch: one SSM parameter the generating services read
-│   ├── dns_internal.tf                             unchanged: the Route 53 record CloudFront uses to reach the ALB
-│   ├── iam.tf                           [changed]  per-service policies: S3 prefixes, sns:Publish, own queue, cloudwatch:PutMetricData by namespace
-│   ├── alb.tf                           [changed]  the rules in 13.1; no catch-all
-│   ├── elasticache.tf                   [changed]  RBAC users instead of REDIS_AUTH_TOKEN
-│   ├── events.tf                        [new]      modules/events instance per region
-│   ├── service_discovery.tf             [new]      Cloud Map private DNS namespace and the internal-callers security group (13.2)
-│   ├── cloudwatch.tf                    [changed]  event, outbox, missing-metric and per-runtime alarms (15.5)
-│   ├── ssm_write.tf                     [changed]  ecs_services manifest with each service's ecr_repository_url
-│   └── tests/stack.tftest.hcl           [changed]
+│   ├── services.tf                             one entry per runtime (17 + otel-collector), with image = null (its service's ECR repository) and secret_keys
+│   ├── ecs.tf                                  per-service execution and task roles
+│   ├── ecr.tf                                  one repository per service
+│   ├── secrets.tf                              one secret per service; auth's also holds the user JWT key, the Google client ID and the email HMAC pepper
+│   ├── service_tokens.tf                       service-token keys: each service's private-key SSM parameter (INTERNAL_SIGNING_KEY) and the public-key map (INTERNAL_PUBLIC_KEYS, 13.2)
+│   ├── service-token-versions.json             each service's token-key version, bumped to rotate it
+│   ├── otel_collector.tf                       the shared OpenTelemetry collector's config (15.5)
+│   ├── generation_switch.tf                    the generation kill switch: one SSM parameter the generating services read
+│   ├── dns_internal.tf                         the Route 53 record CloudFront uses to reach the ALB
+│   ├── iam.tf                                  per-service policies: S3 prefixes, sns:Publish, own queue, cloudwatch:PutMetricData by namespace
+│   ├── alb.tf                                  the rules in 13.1; no catch-all
+│   ├── elasticache.tf                          RBAC users, one per service
+│   ├── events.tf                               the modules/events instance for this region
+│   ├── service_discovery.tf                    Cloud Map private DNS namespace and the internal-callers security group (13.2)
+│   ├── security_groups.tf                      one task security group per runtime
+│   ├── atlas.tf                                the Atlas PrivateLink endpoint in stg and prod (DEC-02)
+│   ├── vpc.tf, s3.tf, security.tf              the network module, the uploads bucket's settings, GuardDuty
+│   ├── cloudwatch.tf                           event, outbox, missing-metric and per-runtime alarms (15.5)
+│   ├── ssm_write.tf                            ecs_services manifest with each service's ecr_repository_url
+│   ├── tfvars/                                 dev, sbx, stg, prod
+│   └── tests/                                  stack.tftest.hcl, and envs/ with one test file per environment
 │
-├── infra-live-edge/                            unchanged: the JWT validator's paths stay the same (13.1)
-├── infra-live-frontend/, infra-live-scheduler/ unchanged
+├── infra-live-edge/                            the JWT validator's paths (13.1)
+├── infra-live-frontend/, infra-live-scheduler/
 │
 ├── .github/workflows/
-│   ├── deploy-live-backend.yml          [changed]  build matrix: one image per selected service into its own repository (15.2)
-│   ├── promote-live-backend.yml         [changed]  copy each service's image between its repositories
-│   ├── restart-live-backend.yml         [changed]  service help text only
-│   └── check.yml                        [changed]  per-service OpenAPI and spectral, import-linter, event contract tests, replay-twice test
+│   ├── terraform-live-backend.yml              plans and applies the backend stack, one region per run
+│   ├── deploy-live-backend.yml                 build matrix: one image per selected service into its own repository (15.2)
+│   ├── promote-live-backend.yml                copy each service's image between its repositories
+│   ├── restart-live-backend.yml                the services in its help text
+│   └── check.yml                               per-service OpenAPI and Spectral, import-linter, the service tests (with the event contract and replay-twice tests)
 ├── scripts/
-│   ├── ecs-services.sh                  [changed]  per-service repository URLs from the SSM manifest
-│   ├── sync-routing.mjs                 [changed]  writes backend/common/regions_data.py and backend/auth/countries_data.py instead of backend/app/routing_data.py; the frontend files it generates are unchanged; CI's --check covers the new outputs
-│   └── check-service-lists.sh           [changed]  the new runtime names
-├── check.sh                             [changed]  mirrors check.yml
-├── shared/routing.json                         unchanged
+│   ├── ecs-services.sh                         per-service repository URLs from the SSM manifest
+│   ├── sync-routing.mjs                        writes backend/common/regions_data.py, backend/auth/countries_data.py and the frontends' copies; CI's --check covers them
+│   └── check-service-lists.sh                  the service names in the workflows' help text match services.tf
+├── check.sh                                    mirrors check.yml
+├── shared/routing.json                         regions, locations and served_from: the source for sync-routing.mjs
 │
-├── frontend/  (web)                     [changed]
+├── frontend/  (web)
 │   └── src/
-│       ├── api/                         [changed]  a generated client per service spec, replacing the hand-written client.ts calls
-│       ├── lib/*Prompt.ts, prompts.ts   [removed]  prompts are built by the services (8)
-│       ├── components/onboarding/RecommendationsPhase.tsx, ChildActivityGame.tsx  [removed]  unused (8)
-│       ├── components/shared/PersonalityAnalysis.tsx  [changed]  adaptAiPersonalityToViewModel removed; the server builds the view model
-│       ├── pages/                       [changed]  each circle calls its own service (step 7)
-│       ├── pages/AccountSettings.tsx    [new]      profile editing and "Sign out of all devices"
-│       └── lib/AuthContext.tsx, hooks/useStartOver.ts  [changed]  no last_visited_path writes
+│       ├── api/                                generated/ (one client per service spec) and a module per area: account, children, discover, …
+│       ├── pages/                              each circle calls its own service; PersonalityProfile.tsx shows the view model discover builds
+│       └── pages/AccountSettings.tsx           profile editing and "Sign out of all devices"
 │
-└── frontend-app/  (React Native)        [changed]  the same changes as frontend/: generated clients, no prompt builders,
-                                                  new AccountSettings screen, admin role control, circle screens on their services
+└── frontend-app/  (React Native)               the same as frontend/: src/api/generated clients, no prompt builders,
+                                                screens/AccountSettings.tsx, admin role control, circle screens on their services
 ```
-
-**Build order:**
-
-| Step | What | Done when |
-|---|---|---|
-| **0. Platform** | Dedicated Atlas cluster (M10+), the `modules/alb` no-catch-all change (13.1), the Cloud Map namespace, service registrations and `internal-callers` group (13.2), Redis RBAC users (9.3), the shared OpenTelemetry collector (15.5), the `events` Terraform module, per-service ECR repositories, secrets and roles, per-service image builds in the workflows (15.2), the pepper, docker-compose | A hello-world service builds its own image, deploys, and can publish and consume an event in dev |
-| **1. `common`** | The protocol layer only (section 2), versioned: auth deps, permissions, audit, events (outbox, relay, opt-in inbox, schemas, contract test harness, replay-twice test), generation, internal client, telemetry | Unit- and contract-tested on its own |
-| **2. auth + users** | Sections 5, 6, 9, 10.1 and 11; `auth-worker` with change stream and reaper | Login, register, Google sign-in, refresh rotation, lock, allow-list, profiles; route-policy and ownership test matrices pass |
-| **3. children** | The child and progress; `child.changed` / `child.deleted`; soft delete and purge | Home lists children with progress, from one query |
-| **4. onboarding, discover** | Each with its database and events; discover with server-side generation. Discover consumes onboarding's events. | Completing the conversation makes Discover's personality appear without the browser building prompts |
-| **5. grow, transform, release** | Same pattern, with their local copies | Each page loads with one request; `/llm/invoke` is gone |
-| **6. shared** | Speech and downloads | Voice input works in every circle |
-| **7. Web and mobile clients** | `frontend` (web) and `frontend-app` (React Native) move to the new API, alongside steps 2–6 rather than after them:<br>– a generated client per service spec. Errors carry `detail.code` (`circle_locked`, `child_not_found`, `llm_limit`, …), so the clients match on codes, not message text;<br>– **register:** `full_name` → `first_name` (required), `middle_name`, `last_name`, and three optional address lines; **login:** handle `429 too_many_attempts`;<br>– **preferences:** `/user/preferences` → `/users/me/preferences`, with `tts_enabled` only;<br>– `DELETE /user/me` → `DELETE /auth/account`; the name from `/auth/me` (`full_name`) → `GET /users/me/profile`;<br>– admin screens (`AdminAllowedEmails.tsx`, `Admin.tsx`) → `/auth/accounts…` and `/auth/allowed-emails…`; finding an account or checking one email uses `POST …/search` with the email in the body (never in a URL), and removing an entry uses its `key`;<br>– **new on the admin screen:** a role control (parent / admin) per account → `PATCH /auth/accounts/{id}/role`, refusing the last admin; names in the account list come from one `GET /users/profiles?ids=…` per page of accounts, not one call per account (today `full_name` is on the account itself);<br>– **new profile screen** in account settings: edit first, middle and last name and the three address lines → `GET` / `PATCH /users/me/profile`. The header and welcome screens read the first name from the same profile, replacing `user.full_name` from `/auth/me`;<br>– **new in account settings:** a "Sign out of all devices" button → `POST /auth/logout-all`, then back to the sign-in screen;<br>– `/jobs` and `InvokeLLM` → per-circle `…/generation`; the clients send no prompts and do no write-back, so `useJob`'s enqueue payload and the `*Prompt.ts` builders go;<br>– **onboarding (conversational chat):** answers stay in the app during the chat, as today. At the end, one `PUT …/onboarding` with all seven replaces the single `Child.update` with the trait fields, `onboarding_phase` and `onboarding_completed`. `GET …/onboarding` tells the app whether the chat is already done;<br>– **discover (Personality Journey and Profile):** read `GET …/personality` and show its `status`. The apps **no longer start the personality job** after the chat (discover does it on `onboarding.conversation_completed`), no longer adapt the result (`adaptAiPersonalityToViewModel` goes), and no longer save it with `Child.update`. `POST …/personality/generation` is used only for the retry button after a failure, and when the page opens with `not_started`. When the parent passes the reveal splash, the app calls `POST …/personality/viewed` instead of `markProgress('discover_completed')`;<br>– **grow (Growth Areas):** `completedGrowthAreas.list` / `append` → `GET …/growth-areas` / `PUT …/growth-areas/{area_id}`. Questions and recommendations come from `POST …/{area_id}/generation` with a `kind`, with no `pending_recommendations` step to finalise. `completedGrowthAreas.clear` is deleted;<br>– **transform (Life Pathway and 90-day plan):** one `GET …/transform` replaces `ninetyDayPlan.get` plus the growth-areas list. Life Pathway milestones come from `POST …/transform/generation` with `kind: "life_pathway"` and an `area_id`; the plan and event tracker use `kind: "plan"` / `"event_tracker"`. `PATCH …/transform` and `…/transform/photos/presign` replace the `/user/ninety-day-plan` calls, sending photo **keys**. The page no longer marks `transform_visited`;<br>– **release (Observations):** `GET` / `PATCH …/observations` replace `/user/observations`. "Start tracking" sends only `watching` and `span`. Patterns come from `POST …/observations/generation`, with no client promote step;<br>– **connect:** the Connect page calls `POST …/connect/visit` (served by children for now) instead of `markProgress('connect_visited')`;<br>– `POST …/progress/{flag}` → `…/personality/viewed` for discover, nothing for grow, transform and release (the server derives completion), `…/connect/visit` for connect; `onboarding_completed` reads (e.g. `ChildCard`) → `progress.conversation`;<br>– **children and Home:** `PATCH /children/{id}` sends only profile fields (name, age, gender, school, avatar), with no onboarding, personality or progress fields. Home reads `progress.{profile, conversation, discover, grow, transform, release, connect}` instead of the old flag fields. Remove every `markProgress(...)` call;<br>– **generation, every circle:** poll `GET …/generation/{job_id}` on the circle's own path; handle `429 llm_limit` and `409 already_generated`;<br>– **transform photos:** `GET` returns `{key, url}` per photo; to add one, PATCH the existing keys plus the new one;<br>– `-created_date` sort → `-created_at`; `avatar_url` stays in responses, but after an upload the client PATCHes the `avatar_key` from avatar/presign instead of the URL;<br>– `/audio/transcribe` → `/speech/transcriptions`.<br>Delete the prompt builders (`*Prompt.ts`), `RecommendationsPhase.tsx`, `ChildActivityGame.tsx` and the `last_visited_path` writes. | Both clients pass their tests against the new services in dev, with no call to a removed path. **Fresh deployment:** nothing is running today, so there are no old app versions or users to keep working. The first public mobile build is the new one, published together with the backend; no compatibility with today's API is needed. |
-| **8. Deletion** | 10.2 and 10.3 end to end, with a deletion-age alert | Killing any service mid-deletion still converges after a restart (test it) |
-| **9. Global Cluster** (DB-01's later stage) | Shard per section 14 and map zones | Writes land in the user's zone; login is still two point reads |
-| **Later: connect** | Its own service and database from the start | — |
 
 ---
 
@@ -1811,13 +1761,12 @@ buddy-app/
 
 ## 18. Risks
 
-- **Distributed-system complexity:** 17 runtimes, 8 databases (9 with connect), an event bus and internal auth. Everything in section 16's step 0–1 (compose, contract tests, tracing) exists to keep that manageable. Build it before the circles.
+- **Distributed-system complexity:** 17 runtimes, 8 databases (9 with connect), an event bus and internal auth. Local compose (15.4), contract tests (7.8) and tracing (15.5) keep that manageable.
 - **Eventual consistency:** local copies lag by up to a few seconds. Read-through covers missing copies, and "confirm before deny" covers stale ones, so a parent never sees a wrong "locked" or "not found" (7.5, 12.4). Pages must still tolerate a "generating…" state, which they already do.
 - **Event schema drift with parallel deploys:** additive-only changes, versioned schemas and contract tests in CI (7.8).
 - **Stuck events:** alarm on DLQ depth, oldest-message age and stale `outbox` rows. A message in a DLQ means some copy is wrong until it's redriven.
 - **Duplicated personal data in local copies:** keep payloads minimal (7.6). Copies are deleted on `child.deleted` and `user.deletion_requested`, and the deletion saga waits for every service.
-- **Two clients to move:** the web app and the React Native app both change almost every API call (16, step 7). With a fresh deployment there's no installed old build to break, but every screen must be moved before launch: no release can mix the old and new API.
 - **Redis outage:** authz falls back to calls to auth with a 30-second local cache, so auth's load rises and locks take up to 30 s to apply (9.3). Alarm on it.
-- **Cost:** about +$146 a month each for dev and sbx, +$205 for stg and +$223 to +$448 for prod, per region, before traffic. The extra Fargate tasks account for most of it, and Container Insights metrics in prod (15.3).
+- **Cost:** about $271 a month each for dev and sbx, $675 for stg and $1,704 for prod at 1K MAU, per region, always on ([aws-cost-estimate.md](aws-cost-estimate.md)). Fargate tasks for 18 runtimes are most of it (15.3).
 - **The pepper is a single point of failure** (6.4). **Inconsistent email normalisation** creates duplicate accounts. Use only `auth.emails.normalise()`.
 - **Authorization bugs on shared resource endpoints:** a missing or wrong check exposes another family's data. Deny-by-default routers, the route-policy test and the ownership test matrix (11.2) guard it.

@@ -1,6 +1,6 @@
 """common.uploads against Moto (design 4.1; API: avatar/presign, transform/photos/presign).
 
-The build plan's 1.7 check: a 6 MB object is rejected, and a key under the wrong prefix is
+A 6 MB object is rejected, and a key under the wrong prefix is
 rejected. A real presigned PUT and GET run through a Moto server started here, so the
 URLs a browser would get are exercised end to end.
 """

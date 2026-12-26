@@ -2,7 +2,7 @@
 
 `app` is public (port 8000, behind the ALB rule for `/api/v1/users/*`); `internal_app` is
 internal (port 8001, through Cloud Map only). Each endpoint is in
-docs/auth-users-split-api.md:
+docs/api.md:
 
 - `GET` / `PATCH /api/v1/users/{user_id}/profile` and `…/preferences`: the user themself
   (`{user_id}` = their id or `me`), or an admin with `profiles:read:any` /
@@ -181,7 +181,7 @@ def owner_location(access: Access, location: str | None) -> str:
     """Where the subject's profile lives: the caller's own location, or `?location=`.
 
     Every read is targeted by location, and an admin's token may be from another zone, so
-    an admin must say whose zone (docs/auth-users-split-api.md, conventions).
+    an admin must say whose zone (docs/api.md, users: admin access).
     """
     if not access.privileged:
         return access.caller.location

@@ -154,7 +154,7 @@ export default function VoiceInput({
         setIsRecording(false);
         setIsTranscribing(true);
         try {
-          // The shared service's speech endpoint (build plan 7.8).
+          // The shared service's speech endpoint.
           const transcript = await speech.transcribe(blob, `recording.${ext}`);
           if (transcript && mountedRef.current) onTranscriptRef.current(transcript);
         } catch (err) {

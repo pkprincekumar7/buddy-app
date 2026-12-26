@@ -47,7 +47,7 @@ import {
 
 const PAGE_SIZE = 20;
 
-// The services' refusals, matched on detail.code (build plan 7.3).
+// The services' refusals, matched on detail.code.
 const errorMessage = (err: unknown, fallback: string) =>
   httpErrorMessage(err as Error | undefined, { fallback, codeMessages: ADMIN_ERRORS });
 

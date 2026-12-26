@@ -1,4 +1,4 @@
-"""onboarding's worker (build plan 5.1): the child_access copy from `child.changed`, the
+"""onboarding's worker: the child_access copy from `child.changed`, the
 deletions, the contracts, and the worker end to end on Moto."""
 
 import asyncio

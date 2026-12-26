@@ -1,4 +1,4 @@
-"""The children service (build plan 4.1). The plan's checks:
+"""The children service. The plan's checks:
 - avatar keys only under `…/avatar/`;
 - files over 5 MB rejected;
 - the 10-children limit;
@@ -689,7 +689,7 @@ def test_the_lifespan_shares_one_runtime(mongo_uri, monkeypatch, fake_aws_creden
     asyncio.run(unconfigured())
 
 
-# ── the Connect visit (build plan 5.7) ─────────────────────────────────────────
+# ── the Connect visit ─────────────────────────────────────────
 
 
 async def _visit(r: Running, child_id: str, user_id: str = PARENT) -> httpx.Response:

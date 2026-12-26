@@ -4,7 +4,7 @@ import { discover, settlePersonality, DISCOVER_ERRORS, type Personality } from '
 import { ApiError } from '@/api/errors';
 import { httpErrorMessage } from '@/lib/apiError';
 
-// The Personality Journey hub's data (build plan 7.5): the child, with its progress, and
+// The Personality Journey hub's data: the child, with its progress, and
 // its personality, waited for while discover generates it. The same hook in both apps.
 
 export type Journey =

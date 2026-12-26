@@ -1,8 +1,8 @@
 # Web UI test suite — plan
 
 A plan for automated tests that cover the web app's (`frontend/`) UI flows end to end, so a
-small change no longer needs the whole stack started and clicked through by hand. A first
-version was set up and removed on 2026-11-15, and what it taught is folded in below (section 11).
+small change doesn't need the whole stack started and clicked through by hand. Section 11 lists
+the pitfalls found so far.
 
 **Status** (kept current as phases land; the per-row state is in `frontend/e2e/FLOWS.md`):
 
@@ -633,7 +633,7 @@ inventory row's test name into `FLOWS.md` as each test lands.
 
 ## 11. Pitfalls already found
 
-From the first setup (2026-11-15); each cost time once.
+Each of these cost time once. The fixes are in place; keep them.
 
 | Problem | Cause | Fix |
 |---|---|---|
@@ -722,6 +722,12 @@ skipped.
 - A backend schema change shows up as a type error in the builders (they use the generated
   types): fix the builder, not the test.
 - A bug found by hand gets a test that fails without the fix before the fix lands.
+- The `/standards-review` frontend checklist
+  (`.claude/skills/standards-review/references/frontend-checklist.md`) checks two of these rules
+  (`FLOWS.md` updated, a default stub for a new endpoint) and the coverage floor. It names
+  `frontend/e2e/`, `frontend/e2e/FLOWS.md`, `frontend/e2e/data/scenarios.ts` and
+  `frontend/e2e/coverage-floor.mjs` by path, so moving or renaming one fails the skill path check
+  (`./check.sh scripts`, and in CI) until the checklist is updated.
 - Run locally: `npm test` (seconds), `npm run test:e2e` (minutes); watch a run with
   `npm run test:e2e -- --ui` (step through, rewind) or `--headed --workers=1`; replay a failure
   with `npx playwright show-trace test-results/<test>/trace.zip`.

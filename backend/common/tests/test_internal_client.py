@@ -1,6 +1,6 @@
 """common.internal_client: service tokens, the internal policy and the DNS client (design 13.2).
 
-The build plan's 1.3 check: a token signed by service A with `sub = "B"` fails; key rotation
+A token signed by service A with `sub = "B"` fails; key rotation
 (two keys for one `sub`) works; a stopped IP is retried; the local mode reaches a service by
 name (a real server on `localhost`, the way Docker's DNS answers a compose service's name).
 """

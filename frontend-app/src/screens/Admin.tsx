@@ -51,7 +51,7 @@ const PAGE_SIZE = 20;
 
 type AdminTab = 'allowed-emails' | 'registered-users';
 
-// The services' refusals, matched on detail.code (build plan 7.3).
+// The services' refusals, matched on detail.code.
 function errorDetail(err: unknown, fallback: string): string {
   return httpErrorMessage(err as Error | undefined, {
     fallback,
@@ -112,7 +112,7 @@ function UserSummary({
   );
 }
 
-/** The role control (build plan 7.3): makes a parent an admin, or an admin a parent. */
+/** The role control: makes a parent an admin, or an admin a parent. */
 function RoleButton({
   user,
   disabled,

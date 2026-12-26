@@ -5,6 +5,10 @@ be closed against a running environment. stg lives in its **own AWS account** (o
 environment, [environments.md](environments.md) section 1). Tick each box as it's done; each
 verification names the review item it closes ([production-readiness-review.md](production-readiness-review.md)).
 
+The `new-environment` Claude skill (`.claude/skills/`) sends people here for stg's first deploy.
+`scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if this file moves, but not if its steps change, so keep the
+skill's pointer right when you restructure this page.
+
 Set these once for the commands below:
 
 ```bash

@@ -73,7 +73,7 @@ group_info() {
     app)          echo "frontend-app: eslint, prettier, typecheck, jest and its coverage floor" ;;
     backend-test) echo "pytest + coverage for common, tools and each service (compose mongo and valkey)" ;;
     playwright)   echo "the web app's browser tests and their coverage floor" ;;
-    scripts)      echo "edge functions, deploy/drift/smoke script tests, scheduler, shellcheck, actionlint, sync checks" ;;
+    scripts)      echo "edge functions, deploy/drift/smoke script tests, scheduler, skill paths, shellcheck, actionlint, sync checks" ;;
     security)     echo "bandit, pip-audit, npm/yarn audit, retire.js, gitleaks, semgrep, hadolint, checkov, zizmor, trivy fs/config" ;;
     images)       echo "each service image built, then trivy, SBOM and dockle (Docker)" ;;
     api)          echo "each service's OpenAPI spec up to date, spectral" ;;
@@ -371,7 +371,7 @@ group_frontend() {
 # ── frontend lint ─────────────────────────────────────────────────────────────
 echo -e "\n${BOLD}════ FRONTEND LINT ════${RESET}"
 
-# Both apps' typed API files, generated from backend/openapi/*.json (build plan 7.1).
+# Both apps' typed API files, generated from backend/openapi/*.json.
 run "API clients in sync (backend/openapi)" \
     node "$ROOT/scripts/sync-api-clients.mjs" --check
 
@@ -601,6 +601,12 @@ run "scheduler dispatcher tests (infra-live-scheduler)" \
 # must match services.tf (they're the help text people pick names from).
 run "service lists match services.tf (scripts)" \
     bash "$ROOT/scripts/check-service-lists.sh"
+# Every repo path and workflow a Claude skill (.claude/skills/) names still exists, and the
+# checker's own tests (standard library only).
+run "check-skill-paths tests (scripts)" \
+    bash "$ROOT/scripts/check-skill-paths.test.sh"
+run "skill paths exist (.claude/skills)" \
+    "$VENV_BIN/python" "$ROOT/scripts/check-skill-paths.py"
 # Every tracked shell script, this one included, as CI checks them: a new one needs no list.
 SHELLCHECK=""
 if require_tool shellcheck SHELLCHECK "brew install shellcheck"; then
@@ -937,7 +943,7 @@ fi
 }
 
 group_e2e() {
-# ── end to end on the local stack (build plan 6.1, 6.2) ───────────────────────
+# ── end to end on the local stack ───────────────────────
 # Off by default: they need the compose stack in test mode and Moto up
 # (`docker compose --env-file .env --env-file .env.test up -d`; scripts/e2e refuses a stack on
 # Atlas or a real bucket, docs/getting-started.md), make LLM calls with the keys in .env

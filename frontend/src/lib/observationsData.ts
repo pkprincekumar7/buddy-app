@@ -1,7 +1,7 @@
 /**
  * Release-page observation patterns: the icon registry, the provenance copy, and
  * the validator for what the page renders. Release generates and validates the
- * patterns on the server (build plan 7.7); this re-checks the stored set.
+ * patterns on the server; this re-checks the stored set.
  *
  * The page makes one factual promise — "Superpower records what you notice. It
  * draws no conclusions and labels nothing." Four rules here exist to keep that
@@ -19,8 +19,8 @@
  *     impossible — there is no field for the model to put a count in.
  *  3. `icon` is a key into the registry below, never geometry from the provider.
  *  4. Every evidence block offered to the provider gets a slot before any block
- *     gets a second one. Release enforces this on the server when it stores a set
- *     (build plan 7.7); the page only re-checks what it renders.
+ *     gets a second one. Release enforces this on the server when it stores a set;
+ *     the page only re-checks what it renders.
  */
 
 /** Icon path data, ported 1:1 from the "Observations" mockup's IC constant. */
@@ -224,7 +224,7 @@ function readItems(raw: unknown): unknown[] | null {
 /**
  * Validate stored observations, assigning stable ids. Per-item validity only —
  * set-level trimming and the per-source guarantee are release's, applied when it
- * stores a set (build plan 7.7).
+ * stores a set.
  *
  * Unlike the growth-area question sets, a short set is a valid result and is kept
  * as-is: three well-evidenced patterns is a better page than eight padded to a

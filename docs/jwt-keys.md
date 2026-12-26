@@ -97,6 +97,14 @@ a deploy. Each backend step below is therefore an apply **followed by** a rollou
 and stg `deploy-live-backend.yml`, in prod `promote-live-backend.yml` (prod never deploys a fresh
 build). `restart-live-backend.yml` isn't enough: it restarts the current revision.
 
+The `rotate-secret` Claude skill (`.claude/skills/`, procedure B) sends people to this section by
+its title and sums up the steps: the new public key everywhere first, then the private key and
+`JWT_KEY_ID` together with a `put-secret-value` per region and an auth rollout, the 24 h wait,
+then the old key out. `diagnose-incident` points here for 401s after a rotation done out of
+order. `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if this file moves,
+but not if this title or the steps change. So when you change either, fix those skills in the
+same change.
+
 ### Step 1 — Generate a new key pair
 
 ```bash

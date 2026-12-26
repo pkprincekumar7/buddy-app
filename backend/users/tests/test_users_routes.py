@@ -1,4 +1,4 @@
-"""users' public API (docs/auth-users-split-api.md): route policies, the ownership matrix
+"""users' public API (docs/api.md): route policies, the ownership matrix
 (self, admin with `?location=`, anyone else 404), validation, auditing and rate limits."""
 
 import asyncio

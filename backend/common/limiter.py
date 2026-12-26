@@ -18,7 +18,7 @@ Counting is async (redis-py's asyncio client, through `limits.aio`): a slow or u
 Valkey holds up only the request being counted, never the event loop and every other
 request on the task (production-readiness review, APP-05).
 In AWS, pass `redis_options=settings.valkey_options()`: the service signs in as its own
-RBAC user with an IAM token (common.valkey, build plan 2.3).
+RBAC user with an IAM token (common.valkey).
 """
 
 from __future__ import annotations

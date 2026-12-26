@@ -1,7 +1,7 @@
 """The transform service's two apps, run by `python -m common.serve transform`.
 
 `app` is public (port 8000, ALB rule 40: `/api/v1/children/*/transform*`); `internal_app` is
-internal (port 8001, Cloud Map only). Each endpoint is in docs/auth-users-split-api.md:
+internal (port 8001, Cloud Map only). Each endpoint is in docs/api.md:
 
 - `GET /api/v1/children/{id}/transform`: the Life Pathway (milestones per completed growth
   area) and the 90-day plan with its tracker, in one read plus the copy;

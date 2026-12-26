@@ -169,7 +169,7 @@ export default function Onboarding() {
             ? childId
             : undefined;
 
-        // Only the child's own fields (build plan 7.4); children sets `progress.profile`
+        // Only the child's own fields; children sets `progress.profile`
         // itself once name, age and gender are all there. An emoji avatar is saved with
         // them; a photo is uploaded afterwards and saved by its key.
         const school = formData.school.trim();

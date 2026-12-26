@@ -1,4 +1,4 @@
-"""onboarding's worker (build plan 5.1): the outbox relay and the consumer.
+"""onboarding's worker: the outbox relay and the consumer.
 
     python -m onboarding.worker
 

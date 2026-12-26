@@ -1,6 +1,6 @@
-# The transform service's runtime dependencies (build plan 5.4). backend/Dockerfile installs
+# The transform service's runtime dependencies. backend/Dockerfile installs
 # the buddy-common line from the local source only, then the rest from PyPI.
-buddy-common[generation,uploads]==0.38.0
+buddy-common[generation,uploads]==0.39.0
 fastapi==0.168.3
 uvicorn[standard]==0.58.0
 # buddy-common's authorization layer, pinned to the same versions in every service.

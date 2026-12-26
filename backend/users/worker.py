@@ -1,4 +1,4 @@
-"""users' worker: relays its outbox to its topic and consumes its queue (build plan 3.1).
+"""users' worker: relays its outbox to its topic and consumes its queue.
 
     python -m users.worker
 

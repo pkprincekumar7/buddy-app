@@ -1,6 +1,6 @@
 """common's operations helpers: settings, logging, metrics, rate limits, telemetry (design 15.5).
 
-Includes the build plan's 1.4 check: a log line never carries personal data.
+Includes the check that a log line never carries personal data.
 """
 
 import asyncio

@@ -6,6 +6,13 @@ needs the backend, a database, an account or the LLM, and neither writes anythin
 device tests are built and why: [docs/mobile-ui-test-plan.md](../docs/mobile-ui-test-plan.md);
 every flow and its state: [.maestro/FLOWS.md](.maestro/FLOWS.md).
 
+`/standards-review frontend-app` checks tests too, from
+`.claude/skills/standards-review/references/frontend-app-checklist.md`. A change to the flows
+updates `.maestro/FLOWS.md` in the same change, and a renamed testID or label that a flow finds by
+is a finding unless the flows changed too. The checklist names `.maestro/`, `.maestro/FLOWS.md`,
+`src/__tests__/` and `src/__tests__/loop.test.ts` by path, so moving or renaming one fails the
+skill path check (`./check.sh scripts`, and in CI) until the checklist is updated.
+
 ## Jest
 
 Run from `frontend-app/`:

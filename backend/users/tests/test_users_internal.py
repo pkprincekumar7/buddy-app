@@ -1,5 +1,5 @@
 """users' internal API (port 8001): `PUT` and `DELETE /internal/users/{id}`, auth only
-(docs/auth-users-split-api.md, registration saga 10.1)."""
+(docs/auth-users-split.md, registration saga 10.1)."""
 
 import asyncio
 import uuid

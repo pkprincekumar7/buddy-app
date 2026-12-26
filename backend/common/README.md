@@ -1,6 +1,6 @@
 # common
 
-The protocol layer shared by every backend service. Design: [docs/auth-users-split.md](../../docs/auth-users-split.md), sections 2 and 16; build steps: [docs/auth-users-split-build-plan.md](../../docs/auth-users-split-build-plan.md), Phase 1.
+The protocol layer shared by every backend service. Design: [docs/auth-users-split.md](../../docs/auth-users-split.md), sections 2 and 16.
 
 ## What belongs here
 
@@ -20,6 +20,7 @@ Code used by one service lives in that service. Code used by a few is an optiona
 - **No circle rules:** anything about one circle belongs in that circle.
 - **Never imports service code:** enforced by import-linter, with contracts generated from the services in the tree (`backend/tools/import_contracts.py`).
 - **One owner, 99% line and branch coverage (the CI gate):** a bug here affects every service.
+- **The Claude skills name files here** (`.claude/skills/`): the permission table, `deletion.py`, `settings_base.py`, the event catalogue and schemas, and more in the standards-review backend checklist. Renaming, moving or removing one means updating those skills in the same change. The skill path check fails until you do: `./check.sh scripts`, or alone `python3 scripts/check-skill-paths.py` (it runs in CI too). It only checks that the files exist, so a change to what one does (a new deletion participant rule, a new `AppEnv` name) means reading `backend/CLAUDE.md` → "The Claude skills" for the skills to fix by hand.
 
 ## Install
 

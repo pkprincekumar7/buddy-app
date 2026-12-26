@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Generates each app's typed API description from the services' OpenAPI specs (build plan
-// 7.1): backend/openapi/<service>.json → src/api/generated/<service>.ts in frontend/ and
+// Generates each app's typed API description from the services' OpenAPI specs:
+// backend/openapi/<service>.json → src/api/generated/<service>.ts in frontend/ and
 // frontend-app/, with openapi-typescript. The apps call the services through openapi-fetch
 // clients typed by these files (src/api/services.ts), so a path, a body or a response that
 // changes in a spec fails the apps' typecheck.

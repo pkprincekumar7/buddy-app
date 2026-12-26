@@ -1,7 +1,7 @@
 """The onboarding service's two apps, run by `python -m common.serve onboarding`.
 
 `app` is public (port 8000, ALB rule 10: `/api/v1/children/*/onboarding*`); `internal_app`
-is internal (port 8001, Cloud Map only). Each endpoint is in docs/auth-users-split-api.md:
+is internal (port 8001, Cloud Map only). Each endpoint is in docs/api.md:
 
 - `GET /api/v1/children/{id}/onboarding`: the answers once the chat is finished, else
   `not_started`; `PUT` the same path: all seven answers, once, at the end of the chat;

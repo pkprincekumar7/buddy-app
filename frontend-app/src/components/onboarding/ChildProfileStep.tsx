@@ -181,7 +181,7 @@ export default function ChildProfileStep({
     const asset = result.canceled ? undefined : result.assets[0];
     if (!asset) return;
     const mimeType = pickedImageType(asset.uri, asset.mimeType);
-    // Children refuses anything else when the photo is saved (build plan 7.4).
+    // Children refuses anything else when the photo is saved.
     const problem = avatarProblem(mimeType, asset.fileSize ?? 0);
     setErrors(current => ({ ...current, avatarId: problem ?? undefined }));
     if (problem) return;

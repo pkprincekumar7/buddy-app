@@ -14,7 +14,7 @@ const path = require('path') as {
   relative(from: string, to: string): string;
 };
 
-// Build plan 7.9: neither app calls a path the split removed. A string literal that
+// Neither app calls a path the split removed. A string literal that
 // starts with one of them (with or without /api/v1) is a call to it; asset paths such
 // as `../../assets/audio/…` don't start with one, so they don't match.
 const REMOVED =
@@ -32,7 +32,7 @@ function sources(dir: string): string[] {
   });
 }
 
-describe('removed API paths (build plan 7.9)', () => {
+describe('removed API paths', () => {
   const apps = {
     mobile: path.join(__dirname, '..'),
     web: path.join(__dirname, '../../../frontend/src'),

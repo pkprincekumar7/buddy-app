@@ -1,4 +1,4 @@
-"""discover.app.personality: the port of today's personality code (build plan 5.2).
+"""discover.app.personality: the port of today's personality code.
 
 The plan's check: `view_model` matches today's adapter output for a set of fixtures.
 fixtures/view_models.json is what the web app's `adaptAiPersonalityToViewModel` returns for

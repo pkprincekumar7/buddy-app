@@ -9,8 +9,8 @@ service's routers do. Both servers share one process and one event loop.
 
 Every service gets the same observability here (15.5): JSON logs, traces for both apps,
 and `X-Request-Id` on every request (common.logging.RequestIdMiddleware); the same cap
-on request bodies (common.body_limit); and 422s that don't echo the submitted values
-(common.validation).
+on request bodies (common.body_limit); `Cache-Control: no-store` on every response
+(common.cache_control); and 422s that don't echo the submitted values (common.validation).
 """
 
 import asyncio
@@ -27,6 +27,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from common.body_limit import DEFAULT_MAX_BODY_BYTES, BodyLimitMiddleware
+from common.cache_control import NoStoreMiddleware
 from common.logging import RequestIdMiddleware
 from common.origin import OriginCheckMiddleware, parse_origins
 from common.settings_base import STRICT_ENVS
@@ -103,7 +104,8 @@ def build_servers(
 ) -> list[uvicorn.Server]:
     """The public and internal servers for `service`, not started. Each app is behind the
     body cap (common.body_limit): 1 MiB, or the service's `MAX_BODY_BYTES`; a FastAPI app
-    also gets the redacted 422 handler (common.validation). Idle connections stay open
+    also gets the redacted 422 handler (common.validation), and every response is
+    `no-store` (common.cache_control). Idle connections stay open
     HTTP_KEEP_ALIVE_SECONDS (TF-03)."""
     keep_alive = int(environ.get("HTTP_KEEP_ALIVE_SECONDS") or DEFAULT_KEEP_ALIVE_SECONDS)
     apps = load_apps(service)
@@ -119,7 +121,8 @@ def build_servers(
     return [
         _Server(
             uvicorn.Config(
-                RequestIdMiddleware(BodyLimitMiddleware(asgi, limit)),
+                # Outermost, so the body cap's 413 and an unhandled 500 are no-store too.
+                NoStoreMiddleware(RequestIdMiddleware(BodyLimitMiddleware(asgi, limit))),
                 host=host,
                 port=port,
                 server_header=False,

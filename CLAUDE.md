@@ -24,8 +24,11 @@ Do **not** use git worktree isolation (`isolation: "worktree"`) — edits must l
 - `scripts/` — the deploy, drift and smoke helpers the workflows source (each with a
   `*.test.sh`), the sync scripts, the end-to-end runs (`scripts/e2e/`), the mobile app's Maestro
   runner (`maestro.sh`), the CI helpers (`ci-start-mongo.sh`, `ci-wait-stack.sh`,
-  `ci-install-maestro.sh`, `install-backend-service.sh`, `audit-backend-services.sh`) and the
+  `ci-install-maestro.sh`, `install-backend-service.sh`, `audit-backend-services.sh`), the repo
+  consistency checks (`check-service-lists.sh`, `check-skill-paths.py`) and the
   local stack's setup and checks (`local-keys.py`, `local-aws-setup.py`, `check-local-stack.py`)
+  — a change to a helper that has a `*.test.sh` updates that test in the same change
+  (`./check.sh scripts` runs them and shellcheck)
 
 ## Coding standards
 
@@ -33,9 +36,52 @@ Do **not** use git worktree isolation (`isolation: "worktree"`) — edits must l
   specific coding-standards checklists (FastAPI conventions; React/Tailwind conventions; React
   Native/NativeWind port conventions) — loaded automatically whenever work touches those
   directories, so new code follows them from the start.
-- Run `/standards-review` to audit *existing* code against that same checklist on demand (e.g.
-  after a batch of changes, or a periodic sweep) — see
-  `.claude/skills/standards-review/SKILL.md`.
+- `modules/CLAUDE.md` holds the Terraform rules for every stack and module; each
+  `infra-live-*/CLAUDE.md` imports it and adds that stack's notes. `.github/CLAUDE.md` holds the
+  GitHub Actions workflow rules.
+- Run `/standards-review` to audit *existing* code against those same checklists on demand
+  (after a batch of changes, or a periodic sweep). It reports and changes nothing.
+
+## Skills
+
+Skills (`.claude/skills/<name>/SKILL.md`) are guided workflows, started with `/<name>` or when a
+request matches their description. They edit the repo and run checks, but they don't commit, and
+they leave workflows, applies and AWS, Atlas and GitHub writes to the person.
+
+Operating an environment:
+
+| Skill | For |
+|---|---|
+| `/new-environment` | Add an environment name, or set one up in a new AWS account: walks through `docs/environments.md`, makes the code changes, lists the manual steps |
+| `/restart-environment` | Restart a running environment's services, or bring back one the schedule or a destroy stopped; checks a restart is the right fix |
+| `/destroy-environment` | Tear an environment down for now or for good, or drop one backend region; lists what's lost, then the plan-destroy and destroy steps |
+| `/scale-service` | Change a backend service's task range, CPU or memory: shows the tier it affects, checks the MongoDB connection budget and Fargate quota, edits the tfvars |
+| `/rotate-secret` | Rotate a secret or key in one environment (service secret, JWT, origin-verify, service-token, PAT, Atlas key, pepper), without handling the values |
+| `/diagnose-incident` | From a symptom or alarm to its cause: log queries and checks, the LLM kill switch when needed, then the skill that fixes it |
+| `/rollback-release` | Undo a bad frontend or backend release: compares the two commits (API, validators, events), then the revert-or-redeploy steps, prod via stg |
+
+Development:
+
+| Skill | For |
+|---|---|
+| `/add-backend-service` | Add a FastAPI service: settles the design, builds the package and every list that names the services (routes, events, deletion, compose, Terraform, workflows), runs the narrow checks, lists the rollout |
+| `/standards-review` | Audit backend, frontend, frontend-app or infra code against the checklists (report only) |
+
+Keeping them current:
+
+- **Skills name real paths, and a check keeps them honest.** `scripts/check-skill-paths.py`
+  fails when a repo path, reference file or workflow named in inline code in `.claude/skills/`
+  doesn't exist (`./check.sh scripts`, and CI's `lambda-edge-test` job; its tests are
+  `scripts/check-skill-paths.test.sh`). So a change that renames or moves a doc, script, workflow
+  or Terraform file also updates every skill that names it (`grep -rn '<old name>'
+  .claude/skills/`).
+- **Write paths in a skill in full from the repo root** (`frontend/src/…`, not `shared/…`) so
+  they're checked. A line, range or anchor after a path is fine (`:12`, `:12-20`, `#a-heading`).
+  Names must match exactly, case included, as on Linux CI.
+- **The check doesn't cover doc section titles** a skill quotes, or what a skill says: update
+  those by hand.
+- **Adding a skill:** its row in the right table here, in the root `README.md` ("Working with
+  Claude Code") and in `CODE_QUALITY_STANDARDS.md` §12, then `./check.sh scripts`.
 
 ## Common commands
 

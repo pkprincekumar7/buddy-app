@@ -1,4 +1,4 @@
-"""The `common` package's packaging contract (build plan 0.1).
+"""The `common` package's packaging contract.
 
 Installing it for real (core and extras) is a CI step, because it needs a build backend;
 these tests check the declarations that step relies on.

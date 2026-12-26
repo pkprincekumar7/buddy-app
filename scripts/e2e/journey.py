@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One made-up child from profile to Connect, through the gateway (Gate 5, build plan 5.x).
+"""One made-up child from profile to Connect, through the gateway.
 
 Run with the backend venv against the local compose stack (docs/getting-started.md):
 

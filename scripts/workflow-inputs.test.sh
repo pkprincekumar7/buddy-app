@@ -44,6 +44,18 @@ for action in plan apply plan-destroy destroy drift; do accepts "action $action"
 refuses "an unknown action" check_action import
 refuses "shell in the action" check_action 'plan; id'
 
+accepts "destroy dev without a confirmation" check_destroy_confirmation destroy dev ""
+accepts "destroy stg without a confirmation" check_destroy_confirmation destroy stg ""
+accepts "plan-destroy prod without a confirmation" check_destroy_confirmation plan-destroy prod ""
+accepts "apply prod without a confirmation" check_destroy_confirmation apply prod ""
+accepts "destroy prod, confirmed" check_destroy_confirmation destroy prod "destroy prod"
+refuses "destroy prod, not confirmed" check_destroy_confirmation destroy prod ""
+refuses "destroy prod, confirmed with the name only" check_destroy_confirmation destroy prod prod
+refuses "destroy prod, confirmed in other case" check_destroy_confirmation destroy prod "Destroy prod"
+refuses "destroy prod, confirmed with extra spaces" check_destroy_confirmation destroy prod "destroy prod "
+check "the prod destroy refusal says what to type" "$(check_destroy_confirmation destroy prod "" 2>&1 || true)" \
+  "::error::a prod destroy takes the live site down and deletes its secrets: type 'destroy prod' in the confirm input to run it."
+
 accepts "a supported region" check_region eu-west-1
 refuses "an unsupported region" check_region us-west-2
 # shellcheck disable=SC2016 # the literal text is the point

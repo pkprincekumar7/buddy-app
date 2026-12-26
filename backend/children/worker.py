@@ -1,4 +1,4 @@
-"""children's worker (build plan 4.2): the outbox relay, the consumer and the 30-day purge.
+"""children's worker: the outbox relay, the consumer and the 30-day purge.
 
     python -m children.worker
 

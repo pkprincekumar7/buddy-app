@@ -155,7 +155,7 @@ class AuthUnavailable(Exception):
     """auth couldn't be asked (unreachable, timed out, 5xx): the caller fails closed."""
 
 
-# Asks auth for an entry (GET /internal/authz/{user_id}, build plan 1.3). Returns None when
+# Asks auth for an entry (GET /internal/authz/{user_id}). Returns None when
 # the account doesn't exist; raises AuthUnavailable when auth can't answer.
 AuthzFill = Callable[[str], Awaitable[AuthzEntry | None]]
 

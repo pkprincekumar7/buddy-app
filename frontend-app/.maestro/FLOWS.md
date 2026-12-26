@@ -4,6 +4,8 @@ The checklist the Maestro flows are measured against (docs/mobile-ui-test-plan.m
 The IDs are the web suite's (`frontend/e2e/FLOWS.md`), so one journey can be compared across
 the two apps. Each flow file starts with its row's ID; a row with no flow is a known gap, or
 names the Jest test that covers it instead. Update this file in the same change as the flows.
+`/standards-review frontend-app` flags a flow change that doesn't. Its checklist names this file by
+path, so `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if it moves until the checklist is updated.
 
 State per platform: **pass**, **fail** (a known failure, with the reason), blank (no flow yet).
 Last run 2026-12-13: iOS 26.3 (iPhone 17 simulator), Android 17 (Pixel_10 emulator); debug builds, and the Release test build for the smoke set and the last section.

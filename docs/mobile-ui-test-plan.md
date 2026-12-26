@@ -672,4 +672,9 @@ Rules for both:
 - A change to an API's shape changes the shared builders in `frontend/e2e/data/` once, for both
   suites.
 - This file's status table and section 11 change as phases land.
+- The `/standards-review` checklists (`.claude/skills/standards-review/references/`) name
+  `frontend-app/.maestro/`, its `FLOWS.md` and the web's `frontend/e2e/FLOWS.md` by path, and
+  treat a renamed testID or label that a flow finds by as a finding unless the flows changed too.
+  Moving one of those files fails the skill path check (`./check.sh scripts`, and in CI) until the
+  checklists are updated.
 - Commands to run the flows are in `frontend-app/TESTING.md` (done in phase 6), as `frontend/TESTING.md` has the web's.

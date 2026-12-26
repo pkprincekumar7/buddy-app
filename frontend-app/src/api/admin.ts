@@ -1,4 +1,4 @@
-// The admin screen's calls (build plan 7.3), through the generated clients: accounts and
+// The admin screen's calls, through the generated clients: accounts and
 // the allow-list on auth, names on users. An email only ever travels in a request body
 // (`…/search`), never in a URL; an allow-list entry is removed by its `key`.
 

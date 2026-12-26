@@ -4,7 +4,7 @@
 through one Lua script that accepts only a **strictly higher** `ver` (the account's
 `authz_version`), or the same `ver` with identical content, so a slow write that read the
 account just before an admin locked it can't overwrite the newer, locked entry. Entries
-live 1 h; the change stream (build plan 3.3) keeps them current in between.
+live 1 h; the change stream keeps them current in between.
 
 A cache that can't be reached is never an error here: the next request misses and fills
 from auth (fail closed only if auth can't answer either).

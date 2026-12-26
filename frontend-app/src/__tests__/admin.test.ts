@@ -48,7 +48,7 @@ beforeEach(async () => {
   await SecureStore.setItemAsync('superpower.access_token', 'admin-token');
 });
 
-describe('the admin calls (build plan 7.3)', () => {
+describe('the admin calls', () => {
   it('never put an email in a request URL', async () => {
     const sent = network(({ url }) =>
       url.includes('/search')

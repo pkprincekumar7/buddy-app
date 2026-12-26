@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Account deletion end to end on the local stack (build plan 6.1, design 10.3).
+"""Account deletion end to end on the local stack (design 10.3).
 
 Run with the backend venv against the local compose stack:
 

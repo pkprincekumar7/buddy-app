@@ -138,7 +138,7 @@ async function refreshTokenPair(): Promise<void> {
 
 export const api = {
   auth: {
-    // The sign-in calls moved to api/account.ts (build plan 7.2); the refresh stays here,
+    // The sign-in calls moved to api/account.ts; the refresh stays here,
     // shared by request() and the generated clients.
     async silentRefresh(): Promise<void> {
       return ensureRefreshed(); // never alongside a request()-triggered refresh

@@ -108,6 +108,9 @@ on-demand audit that checks a file against this same list. The design behind the
   list and number (`Field(max_length=..., ge=..., le=...)`).
 - Request bodies are capped before the app reads them (`common/body_limit.py`, 1 MiB unless the
   service's `app.main` sets `MAX_BODY_BYTES`).
+- Every response is `Cache-Control: no-store` (`common/cache_control.py`, added by `common.serve`
+  outside everything else, so 413s and unhandled 500s get it too). A route that may be cached
+  sets its own `Cache-Control`, which is kept.
 - A 422 never repeats what was sent: `common.serve` replaces FastAPI's validation handler with
   `common/validation.py`, which keeps each error's `type`, `loc` and `msg` and drops `input`
   and `ctx` (passwords and children's details would otherwise come back in the body).
@@ -232,6 +235,23 @@ A new public route is done only when all of these are:
   (`start_job`, made current again by `claim_next`), and an event carries it as an attribute
   (`Event.new`, made current by the consumer). For an audit record, use
   `common.logging.current_request_id`, not the incoming header.
+
+## The Claude skills
+
+The skills in `.claude/skills/` name backend files and describe how parts of the backend behave.
+
+- **Renaming, moving or removing a file a skill names** (`common/permissions.py`,
+  `common/deletion.py`, `common/settings_base.py`, `common/events/catalogue.json`,
+  `tools/services.py`, `tools/atlas_zone_ranges.py`, `worker.py`, …) fails
+  `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI). Fix the skills in the same change.
+- **The check can't see what a skill says a file does**, so changing one of these means fixing
+  those skills by hand: what a new service needs, from permissions and events to deletion's
+  `PARTICIPANTS` and the zone ranges (`add-backend-service`); `$jsonSchema` validators applied on
+  startup through `ensure_validated_collection` (`rollback-release`); the `AppEnv` names
+  (`new-environment`); the outbox, the `security_event` log field and the authz change stream,
+  which the alarms in `infra-live-backend/terraform/cloudwatch.tf` watch (`diagnose-incident`); and
+  `mongodb_max_pool_size` (`scale-service`).
+- **A changed rule in this file** also changes `.claude/skills/standards-review/references/backend-checklist.md`, the audit's copy of it.
 
 ## Tests
 

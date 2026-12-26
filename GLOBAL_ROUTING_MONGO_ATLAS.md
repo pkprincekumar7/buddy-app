@@ -2,8 +2,9 @@
 
 How the database is set up today, and the steps to move it to an **Atlas Global Cluster** so
 each user's data is stored in their own region. For *why* the design looks like this, see
-[`GLOBAL_ROUTING_MONGO.md`](./GLOBAL_ROUTING_MONGO.md). Terraform automation for Atlas is planned
-(`docs/infra-architecture-multi-region.md`, Change 10d); these are the manual steps until then.
+[`GLOBAL_ROUTING_MONGO.md`](./GLOBAL_ROUTING_MONGO.md). Terraform makes only the PrivateLink endpoints
+(`infra-live-backend/terraform/atlas.tf`); whether it also owns the Global Cluster is open
+(`docs/infra-architecture-multi-region.md`, Change 10d), so these are the manual steps.
 
 ---
 
@@ -17,10 +18,10 @@ each user's data is stored in their own region. For *why* the design looks like 
 | App readiness | Every user-owned document has `location`; every unique index on a to-be-sharded collection is `{location, _id}`; login avoids scatter-gather | Ready: see Step 0 |
 
 > **Relation to the infra plan.** [`docs/infra-architecture-multi-region.md`](docs/infra-architecture-multi-region.md)
-> Change 10d is the Terraform version of this runbook and sets stricter targets: an **M50** tier,
-> `cluster_type = "GEOSHARDED"`, and Atlas traffic over **PrivateLink only** (no NAT/IP list).
-> The M30+ tier and the IP access-list option below are the manual minimum; if you follow the
-> infra plan, use its numbers.
+> Change 10d plans the infrastructure side with the same targets: an **M30+** tier,
+> `cluster_type = "GEOSHARDED"`, and Atlas traffic over **PrivateLink only** (no NAT or IP
+> list), one endpoint per region made by `atlas.tf`. The IP access-list option below is for an
+> environment without PrivateLink (dev and sbx on M0).
 
 ```
 Target layout
@@ -178,7 +179,8 @@ The backends reach Atlas from three regions. Either:
   workers failing to start** — startup collection and index creation (`runtime.prepare()`) times
   out after ~30 s of server selection.
 
-- **PrivateLink** per region — planned, see `docs/infra-architecture-multi-region.md` Change 10d.
+- **PrivateLink** per region: applying `infra-live-backend` in the region with `ATLAS_PROJECT_ID`
+  set makes the endpoint (`atlas.tf`); see `docs/infra-architecture-multi-region.md` Change 10d.
 
 ---
 

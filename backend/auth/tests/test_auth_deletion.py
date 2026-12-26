@@ -1,4 +1,4 @@
-"""Account deletion, auth's part (10.3; build plan 3.5), the email lookup and the worker.
+"""Account deletion, auth's part (10.3), the email lookup and the worker.
 
 The plan's checks:
 - the saga completes with users as the only participant so far;

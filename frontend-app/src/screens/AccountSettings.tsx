@@ -12,7 +12,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { httpErrorMessage } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 
-// Account settings (build plan 7.2): the profile (names and address, GET / PATCH
+// Account settings: the profile (names and address, GET / PATCH
 // /users/me/profile) and "Sign out of all devices" (POST /auth/logout-all). The same
 // screen as the web's pages/AccountSettings.tsx.
 

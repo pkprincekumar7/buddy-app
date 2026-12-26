@@ -1,4 +1,4 @@
-"""The authz cache (build plan 3.3): `GET /internal/authz/{id}`, the change stream, the
+"""The authz cache: `GET /internal/authz/{id}`, the change stream, the
 reaper and the worker. Its three checks:
 - a slow fill can't overwrite a lock;
 - every authz-changing write increments `authz_version`;
