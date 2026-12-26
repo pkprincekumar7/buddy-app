@@ -35,11 +35,15 @@ run "a_failed_dispatch_is_never_retried" {
     error_message = "The function outlives its 10 s GitHub timeout (dispatcher.py, GITHUB_TIMEOUT_SECONDS)."
   }
   assert {
-    condition     = one(one(aws_lambda_function_event_invoke_config.dispatcher.destination_config).on_failure).destination == aws_sns_topic.scheduler_alerts[0].arn
+    condition     = one(one(aws_lambda_function_event_invoke_config.dispatcher.destination_config).on_failure).destination == module.scheduler_alerts[0].topic_arn
     error_message = "A failed dispatch, refused events included, goes to the alert topic."
   }
   assert {
-    condition     = aws_cloudwatch_metric_alarm.dispatcher_errors[0].metric_name == "Errors" && aws_cloudwatch_metric_alarm.dispatcher_errors[0].threshold == 1 && contains(aws_cloudwatch_metric_alarm.dispatcher_errors[0].alarm_actions, aws_sns_topic.scheduler_alerts[0].arn)
+    condition     = one([for s in jsondecode(aws_iam_role_policy.lambda_exec.policy).Statement : s if s.Sid == "EncryptFailures"]).Resource == module.scheduler_alerts[0].key_arn && one([for s in jsondecode(aws_iam_role_policy.lambda_exec.policy).Statement : s if s.Sid == "EncryptFailures"]).Action == ["kms:GenerateDataKey*", "kms:Decrypt"]
+    error_message = "The on_failure destination publishes to an encrypted topic (L11), so the function's role may use that topic's key, and only it."
+  }
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.dispatcher_errors[0].metric_name == "Errors" && aws_cloudwatch_metric_alarm.dispatcher_errors[0].threshold == 1 && contains(aws_cloudwatch_metric_alarm.dispatcher_errors[0].alarm_actions, module.scheduler_alerts[0].topic_arn)
     error_message = "One dispatcher error alarms by email."
   }
 }
@@ -87,7 +91,7 @@ run "no_alarms_when_disabled" {
   }
 
   assert {
-    condition     = length(aws_sns_topic.scheduler_alerts) == 0 && length(aws_lambda_function_event_invoke_config.dispatcher.destination_config) == 0 && aws_lambda_function_event_invoke_config.dispatcher.maximum_retry_attempts == 0
+    condition     = length(module.scheduler_alerts) == 0 && length(aws_lambda_function_event_invoke_config.dispatcher.destination_config) == 0 && aws_lambda_function_event_invoke_config.dispatcher.maximum_retry_attempts == 0
     error_message = "Without alarms there is no topic or destination, and still no retries."
   }
 }
@@ -97,7 +101,7 @@ run "failed_dispatches_email_the_operator" {
   command = apply
 
   assert {
-    condition     = aws_sns_topic_subscription.scheduler_ops_email[0].topic_arn == aws_sns_topic.scheduler_alerts[0].arn && aws_sns_topic_subscription.scheduler_ops_email[0].protocol == "email" && aws_sns_topic_subscription.scheduler_ops_email[0].endpoint == "ops@example.com"
+    condition     = aws_sns_topic_subscription.scheduler_ops_email[0].topic_arn == module.scheduler_alerts[0].topic_arn && aws_sns_topic_subscription.scheduler_ops_email[0].protocol == "email" && aws_sns_topic_subscription.scheduler_ops_email[0].endpoint == "ops@example.com"
     error_message = "The alert topic emails OPS_EMAIL (SCH-01)."
   }
   assert {

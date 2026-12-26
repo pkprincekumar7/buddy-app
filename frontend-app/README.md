@@ -52,7 +52,7 @@ The app is a phone-width port of the web app in `frontend/` — same pages, flow
   - [iOS-Specific Settings](#ios-specific-settings)
   - [Running a Build](#running-a-build)
   - [Retrieving Build Artifacts](#retrieving-build-artifacts)
-  - [AWS OIDC Setup](#aws-oidc-setup-one-time-per-aws-account)
+  - [AWS role for the build workflows](#aws-role-for-the-build-workflows)
 - [Testing](#testing)
 - [Environment Variables](#environment-variables)
 - [Google Sign-In Setup](#google-sign-in-setup)
@@ -928,47 +928,11 @@ aws s3 cp s3://superpower-assets-dev/app-assets/applications/ios/Superpower-2026
 
 ---
 
-### AWS OIDC Setup (one-time, per AWS account)
+### AWS role for the build workflows
 
-The `ROLE_ARN` variable names an IAM role configured for GitHub OIDC. This is a one-time setup per AWS account. If it hasn't been done yet:
+`build-android-apk` and `build-ios-ipa` upload with the environment's deploy role: the `ROLE_ARN` **variable** of each GitHub environment (the workflows read `vars.ROLE_ARN`). It's set up once per AWS account, with the GitHub OIDC provider and a trust policy limited to that account's environment (`repo:<owner>/buddy-app:environment:<env>`): see [docs/environments.md](../docs/environments.md), section 4.
 
-**1 — Add the GitHub OIDC provider in IAM**
-
-- AWS Console → **IAM → Identity providers → Add provider**
-- Provider type: **OpenID Connect**
-- Provider URL: `https://token.actions.githubusercontent.com`
-- Audience: `sts.amazonaws.com`
-
-**2 — Create an IAM role**
-
-Create a role with the following trust policy (replace `YOUR_ORG` and `buddy-app`):
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Principal": {
-        "Federated": "arn:aws:iam::{ACCOUNT_ID}:oidc-provider/token.actions.githubusercontent.com"
-      },
-      "Action": "sts:AssumeRoleWithWebIdentity",
-      "Condition": {
-        "StringLike": {
-          "token.actions.githubusercontent.com:sub": "repo:YOUR_ORG/buddy-app:*"
-        },
-        "StringEquals": {
-          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
-        }
-      }
-    }
-  ]
-}
-```
-
-**3 — Attach a permissions policy**
-
-The role needs at minimum (the Android run also lists the APKs and deletes all but the newest 5):
+That role's `AdministratorAccess` covers the uploads. A scoped policy needs at least these statements (the Android run also lists the APKs and deletes all but the newest 5):
 
 ```json
 {
@@ -988,10 +952,6 @@ The role needs at minimum (the Android run also lists the APKs and deletes all b
   ]
 }
 ```
-
-**4 — Add the Role ARN as a variable**
-
-Copy the Role ARN (format: `arn:aws:iam::123456789012:role/role-name`) and add it as the `ROLE_ARN` **variable** in each GitHub environment (the workflows read `vars.ROLE_ARN`).
 
 ---
 

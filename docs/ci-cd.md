@@ -315,10 +315,10 @@ Go to **IAM → Roles → Create role**:
 1. Trusted entity type: **Web identity**
 2. Identity provider: `token.actions.githubusercontent.com`
 3. Audience: `sts.amazonaws.com`
-4. Scope to your repository:
+4. Scope it to the environment that lives in this account:
    - Condition key: `token.actions.githubusercontent.com:sub`
    - Operator: `StringLike`
-   - Value: `repo:YOUR_GITHUB_ORG/buddy-app:*` (or `repo:...:environment:dev` per env)
+   - Value: `repo:YOUR_GITHUB_ORG/buddy-app:environment:<env>`, e.g. `…:environment:stg` in stg's account and `…:environment:prod` in prod's. Every job that assumes the role runs in a GitHub environment, so this is the token's `sub`. In an account that hosts several environments, list each one. ([environments.md](environments.md), section 4, is the full per-account setup.)
 5. Attach the `AdministratorAccess` managed policy (or a scoped policy covering ECS, ECR, ELB, VPC, CloudFront, WAF, S3, Route 53, ACM, Secrets Manager, SSM, IAM, GuardDuty, CloudTrail, EventBridge Scheduler, and Lambda).
 6. Name the role and copy the **Role ARN** — this becomes the `ROLE_ARN` environment variable.
 

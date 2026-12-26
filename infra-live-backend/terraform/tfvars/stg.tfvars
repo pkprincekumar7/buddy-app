@@ -61,9 +61,13 @@ enable_cloudtrail = true
 # (see enable_alb_access_logs's own description); shares the same bucket
 enable_alb_access_logs = true
 
+# VPC flow logs (L10) and ECR enhanced scanning (L19) — prod only.
+enable_vpc_flow_logs         = false
+enable_ecr_enhanced_scanning = false
+
 # Container Insights — off. Only a few testers use this environment, and
 # autoscaling, alarms and the dashboard use the free AWS/ECS metrics, so it
-# would only add ~$34/month of task-level metrics nobody reads.
+# would only add ~$139/month of task-level metrics nobody reads.
 enable_container_insights = false
 
 # Accounts promote-live-backend copies this environment's images to: prod's (one AWS

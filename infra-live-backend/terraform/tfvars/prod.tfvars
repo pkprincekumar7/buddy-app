@@ -60,8 +60,17 @@ enable_cloudtrail = true
 # above (see enable_alb_access_logs's own description); shares the same bucket
 enable_alb_access_logs = true
 
+# VPC flow logs (L10) — on in prod only: every flow, to the regional logging bucket
+# above under vpc-flow-logs/, as Parquet (~$1–5/month at today's traffic).
+enable_vpc_flow_logs = true
+
+# ECR enhanced scanning (L19) — on in prod only: Amazon Inspector scans each image on
+# push (promotes included) and rescans it as new CVEs come out (~$3–8/month).
+enable_ecr_enhanced_scanning = true
+
 # Container Insights — on in prod only: task-level metrics, task counts and
-# performance log events for investigating incidents (~$34/month per cluster).
+# performance log events for investigating incidents (~$139/month per cluster:
+# about 462 metrics for 18 runtimes, docs/aws-cost-estimate.md section 10).
 enable_container_insights = true
 
 # prod runs on Atlas M10 (DB-01, decided 2026-11-05), which allows 1500 connections per

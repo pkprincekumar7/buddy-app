@@ -306,13 +306,13 @@ variable "uploads_bucket_name" {
 }
 
 variable "regional_logging_bucket_name" {
-  description = "Pre-existing S3 logging bucket in this backend region (ALB access logs, regional CloudTrail — both write to this one bucket). Must be non-empty when enable_cloudtrail = true or enable_alb_access_logs = true."
+  description = "Pre-existing S3 logging bucket in this backend region (ALB access logs, regional CloudTrail, VPC flow logs — all write to this one bucket). Must be non-empty when enable_cloudtrail, enable_alb_access_logs or enable_vpc_flow_logs is true."
   type        = string
   default     = ""
 
   validation {
-    condition     = !(var.enable_cloudtrail || var.enable_alb_access_logs) || length(var.regional_logging_bucket_name) > 0
-    error_message = "regional_logging_bucket_name must be set when enable_cloudtrail = true or enable_alb_access_logs = true."
+    condition     = !(var.enable_cloudtrail || var.enable_alb_access_logs || var.enable_vpc_flow_logs) || length(var.regional_logging_bucket_name) > 0
+    error_message = "regional_logging_bucket_name must be set when enable_cloudtrail, enable_alb_access_logs or enable_vpc_flow_logs is true."
   }
 }
 
@@ -387,6 +387,18 @@ variable "enable_cloudtrail" {
 
 variable "enable_alb_access_logs" {
   description = "Enable ALB access logs to regional_logging_bucket_name (see alb.tf's access_logs block). Independent of enable_cloudtrail — both happen to be set the same way per environment today (false on dev/sbx, true on stg/prod), but either can be flipped on its own without affecting the other. Both share the same bucket/policy resource (see s3.tf), so either flag being true is enough to create the policy."
+  type        = bool
+  default     = false
+}
+
+variable "enable_vpc_flow_logs" {
+  description = "Log every flow of the backend VPC to regional_logging_bucket_name under vpc-flow-logs/, as Parquet (production-readiness review, L10; modules/network). About $0.28 per GB delivered plus S3 storage. prod: true; dev/sbx/stg: false."
+  type        = bool
+  default     = false
+}
+
+variable "enable_ecr_enhanced_scanning" {
+  description = "Turn this account and region's ECR registry to enhanced scanning (Amazon Inspector): every image of this app's repositories is scanned on push and rescanned as new CVEs come out (production-readiness review, L19; ecr.tf). About $0.09 per image pushed and $0.01 per rescan. Registry-wide, so only one stack per account and region may set it. prod: true; dev/sbx/stg: false (basic scan on push)."
   type        = bool
   default     = false
 }

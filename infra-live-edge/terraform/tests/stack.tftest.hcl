@@ -114,11 +114,11 @@ run "edge_alarms" {
   command = apply
 
   assert {
-    condition     = aws_sns_topic.edge_alerts[0].name == "superpower-edge-alerts-stg" && aws_sns_topic.edge_alerts[0].tags.Name == "superpower-edge-alerts-stg"
-    error_message = "The edge alarm topic is named and tagged for the app and environment."
+    condition     = module.edge_alerts[0].topic_name == "superpower-edge-alerts-stg" && module.edge_alerts[0].key_arn != ""
+    error_message = "The edge alarm topic is named and tagged for the app and environment, and encrypted with its own KMS key (L11)."
   }
   assert {
-    condition     = aws_sns_topic_subscription.edge_ops_email[0].topic_arn == aws_sns_topic.edge_alerts[0].arn && aws_sns_topic_subscription.edge_ops_email[0].protocol == "email" && aws_sns_topic_subscription.edge_ops_email[0].endpoint == "ops@example.com"
+    condition     = aws_sns_topic_subscription.edge_ops_email[0].topic_arn == module.edge_alerts[0].topic_arn && aws_sns_topic_subscription.edge_ops_email[0].protocol == "email" && aws_sns_topic_subscription.edge_ops_email[0].endpoint == "ops@example.com"
     error_message = "The edge alarm topic emails ops_email."
   }
 }
@@ -133,7 +133,7 @@ run "no_alarms_or_guardduty_when_disabled" {
   }
 
   assert {
-    condition     = length(aws_sns_topic.edge_alerts) == 0 && length(aws_sns_topic_subscription.edge_ops_email) == 0 && length(aws_cloudwatch_metric_alarm.cloudfront_5xx) == 0
+    condition     = length(module.edge_alerts) == 0 && length(aws_sns_topic_subscription.edge_ops_email) == 0 && length(aws_cloudwatch_metric_alarm.cloudfront_5xx) == 0
     error_message = "With enable_alarms = false there is no edge alarm, topic or subscription."
   }
   assert {

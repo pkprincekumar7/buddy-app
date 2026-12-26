@@ -493,12 +493,9 @@ Steps, per environment:
    now accepts only the new value. Order with the edge doesn't matter here: CloudFront already
    sends the new value either way.
 
-The old value is still in older Terraform state versions (see SEC-01 in
-[production-readiness-review.md](production-readiness-review.md)). Before EDGE-02, the secret
-was also baked into the Lambda@Edge code, so **published function versions from before that
-change still contain it.** Rotate once after deploying EDGE-02. You can only delete those old
-versions once CloudFront no longer uses them and their edge replicas are gone, which can take
-hours.
+The old value stays in earlier versions of the Terraform state (see SEC-01 in
+[production-readiness-review.md](production-readiness-review.md)). The Lambda@Edge code never
+holds it: CloudFront adds the header as a custom origin header (EDGE-02).
 
 ### Photo URLs (EDGE-05)
 

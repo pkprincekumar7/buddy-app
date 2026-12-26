@@ -16,22 +16,23 @@ locals {
   cloudfront_5xx_percent = 5
 }
 
-#trivy:ignore:AVD-AWS-0095
-resource "aws_sns_topic" "edge_alerts" {
-  #checkov:skip=CKV_AWS_26:SNS topic encryption deferred — no sensitive data in alarm payloads; CMK adds cost without meaningful security uplift at this scale (as the backend's alerts topic)
-  count    = var.enable_alarms ? 1 : 0
-  provider = aws.us_east_1
-  name     = "${var.app_name}-edge-alerts-${var.environment}"
+# Encrypted with its own customer-managed KMS key in us-east-1
+# (../../modules/alerts-topic, production-readiness review, L11).
+module "edge_alerts" {
+  source = "../../modules/alerts-topic"
+  count  = var.enable_alarms ? 1 : 0
 
-  tags = {
-    Name = "${var.app_name}-edge-alerts-${var.environment}"
+  providers = {
+    aws = aws.us_east_1
   }
+
+  name = "${var.app_name}-edge-alerts-${var.environment}"
 }
 
 resource "aws_sns_topic_subscription" "edge_ops_email" {
   count     = var.enable_alarms ? 1 : 0
   provider  = aws.us_east_1
-  topic_arn = aws_sns_topic.edge_alerts[0].arn
+  topic_arn = module.edge_alerts[0].topic_arn
   protocol  = "email"
   endpoint  = var.ops_email
 }
@@ -56,8 +57,8 @@ resource "aws_cloudwatch_metric_alarm" "cloudfront_5xx" {
     Region         = "Global"
   }
 
-  alarm_actions = [aws_sns_topic.edge_alerts[0].arn]
-  ok_actions    = [aws_sns_topic.edge_alerts[0].arn]
+  alarm_actions = [module.edge_alerts[0].topic_arn]
+  ok_actions    = [module.edge_alerts[0].topic_arn]
 
   tags = {
     Name = "${var.app_name}-cloudfront-5xx-${var.environment}"

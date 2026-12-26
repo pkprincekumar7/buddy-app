@@ -25,7 +25,7 @@
 # AWS/ApplicationELB metrics, which ECS publishes either way.
 #trivy:ignore:AVD-AWS-0034
 resource "aws_ecs_cluster" "backend" {
-  #checkov:skip=CKV_AWS_65:Container Insights is set per environment via var.enable_container_insights — on in prod; off in dev/sbx/stg, which only a few testers use and where autoscaling, alarms and the dashboard rely on the free AWS/ECS metrics (~$34/month per cluster saved)
+  #checkov:skip=CKV_AWS_65:Container Insights is set per environment via var.enable_container_insights — on in prod; off in dev/sbx/stg, which only a few testers use and where autoscaling, alarms and the dashboard rely on the free AWS/ECS metrics (~$139/month per cluster saved)
   name = "${var.app_name}-backend-${var.environment}"
 
   setting {
@@ -126,7 +126,7 @@ module "service" {
   sustained_alarms        = each.value.sustained_alarms
   immediate_alarms        = each.value.immediate_alarms
   enable_sustained_alarms = var.enable_all_alarms
-  alarm_topic_arn         = aws_sns_topic.alerts.arn
+  alarm_topic_arn         = module.alerts.topic_arn
 
   # An HTTP service registers with the target group, which must already be
   # attached to the HTTPS listener; a worker's Spot tasks need the cluster to offer

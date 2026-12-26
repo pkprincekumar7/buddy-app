@@ -72,7 +72,7 @@ locals {
 }
 
 resource "aws_ecs_task_definition" "this" {
-  #checkov:skip=CKV_AWS_336:Containers write temporary files at runtime (Python bytecode cache, uvicorn/worker scratch files); a read-only root filesystem would break execution
+  #checkov:skip=CKV_AWS_336:Workers write their heartbeat file to /tmp for the container health check (backend/common/heartbeat.py); a read-only root filesystem needs a writable /tmp volume first (production-readiness review, L12)
   family                   = local.family
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]

@@ -94,28 +94,32 @@ resource "aws_s3_bucket_policy" "uploads" {
 # ---------------------------------------------------------------------------
 # S3 — regional logging bucket policy (this backend region)
 # The bucket is created manually. Terraform manages the policy only.
-# Created whenever EITHER enable_cloudtrail or enable_alb_access_logs is
-# true — the two features are independent (see their own variable
-# descriptions) but share this one bucket/policy resource, so either one
+# Created whenever enable_cloudtrail, enable_alb_access_logs or
+# enable_vpc_flow_logs is true — the features are independent (see their own
+# variable descriptions) but share this one bucket/policy resource, so any one
 # needing write access is reason enough for the policy to exist. On dev/sbx,
-# both flags default to false, so the policy doesn't exist there either.
+# all three are false, so the policy doesn't exist there either.
 #
-# Two principals are granted write access:
+# Three principals are granted write access:
 #   1. ELB service account (region-specific, see local.elb_log_delivery_account_ids
 #      above) — ALB access log delivery for this backend region. Only
 #      actually used when enable_alb_access_logs = true (see alb.tf).
 #   2. cloudtrail.amazonaws.com — requires GetBucketAcl to validate the
 #      bucket exists and PutObject to write log files. Only actually used
 #      when enable_cloudtrail = true.
+#   3. delivery.logs.amazonaws.com — VPC flow logs (L10), under
+#      vpc-flow-logs/, only from this account's log deliveries in this region.
+#      Only granted when enable_vpc_flow_logs = true (vpc.tf). Terraform owns
+#      the whole policy, so the flow-log delivery statements are part of it.
 # ---------------------------------------------------------------------------
 
 resource "aws_s3_bucket_policy" "regional_logging" {
-  count  = (var.enable_cloudtrail || var.enable_alb_access_logs) ? 1 : 0
+  count  = (var.enable_cloudtrail || var.enable_alb_access_logs || var.enable_vpc_flow_logs) ? 1 : 0
   bucket = var.regional_logging_bucket_name
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid    = "ALBAccessLogs"
         Effect = "Allow"
@@ -159,6 +163,32 @@ resource "aws_s3_bucket_policy" "regional_logging" {
         Resource  = ["arn:aws:s3:::${var.regional_logging_bucket_name}", "arn:aws:s3:::${var.regional_logging_bucket_name}/*"]
         Condition = { Bool = { "aws:SecureTransport" = "false" } }
       }
-    ]
+      ], var.enable_vpc_flow_logs ? [
+      {
+        Sid       = "FlowLogsAclCheck"
+        Effect    = "Allow"
+        Principal = { Service = "delivery.logs.amazonaws.com" }
+        Action    = "s3:GetBucketAcl"
+        Resource  = "arn:aws:s3:::${var.regional_logging_bucket_name}"
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+          ArnLike      = { "aws:SourceArn" = "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:*" }
+        }
+      },
+      {
+        Sid       = "FlowLogsWrite"
+        Effect    = "Allow"
+        Principal = { Service = "delivery.logs.amazonaws.com" }
+        Action    = "s3:PutObject"
+        Resource  = "arn:aws:s3:::${var.regional_logging_bucket_name}/${local.vpc_flow_logs_prefix}/AWSLogs/*"
+        Condition = {
+          StringEquals = {
+            "s3:x-amz-acl"      = "bucket-owner-full-control"
+            "aws:SourceAccount" = data.aws_caller_identity.current.account_id
+          }
+          ArnLike = { "aws:SourceArn" = "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:*" }
+        }
+      }
+    ] : [])
   })
 }

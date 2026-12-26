@@ -160,8 +160,8 @@ run "prod_stack_wiring" {
     error_message = "This region's /16 from vpc_cidrs, three private subnets, three NATs in prod."
   }
   assert {
-    condition     = length(module.network.interface_endpoint_ids) == 5 && toset(module.network.endpoint_client_security_group_ids) == toset([for k, _ in local.services : aws_security_group.service[k].id])
-    error_message = "Prod gets the five interface endpoints, reachable from every task SG."
+    condition     = length(module.network.interface_endpoint_ids) == 6 && toset(module.network.endpoint_client_security_group_ids) == toset([for k, _ in local.services : aws_security_group.service[k].id])
+    error_message = "Prod gets the six interface endpoints, reachable from every task SG."
   }
 
   # -- ALB --------------------------------------------------------------------
@@ -455,10 +455,10 @@ run "prod_stack_wiring" {
   }
   assert {
     condition = (
-      aws_sns_topic.alerts.name == "superpower-alerts-prod" && aws_sns_topic.alerts.tags["Name"] == "superpower-alerts-prod" &&
+      module.alerts.topic_name == "superpower-alerts-prod" && module.alerts.key_arn != "" &&
       length(aws_sns_topic_subscription.ops_email) == 0
     )
-    error_message = "One alerts topic per environment, <app>-alerts-<env>; no email subscription unless enable_ops_email."
+    error_message = "One alerts topic per environment, <app>-alerts-<env>, encrypted with its own KMS key (L11); no email subscription unless enable_ops_email."
   }
   assert {
     condition = (
@@ -468,7 +468,7 @@ run "prod_stack_wiring" {
         a.namespace == "AWS/ApplicationELB" && a.metric_name == "HealthyHostCount" && a.statistic == "Minimum" &&
         a.threshold == 1 && a.comparison_operator == "LessThanThreshold" && a.treat_missing_data == "breaching" &&
         a.dimensions == tomap({ TargetGroup = module.alb.target_group_arn_suffixes[k], LoadBalancer = module.alb.arn_suffix }) &&
-        a.alarm_actions == toset([aws_sns_topic.alerts.arn]) && a.ok_actions == toset([aws_sns_topic.alerts.arn])
+        a.alarm_actions == toset([module.alerts.topic_arn]) && a.ok_actions == toset([module.alerts.topic_arn])
       )])
     )
     error_message = "Each HTTP service's target group alarms to the alerts topic when it has no healthy host (missing data breaching)."
@@ -483,7 +483,7 @@ run "prod_stack_wiring" {
       toset([for q in aws_cloudwatch_metric_alarm.redis_connections[0].metric_query : one(q.metric).dimensions.CacheClusterId if length(q.metric) > 0]) == toset(local.redis_member_ids) &&
       alltrue([for q in aws_cloudwatch_metric_alarm.redis_connections[0].metric_query : one(q.metric).namespace == "AWS/ElastiCache" && one(q.metric).metric_name == "CurrConnections" if length(q.metric) > 0]) &&
       length(local.redis_member_ids) == 2 &&
-      aws_cloudwatch_metric_alarm.redis_connections[0].alarm_actions == toset([aws_sns_topic.alerts.arn])
+      aws_cloudwatch_metric_alarm.redis_connections[0].alarm_actions == toset([module.alerts.topic_arn])
     )
     error_message = "Valkey connections summed over every node (primary + replica in prod) alarm to the alerts topic when they drop below 1."
   }
@@ -494,7 +494,7 @@ run "prod_stack_wiring" {
         a.alarm_name == "superpower-${k}-processing-stuck-prod" &&
         a.namespace == "Superpower/${k}" && a.metric_name == "OldestRunningJobAgeSeconds" && a.statistic == "Maximum" &&
         a.threshold == 600 && a.comparison_operator == "GreaterThanThreshold" && a.dimensions == tomap({ Environment = "prod" }) &&
-        a.alarm_actions == toset([aws_sns_topic.alerts.arn]) && a.ok_actions == toset([aws_sns_topic.alerts.arn])
+        a.alarm_actions == toset([module.alerts.topic_arn]) && a.ok_actions == toset([module.alerts.topic_arn])
       )])
     )
     error_message = "A job running over 10 minutes alarms, per generating service, to the alerts topic."
@@ -506,7 +506,7 @@ run "prod_stack_wiring" {
         a.alarm_name == "superpower-${k}-pending-jobs-missing-prod" &&
         a.namespace == "Superpower/${k}" && a.metric_name == "PendingJobCount" && a.statistic == "SampleCount" &&
         a.threshold == 1 && a.comparison_operator == "LessThanThreshold" && a.treat_missing_data == "breaching" &&
-        a.dimensions == tomap({ Environment = "prod" }) && a.alarm_actions == toset([aws_sns_topic.alerts.arn])
+        a.dimensions == tomap({ Environment = "prod" }) && a.alarm_actions == toset([module.alerts.topic_arn])
       )])
     )
     error_message = "A generating service that stops publishing PendingJobCount alarms (missing data breaching): its worker's scaling has lost its signal."
@@ -523,7 +523,7 @@ run "prod_stack_wiring" {
       alltrue([for k, a in aws_cloudwatch_metric_alarm.outbox_set_aside : (
         a.namespace == "Superpower/${k}" && a.metric_name == "SetAsideOutboxRows" && a.statistic == "Sum" &&
         a.threshold == 0 && a.comparison_operator == "GreaterThanThreshold" &&
-        a.alarm_actions == toset([aws_sns_topic.alerts.arn])
+        a.alarm_actions == toset([module.alerts.topic_arn])
       )])
     )
     error_message = "Every data service's worker counts the outbox rows its relay sets aside, and any one alarms to the alerts topic."
@@ -688,7 +688,7 @@ run "dev_has_no_interface_endpoints_or_sustained_alarms" {
     error_message = "Dev: no stuck-job, missing-metric, set-aside-outbox, healthy-host or Valkey-connection alarms."
   }
   assert {
-    condition     = length(aws_sns_topic_subscription.ops_email) == 0 && length(aws_cloudwatch_dashboard.main) == 0 && aws_sns_topic.alerts.name == "superpower-alerts-dev"
+    condition     = length(aws_sns_topic_subscription.ops_email) == 0 && length(aws_cloudwatch_dashboard.main) == 0 && module.alerts.topic_name == "superpower-alerts-dev"
     error_message = "Dev: the alerts topic still exists, with no email subscription or dashboard (both off by default)."
   }
   assert {
@@ -848,6 +848,70 @@ run "prod_without_an_atlas_project_is_refused" {
 }
 
 # CI-03: cosign's signature and attestation tags don't count against the 30 kept releases.
+# L10 and L19 (prod): flow logs into the regional logging bucket, and enhanced ECR scanning.
+run "prod_flow_logs_and_enhanced_scanning" {
+  command = apply
+
+  variables {
+    enable_vpc_flow_logs         = true
+    enable_ecr_enhanced_scanning = true
+  }
+
+  assert {
+    condition     = module.network.flow_log_id != null
+    error_message = "enable_vpc_flow_logs makes the VPC's flow log (L10)."
+  }
+  assert {
+    condition = (
+      one([for s in jsondecode(aws_s3_bucket_policy.regional_logging[0].policy).Statement : s if s.Sid == "FlowLogsWrite"]).Resource == "arn:aws:s3:::superpower-logs-ap-south-1/vpc-flow-logs/AWSLogs/*" &&
+      one([for s in jsondecode(aws_s3_bucket_policy.regional_logging[0].policy).Statement : s if s.Sid == "FlowLogsWrite"]).Principal.Service == "delivery.logs.amazonaws.com" &&
+      one([for s in jsondecode(aws_s3_bucket_policy.regional_logging[0].policy).Statement : s if s.Sid == "FlowLogsWrite"]).Condition.StringEquals["aws:SourceAccount"] == "111111111111" &&
+      one([for s in jsondecode(aws_s3_bucket_policy.regional_logging[0].policy).Statement : s if s.Sid == "FlowLogsWrite"]).Condition.ArnLike["aws:SourceArn"] == "arn:aws:logs:ap-south-1:111111111111:*" &&
+      one([for s in jsondecode(aws_s3_bucket_policy.regional_logging[0].policy).Statement : s if s.Sid == "FlowLogsAclCheck"]).Resource == "arn:aws:s3:::superpower-logs-ap-south-1"
+    )
+    error_message = "Only this account's log deliveries in this region may write flow logs, under vpc-flow-logs/ only."
+  }
+  assert {
+    condition = (
+      aws_ecr_registry_scanning_configuration.enhanced[0].scan_type == "ENHANCED" &&
+      one(aws_ecr_registry_scanning_configuration.enhanced[0].rule).scan_frequency == "CONTINUOUS_SCAN" &&
+      one(one(aws_ecr_registry_scanning_configuration.enhanced[0].rule).repository_filter).filter == "superpower/prod/*" &&
+      one(one(aws_ecr_registry_scanning_configuration.enhanced[0].rule).repository_filter).filter_type == "WILDCARD"
+    )
+    error_message = "Enhanced scanning rescans this environment's repositories continuously (L19)."
+  }
+  assert {
+    condition     = aws_inspector2_enabler.ecr[0].resource_types == toset(["ECR"]) && aws_inspector2_enabler.ecr[0].account_ids == toset(["111111111111"])
+    error_message = "Inspector is turned on for ECR only, in this account."
+  }
+}
+
+run "flow_logs_and_enhanced_scanning_are_off_by_default" {
+  command = apply
+
+  assert {
+    condition     = module.network.flow_log_id == null && length(aws_ecr_registry_scanning_configuration.enhanced) == 0 && length(aws_inspector2_enabler.ecr) == 0
+    error_message = "Without the flags there are no flow logs and the registry keeps basic scanning."
+  }
+  assert {
+    condition     = length([for s in jsondecode(aws_s3_bucket_policy.regional_logging[0].policy).Statement : s if startswith(s.Sid, "FlowLogs")]) == 0
+    error_message = "Without flow logs the logging bucket grants log delivery nothing (CloudTrail and ALB logs still keep the policy)."
+  }
+}
+
+run "flow_logs_without_a_logging_bucket_are_refused" {
+  command = plan
+
+  variables {
+    enable_cloudtrail            = false
+    enable_alb_access_logs       = false
+    enable_vpc_flow_logs         = true
+    regional_logging_bucket_name = ""
+  }
+
+  expect_failures = [var.regional_logging_bucket_name]
+}
+
 run "signatures_have_their_own_lifecycle_rule" {
   command = plan
 
@@ -897,7 +961,7 @@ run "ops_email_and_dashboard_when_enabled" {
 
   assert {
     condition = (
-      aws_sns_topic_subscription.ops_email[0].topic_arn == aws_sns_topic.alerts.arn &&
+      aws_sns_topic_subscription.ops_email[0].topic_arn == module.alerts.topic_arn &&
       aws_sns_topic_subscription.ops_email[0].protocol == "email" &&
       aws_sns_topic_subscription.ops_email[0].endpoint == "ops@example.com"
     )

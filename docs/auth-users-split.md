@@ -1479,7 +1479,7 @@ Unbatched SQS calls would cost about 3× the SNS + SQS row.
 - **Logs:** volume follows requests rather than service count.
 
 **Where the money goes:**
-- **Fargate tasks** are the largest cost: $1,083 of prod's $1,704 a month at 1K MAU. Lean is fine for workers, because SQS holds messages while a task is replaced.
+- **Fargate tasks** are the largest cost: $1,083 of prod's $1,740 a month at 1K MAU. Lean is fine for workers, because SQS holds messages while a task is replaced.
 - **Container Insights** is on in prod only (`enable_container_insights`), and its metrics grow with the runtime count. In dev, sbx and stg, ECS still publishes the free per-service `CPUUtilization` and `MemoryUtilization` metrics that autoscaling, alarms and the dashboard use.
 - **The event system itself** costs little until about 10M MAU.
 - **Every extra prod region** repeats the per-region costs.
@@ -1767,6 +1767,6 @@ buddy-app/
 - **Stuck events:** alarm on DLQ depth, oldest-message age and stale `outbox` rows. A message in a DLQ means some copy is wrong until it's redriven.
 - **Duplicated personal data in local copies:** keep payloads minimal (7.6). Copies are deleted on `child.deleted` and `user.deletion_requested`, and the deletion saga waits for every service.
 - **Redis outage:** authz falls back to calls to auth with a 30-second local cache, so auth's load rises and locks take up to 30 s to apply (9.3). Alarm on it.
-- **Cost:** about $271 a month each for dev and sbx, $675 for stg and $1,704 for prod at 1K MAU, per region, always on ([aws-cost-estimate.md](aws-cost-estimate.md)). Fargate tasks for 18 runtimes are most of it (15.3).
+- **Cost:** about $272 a month each for dev and sbx, $696 for stg and $1,740 for prod at 1K MAU, per region, always on ([aws-cost-estimate.md](aws-cost-estimate.md)). Fargate tasks for 18 runtimes are most of it (15.3).
 - **The pepper is a single point of failure** (6.4). **Inconsistent email normalisation** creates duplicate accounts. Use only `auth.emails.normalise()`.
 - **Authorization bugs on shared resource endpoints:** a missing or wrong check exposes another family's data. Deny-by-default routers, the route-policy test and the ownership test matrix (11.2) guard it.

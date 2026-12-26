@@ -54,6 +54,10 @@ run "dev_ap_south_1" {
     condition     = length(aws_guardduty_detector.main) == 0 && length(aws_cloudtrail.main) == 0
     error_message = "GuardDuty and CloudTrail off."
   }
+  assert {
+    condition     = module.network.flow_log_id == null && length(aws_ecr_registry_scanning_configuration.enhanced) == 0
+    error_message = "No flow logs or enhanced scanning (prod only)."
+  }
 }
 
 run "dev_eu_west_1" {

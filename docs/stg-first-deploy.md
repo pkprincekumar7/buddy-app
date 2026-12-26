@@ -86,6 +86,17 @@ Run these once stg works. Each closes, or narrows, the item named.
 - [ ] `curl -s -o /dev/null -w '%{http_code}\n' "$HOST/assets/missing.js"` → `404`.
 - [ ] `curl -s -o /dev/null -w '%{http_code}\n' "$HOST/uploads/missing.jpg"` → `403` or `404`, never the app.
 
+### L11: alarms reach OPS_EMAIL through the encrypted topics
+Each alert topic is encrypted with its own KMS key, which CloudWatch may use only for this
+account's alarms (`aws:SourceAccount`, `modules/alerts-topic`). If CloudWatch didn't send that
+value, no alarm would publish, and nothing else shows it. Set one alarm per topic to `ALARM`;
+it returns to its real state at the next evaluation:
+- [ ] Backend (ap-south-1): `aws cloudwatch set-alarm-state --region ap-south-1 --alarm-name superpower-valkey-degraded-stg --state-value ALARM --state-reason "L11 email test"` → an `ALARM` email from `superpower-alerts-stg`.
+- [ ] Edge (us-east-1): `aws cloudwatch set-alarm-state --region us-east-1 --alarm-name superpower-cloudfront-5xx-stg --state-value ALARM --state-reason "L11 email test"` → an `ALARM` email from `superpower-edge-alerts-stg`.
+- [ ] If an email doesn't come, the alarm's history (`aws cloudwatch describe-alarm-history --alarm-name <name> --history-item-type Action`) shows the failed publish. Then remove the `Condition` from the `CloudWatchAlarmsPublish` statement in `modules/alerts-topic/main.tf`, apply, and test again.
+
+The scheduler's topic is tested with its failure alarm in the SCH-01 steps below.
+
 ### EDGE-02: the origin secret rotates without 403s
 - [ ] Rotate `ORIGIN_VERIFY_SECRET` once, following [infra-operations.md](infra-operations.md#rotating-the-origin-verify-secret), while a loop runs `curl -s -o /dev/null -w '%{http_code}\n' "$HOST/api/health"` every second. No `403` should appear.
 

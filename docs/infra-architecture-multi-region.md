@@ -8,7 +8,7 @@ built, and the MongoDB Atlas Global Cluster work that is still planned.
 
 ## Background & Decision Trail
 
-### Decision: stg and prod run in ap-south-1 only until the Global Cluster (DEC-01, 2026-11-05)
+### Decision: stg and prod run in ap-south-1 only until the Global Cluster (DEC-01)
 
 prod's database is one Atlas cluster in ap-south-1 (M10, DB-01). A request served from eu-west-1
 or us-east-1 would make several round trips to it, about 120–250 ms each, and the three regions

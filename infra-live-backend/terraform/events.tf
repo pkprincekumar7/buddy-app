@@ -21,5 +21,5 @@ module "events" {
   queue_visibility_timeout_seconds = 60
 
   enable_alarms   = var.enable_all_alarms
-  alarm_topic_arn = aws_sns_topic.alerts.arn
+  alarm_topic_arn = module.alerts.topic_arn
 }

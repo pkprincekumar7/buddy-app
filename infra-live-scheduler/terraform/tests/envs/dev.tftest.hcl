@@ -30,7 +30,7 @@ run "dev_applies" {
     error_message = "The schedules send only the action (SEC-03 fix 2)."
   }
   assert {
-    condition     = length(aws_sns_topic.scheduler_alerts) == 0
+    condition     = length(module.scheduler_alerts) == 0
     error_message = "No failure emails."
   }
 }

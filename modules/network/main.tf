@@ -69,7 +69,6 @@ locals {
 # ---------------------------------------------------------------------------
 
 resource "aws_vpc" "main" {
-  #checkov:skip=CKV2_AWS_11:VPC flow logging disabled — incurs CloudWatch/S3 storage costs; deferred until traffic volume justifies the expense
   #checkov:skip=CKV2_AWS_12:Default SG is not explicitly managed in Terraform; traffic is controlled via dedicated alb_sg and ecs_task_sg security groups
 
   cidr_block           = var.vpc_cidr
@@ -78,6 +77,34 @@ resource "aws_vpc" "main" {
 
   tags = {
     Name = "${var.app_name}-backend-vpc-${var.environment}"
+  }
+}
+
+# ---------------------------------------------------------------------------
+# VPC flow logs (production-readiness review, L10) — when flow_logs_s3_arn is set
+# (prod). Every accepted and rejected flow, to S3 as Parquet in hourly, Hive-style
+# partitions, so Athena can query them without a crawler. S3 delivery is billed
+# per GB (about $0.25, plus $0.03 for Parquet), much less than CloudWatch Logs.
+# The bucket's policy must let delivery.logs.amazonaws.com write there.
+# ---------------------------------------------------------------------------
+
+resource "aws_flow_log" "vpc" {
+  count = var.flow_logs_s3_arn == null ? 0 : 1
+
+  vpc_id                   = aws_vpc.main.id
+  traffic_type             = "ALL"
+  log_destination_type     = "s3"
+  log_destination          = var.flow_logs_s3_arn
+  max_aggregation_interval = 600
+
+  destination_options {
+    file_format                = "parquet"
+    hive_compatible_partitions = true
+    per_hour_partition         = true
+  }
+
+  tags = {
+    Name = "${var.app_name}-backend-vpc-flow-logs-${var.environment}"
   }
 }
 

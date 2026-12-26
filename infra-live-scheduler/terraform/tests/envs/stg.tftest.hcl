@@ -31,7 +31,7 @@ run "stg_applies" {
     error_message = "The schedules send only the action (SEC-03 fix 2)."
   }
   assert {
-    condition     = length(aws_sns_topic.scheduler_alerts) == 1
+    condition     = length(module.scheduler_alerts) == 1
     error_message = "Failed dispatches are emailed (SCH-01)."
   }
 }

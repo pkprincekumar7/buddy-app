@@ -1,17 +1,14 @@
 # ---------------------------------------------------------------------------
-# SNS topic for operational alarms
-# CloudWatch alarms publish here; subscribe an email or PagerDuty endpoint
-# via the AWS console or a separate Terraform data-source after first apply.
+# SNS topic for operational alarms (../../modules/alerts-topic)
+# CloudWatch alarms publish here; the ops email subscription is below. The topic
+# is encrypted with its own customer-managed KMS key, whose policy lets
+# CloudWatch alarms use it (production-readiness review, L11).
 # ---------------------------------------------------------------------------
 
-#trivy:ignore:AVD-AWS-0095
-resource "aws_sns_topic" "alerts" {
-  #checkov:skip=CKV_AWS_26:SNS topic encryption deferred — no sensitive data in alarm payloads; CMK adds cost without meaningful security uplift at this scale
-  name = "${var.app_name}-alerts-${var.environment}"
+module "alerts" {
+  source = "../../modules/alerts-topic"
 
-  tags = {
-    Name = "${var.app_name}-alerts-${var.environment}"
-  }
+  name = "${var.app_name}-alerts-${var.environment}"
 }
 
 # ---------------------------------------------------------------------------
@@ -36,14 +33,14 @@ resource "aws_cloudwatch_log_group" "service" {
 
 # ---------------------------------------------------------------------------
 # SNS email subscription — all environments
-# The SNS topic itself (aws_sns_topic.alerts) is at the top of this file.
+# The SNS topic itself (module.alerts) is at the top of this file.
 # After apply, AWS sends a confirmation email — subscription is inactive
 # until the operator clicks the confirmation link.
 # ---------------------------------------------------------------------------
 
 resource "aws_sns_topic_subscription" "ops_email" {
   count     = var.enable_ops_email ? 1 : 0
-  topic_arn = aws_sns_topic.alerts.arn
+  topic_arn = module.alerts.topic_arn
   protocol  = "email"
   endpoint  = var.ops_email
 }
@@ -59,7 +56,7 @@ resource "aws_sns_topic_subscription" "ops_email" {
 # ---------------------------------------------------------------------------
 
 locals {
-  alarm_actions     = [aws_sns_topic.alerts.arn]
+  alarm_actions     = [module.alerts.topic_arn]
   generating_alarms = var.enable_all_alarms ? toset(local.generating_services) : toset([])
   outbox_alarms     = var.enable_all_alarms ? toset(local.worker_services) : toset([])
 }
@@ -163,8 +160,8 @@ resource "aws_cloudwatch_metric_alarm" "alb_healthy_hosts" {
     LoadBalancer = module.alb.arn_suffix
   }
 
-  alarm_actions = [aws_sns_topic.alerts.arn]
-  ok_actions    = [aws_sns_topic.alerts.arn]
+  alarm_actions = [module.alerts.topic_arn]
+  ok_actions    = [module.alerts.topic_arn]
 
   tags = {
     Name = "${var.app_name}-alb-healthy-hosts-${each.key}-${var.environment}"
@@ -231,8 +228,8 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
     }
   }
 
-  alarm_actions = [aws_sns_topic.alerts.arn]
-  ok_actions    = [aws_sns_topic.alerts.arn]
+  alarm_actions = [module.alerts.topic_arn]
+  ok_actions    = [module.alerts.topic_arn]
 
   tags = {
     Name = "${var.app_name}-alb-5xx-${var.environment}"
@@ -257,8 +254,8 @@ resource "aws_cloudwatch_metric_alarm" "alb_slow" {
     LoadBalancer = module.alb.arn_suffix
   }
 
-  alarm_actions = [aws_sns_topic.alerts.arn]
-  ok_actions    = [aws_sns_topic.alerts.arn]
+  alarm_actions = [module.alerts.topic_arn]
+  ok_actions    = [module.alerts.topic_arn]
 
   tags = {
     Name = "${var.app_name}-alb-slow-${var.environment}"
@@ -314,8 +311,8 @@ resource "aws_cloudwatch_metric_alarm" "redis_connections" {
     }
   }
 
-  alarm_actions = [aws_sns_topic.alerts.arn]
-  ok_actions    = [aws_sns_topic.alerts.arn]
+  alarm_actions = [module.alerts.topic_arn]
+  ok_actions    = [module.alerts.topic_arn]
 
   tags = {
     Name = "${var.app_name}-redis-connections-${var.environment}"

@@ -57,6 +57,10 @@ run "prod_ap_south_1" {
     condition     = length(aws_guardduty_detector.main) == 1 && length(aws_cloudtrail.main) == 1
     error_message = "GuardDuty and CloudTrail on."
   }
+  assert {
+    condition     = module.network.flow_log_id != null && length(aws_ecr_registry_scanning_configuration.enhanced) == 1 && length(module.network.interface_endpoint_ids) == 6
+    error_message = "Flow logs (L10), enhanced ECR scanning (L19) and the six interface endpoints, monitoring included (L17)."
+  }
 }
 
 # Served from ap-south-1 only (shared/routing.json served_from, DEC-01).
