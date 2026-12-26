@@ -60,11 +60,14 @@ Everything else stays in ap-south-1.
 ## Later: per-location storage
 
 When users outside India are served from their own regions (DB-01 Stage 2: an Atlas Global
-Cluster sharded by `location`, or separate clusters per region with the shared auth collections
-redesigned), remove stg and prod from `served_from` and apply their other regions. The Global
-Cluster is a new database: each user's rows are written to their location's zone from the start,
-because every row carries `location`. Prompts
-and recordings still go to the providers unless each location gets a provider with in-region
+Cluster sharded by `location`, the decision today; or, once the Cognito plan has removed the shared
+auth collections, one cluster per region, under consideration: DB-01 "Option B" and
+[cognito-auth-plan.md](cognito-auth-plan.md), 2.3), remove stg and prod from `served_from` and apply
+their other regions. The Global Cluster is a new database: each user's rows are written to their
+location's zone from the start, because every row carries `location`. With one cluster per region,
+today's ap-south-1 cluster stays, and the rows of `eu`, `us` and `br` users written there in the
+meantime are moved to their region's cluster, with their objects in the ap-south-1 uploads bucket.
+Prompts and recordings still go to the providers unless each location gets a provider with in-region
 processing (for example Azure OpenAI or Amazon Bedrock in that region), chosen per location.
 
 ## For the owner: legal and contract steps (not code)

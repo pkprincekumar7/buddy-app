@@ -555,6 +555,19 @@ and Redis there and publishes the SSM params.
 > time — the two must stay in sync. `location` is captured on every token and user record
 > (see Change 9), so the remaining reconciliation is infra-only.
 >
+> **Alternative under consideration: one cluster per region.** Once the Cognito plan
+> ([`docs/cognito-auth-plan.md`](cognito-auth-plan.md)) is built, auth's unsharded collections
+> (`email_index` and the rest) go, so nothing needs a cross-region query and each region can have
+> its own M10 replica set instead (ap-south-1: today's M10 for `in`/`apac`/`me`; eu-west-1 for `eu`;
+> us-east-1 for `us`/`br`), from about $200 a month instead of $1,200+. The decision above stands
+> until the owner chooses; the comparison and what B changes are in
+> [`production-readiness-review.md`](production-readiness-review.md), DB-01, "Option B", and
+> [`cognito-auth-plan.md`](cognito-auth-plan.md), 2.3. Under B, the Deployment Order's Steps 0–1
+> become "create each region's cluster when its first location opens", and with Step 2 the `eu`,
+> `us` and `br` users' documents and uploads written in ap-south-1 while `served_from` was in force
+> move to their region: copy first, then pause those locations' writes (or run a final catch-up
+> copy) while the edge switches them. Steps 2–4 are otherwise the same.
+>
 > **Tier: M30 or larger.** Global Clusters need a dedicated tier of M30 or above (DB-01
 > Stage 2); M0 has no Global Clusters, sharding or PrivateLink. The size above M30 isn't
 > chosen yet: size it from the connection budget (DB-02, TF-03) and get the cost approved:

@@ -18,7 +18,9 @@
 >   shard-ready, but until the move to an Atlas Global Cluster **every user's data is stored in
 >   India**, whatever their location. Where each kind of data goes, AI providers included:
 >   [docs/data-residency.md](docs/data-residency.md) (PRIV-03).
-> - **Planned:** Atlas Global Cluster with 3 zones — see the runbook.
+> - **Planned:** Atlas Global Cluster with 3 zones — see the runbook. Under consideration once the
+>   Cognito plan is built: one cluster per region instead
+>   ([docs/production-readiness-review.md](docs/production-readiness-review.md), DB-01, "Option B").
 
 ---
 

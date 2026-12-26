@@ -57,7 +57,9 @@ What stands in the way:
 
 Deferred by the owner, worth revisiting before prod: prod destroy protection (DR-01), prod applies only from `main` (CI-01), per-environment OIDC trust and a narrower deploy role (SEC-04), release-signed mobile builds (MOB-01), plus CI-02, CI-05, SEC-08, SEC-09, TF-02 and parts of WAF-01 and CI-13.
 
-It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks pass and the deferred prod-safety items are settled. Multi-region prod waits for the Atlas Global Cluster (DB-01 Stage 2).
+It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks pass and the deferred prod-safety items are settled. Multi-region prod waits for per-location storage (DB-01 Stage 2): the Atlas Global Cluster, or, once the Cognito plan is built, one cluster per region (option B, under consideration).
+
+**Planned: Amazon Cognito** ([cognito-auth-plan.md](cognito-auth-plan.md), decided 2026-12-21, not built yet). It replaces the `auth` service, its signing keys and sessions with one Cognito user pool per location. Once built, it replaces or makes moot EDGE-01, APP-02, AUTH-01 to AUTH-04 and AUTH-06, rewrites EDGE-04's edge check, moves AUTH-05's cookies and Origin check to the edge, and changes AUTH-07's checks; each of those findings carries a 🔁 note. Their statuses describe the code as it is today and stay as they are until the plan is built.
 
 ### Current architecture
 
@@ -78,7 +80,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
      Valkey (IAM auth, a user per service): login throttles, rate and LLM limits, authz:{sub} cache
      SNS/SQS: events between services        S3 uploads: presigned POST (5 MB cap) and GET (no CloudFront origin)
      MongoDB Atlas, ap-south-1, one database per service (stg, prod: through PrivateLink)
-       dev/sbx: M0 · stg: M10 · prod: M10 (auto-scaling to M30) → future: M30+ Global Cluster
+       dev/sbx: M0 · stg: M10 · prod: M10 (auto-scaling to M30) → future: M30+ Global Cluster (or one cluster per region, DB-01 option B)
 ```
 
 ### What's done well (keep these)
@@ -108,7 +110,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 
 | ID | Severity | Area | Title | Status |
 |----|----------|------|-------|--------|
-| EDGE-01 | 🔴 Critical (⏸ deferred to Global Cluster stage) | Edge | Login/google/health depend on a single region | 🟡 Stage 1 done (per-run `bootstrap_region` input, default `auto`); Stage 2 waits for the Global Cluster |
+| EDGE-01 | 🔴 Critical (⏸ deferred to DB-01 Stage 2) | Edge | Login/google/health depend on a single region | 🟡 Stage 1 done (per-run `bootstrap_region` input, default `auto`); Stage 2 waits for DB-01 Stage 2, and isn't needed once the Cognito plan is built |
 | EDGE-02 | 🔴 Critical | Edge | Origin-verify secret | 🟡 Code done; rotation runbook not yet exercised (rotate once after deploy) |
 | EDGE-03 | 🔴 Critical | Edge | SPA fallback and API 404s | 🟡 Code done; acceptance checks need a deployed env |
 | EDGE-04 | 🟡 Medium | Edge | Edge JWT validation | ✅ Done, incl. `iss`/`aud`; JWKS not planned (owner's decision) |
@@ -133,7 +135,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 | APP-09 | 🟠 High | App | Request-body size limit | ✅ Done (1 MiB body cap in every service) |
 | APP-10 | 🟠 High | App | Child document size bounds | ✅ Done (strict child model, bounded fields, 64 KB caps) |
 | APP-11 | 🟢 Low | App | Backend hygiene | ✅ Done — a–d, f, g done (moving-window limits, APK `latest.json` pointer); e moot |
-| DB-01 | 🔴 Critical | Database | Atlas tier: M10 in ap-south-1, M30+ Global Cluster later | 🟡 Decided: prod (and stg) on M10, auto-scaling to M30; prod's connection budget 1050 (70%) with max counts to fit; provisioning, backups/PITR and a test restore pending; dev/sbx on M0 by design |
+| DB-01 | 🔴 Critical | Database | Atlas tier: M10 in ap-south-1, M30+ Global Cluster later (or one cluster per region, option B) | 🟡 Decided: prod (and stg) on M10, auto-scaling to M30; prod's connection budget 1050 (70%) with max counts to fit; provisioning, backups/PITR and a test restore pending; dev/sbx on M0 by design |
 | DEC-01 | 🟠 Decision | Architecture | Multi-region compute with a single-region DB | ✅ Done — Option A: stg and prod served from ap-south-1 (`served_from` in routing.json, enforced by the edge, the workers and Terraform); dev/sbx multi-region |
 | DEC-02 | 🟠 Decision | Network | Private connectivity from backends to the ap-south-1 DB | ✅ Done in code — PrivateLink in ap-south-1 for stg and prod, both halves in Terraform (Atlas provider); dev/sbx (M0) public with the NAT-IP allowlist |
 | DB-02 | 🟠 High | Database | Job polling, claim index and Mongo client settings | ✅ Done (claim reads an index in order, jittered idle poll, 30 s socket timeout; connection budget with DB-01) |
@@ -202,7 +204,9 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 
 ### EDGE-01 — Bootstrap region for login, Google sign-in and health 🔴 (⏸ deferred to DB-01 Stage 2)
 
-🟡 **Partial.** Stage 1 is in place; Stage 2 waits for the Global Cluster (DB-01 Stage 2).
+🟡 **Partial.** Stage 1 is in place; Stage 2 waits for per-location storage (DB-01 Stage 2).
+
+> 🔁 **Cognito plan (not built yet):** this finding goes away. Sign-in moves to each location's Cognito managed login, in that location's own region, so there's no login, Google or register path at the edge, no bootstrap region for them and no `X-Client-Location` hint. Only health keeps a fixed origin. Every other `/api/*` request carries a Cognito token and is routed by its `iss` ([cognito-auth-plan.md](cognito-auth-plan.md), 5.2). Stage 2 isn't needed once the plan is built.
 
 **In place (Stage 1):**
 - Login, Google sign-in, health and hint-less refresh/logout requests go to the ALB of one bootstrap region: `local.bootstrap_region` in `infra-live-edge/terraform/cloudfront.tf`, set from `var.bootstrap_region` (`infra-live-edge/terraform/variables.tf`).
@@ -285,9 +289,11 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 ### EDGE-04 — Edge JWT validation 🟡
 
 ✅ **Done.**
+
+> 🔁 **Cognito plan (not built yet):** the validator is rewritten, not removed. It checks Cognito access tokens with `aws-jwt-verify` against every pool: `iss` is one of the environment's pools, `token_use = access`, and `client_id` takes the place of `aud`, which Cognito access tokens don't carry. The JWKS decision below is reversed: the pools' keys are built in at deploy, and a `kid` that isn't built in is fetched from that pool's JWKS and cached, so Cognito's key rotation needs no redeploy. The `jwt_public_keys`, `jwt_issuer` and `jwt_audience` inputs go ([cognito-auth-plan.md](cognito-auth-plan.md), section 5 and 5.2).
 - **Edge** (`infra-live-edge/functions/jwt-validator-lambda.js.tpl`): key objects are built once at module load; `verifyJwt()` requires `alg` RS256, a known `kid`, `exp`, `iss` and `aud`, with a clock-skew leeway, and authenticated paths require `type: access`. There is no default `kid`.
 - **Backend** (`backend/common/authz.py`): the same claims are required, keys are selected by `kid` (APP-02), and an unknown `kid` is a 401.
-- `iss` = `<app_name>-<environment>` and `aud` = `<app_name>-api`, built by Terraform from the same expressions in `infra-live-backend/terraform/ecs.tf` and `infra-live-edge/terraform/lambda_edge.tf`. Adding a required claim to an environment with live users needs a staged rollout (accept with or without the claim, issue it, then require it after 24 h), since PyJWT raises `MissingRequiredClaimError` / `InvalidAudienceError` on a mismatch.
+- `iss` = `<app_name>-<environment>` and `aud` = `<app_name>-api`, built by Terraform from the same expressions in `infra-live-backend/terraform/services.tf` and `infra-live-edge/terraform/lambda_edge.tf`. Adding a required claim to an environment with live users needs a staged rollout (accept with or without the claim, issue it, then require it after 24 h), since PyJWT raises `MissingRequiredClaimError` / `InvalidAudienceError` on a mismatch.
 - **Tests:** the `EDGE-04:` cases in `infra-live-edge/functions/jwt-validator-lambda.test.js` (no `exp`, a refresh token, a bad `alg`, no or unknown `kid`, the leeway, `nbf`, `iss`/`aud`) and `test_bad_tokens_are_401` in `backend/common/tests/test_authz.py` (no `exp`, `type`, `iss` or `aud`, no or unknown `kid`, expired, a refresh token).
 - **JWKS: not planned (owner's decision).** Rotation is a Terraform apply: several `kid`s are accepted at once (APP-02), so a rotation logs nobody out, and with one admin rotations are rare and planned. A JWKS would make Lambda@Edge fetch keys from auth in the bootstrap region on every cold start at every edge location, adding latency and a failure mode with no good answer. Worth revisiting only if many independent verifiers appear or keys must rotate automatically.
 
@@ -456,6 +462,8 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 ### APP-02 — JWT key rotation 🟠
 
 ✅ **Done.**
+
+> 🔁 **Cognito plan (not built yet):** replaced. Cognito signs the tokens and rotates its own keys; buddy-app holds no signing keys, so `JWT_PUBLIC_KEYS`, `JWT_KEY_ID`, `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_PRIVATE_KEY` and `docs/jwt-keys.md` go. Services verify with each pool's JWKS, and one environment's tokens fail in another because each environment has its own pools ([cognito-auth-plan.md](cognito-auth-plan.md), section 5 and section 7).
 - The backend reads `JWT_PUBLIC_KEYS` (a `kid` → PEM map) and selects the key by the token's `kid` at every decode site, the rate limiter's included; an unknown `kid` is a 401 (`backend/common/authz.py`). The edge uses the same map (EDGE-04).
 - Several keys are accepted at once, so a rotation logs nobody out: sign with the new key only after every region (backend and edge) holds its public key, and keep the old public key for the longest refresh lifetime (24 h). Login tokens are minted in the bootstrap region (EDGE-01) and verified in the home region, so the map must be the same in every region. The procedure is in `docs/jwt-keys.md`.
 - Every service requires `iss` and `aud` (`_REQUIRED_CLAIMS` in `backend/common/authz.py`), and the issuer is per environment (`JWT_ISSUER = <app>-<env>`, `infra-live-backend/terraform/services.tf`), so one environment's tokens fail in another. Environments still use different key pairs.
@@ -563,7 +571,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 - Upload keys lead with `location` (`uploads/{location}/{child_id}/…`, `backend/common/uploads.py`), consistent with edge routing. If a location is ever remapped to another region, its existing S3 objects stay in the old region's bucket; plan a copy job for that.
 - Every response is `Cache-Control: no-store` unless its route sets its own (`backend/common/cache_control.py`). `common.serve` puts it outside everything else on both apps, so the body cap's 413 and an unhandled 500 get it too (`backend/common/tests/test_cache_control.py`).
 
-### DB-01 — Atlas cluster tier: M10 in ap-south-1, Global Cluster later 🔴
+### DB-01 — Atlas cluster tier: M10 in ap-south-1, per-location storage later 🔴
 
 **Status:** 🟡 Decided, not provisioned.
 
@@ -581,7 +589,8 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 |-------|---------|-----------|---------------|---------------------------|
 | **dev, sbx** | M0 free tier | ap-south-1 | A free shared cluster | Backups, SLA, connections, production suitability |
 | **1 (stg, prod)** | **M10 dedicated replica set** (3 nodes across 3 AZs), M20 to grow | **ap-south-1 only** | SLA; dedicated resources; **Cloud Backup + continuous PITR**; PrivateLink; compute auto-scaling; higher connection limits | Survival of an ap-south-1 outage; low latency for other regions; per-location data residency; sharding (needs M30+); high throughput (M10/M20 are low-vCPU tiers) |
-| **2 (future)** | **M30+ Global Cluster** (GEOSHARDED, one zone per backend region) | ap-south-1 + eu-west-1 + us-east-1 | Region-local reads/writes per location; residency; regional failure isolation | — |
+| **2 (future), option A: decided** | **M30+ Global Cluster** (GEOSHARDED, one zone per backend region) | ap-south-1 + eu-west-1 + us-east-1 | Region-local reads/writes per location; residency; regional failure isolation | — |
+| **2 (future), option B: under consideration, needs the Cognito plan** | **One M10 replica set per region** (M20 to grow, each sized on its own) | ap-south-1 (`in`, `apac`, `me`) + eu-west-1 (`eu`) + us-east-1 (`us`, `br`) | The same residency and regional isolation, from about $200 a month instead of $1,200+; no sharding rules; today's ap-south-1 M10 kept | One cluster to run; data moved between regions automatically (see the comparison below) |
 
 **Fix — Stage 1 (what's left):**
 1. Create the stg and prod M10 clusters fresh in ap-south-1, each in its environment's Atlas project, then set `MONGODB_URIS` (each service's `MONGODB_URI`) and `ATLAS_PROJECT_ID` and apply. There is no data to migrate from M0.
@@ -593,10 +602,47 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 
 The Atlas project's AWS CIDR doesn't matter under PrivateLink; it matters only if cross-region VPC peering is ever chosen (NET-01), and it can't be changed once a cluster exists.
 
-**Fix — Stage 2 (later):**
+**Fix — Stage 2 (later), option A (the decision today, `docs/infra-architecture-multi-region.md` Change 10d):**
 1. Move to an **M30+ Global Cluster** with one zone per backend region.
 2. Decide the primary shard's zone (it holds unsharded collections such as `email_index`) and whether zones get electable nodes in a second region (multi-region zones). Shard-key-compatible indexes and `location` in every filter are Stage 2 concerns.
-3. Then implement EDGE-01, remove the environment from `served_from` (DEC-01), and revisit PRIV-03 residency and JOB-08.
+3. Then implement EDGE-01 (unless the Cognito plan is built first, which makes it moot), remove the environment from `served_from` (DEC-01), and revisit PRIV-03 residency and JOB-08.
+
+**Option B: one cluster per region (under consideration; the owner decides between A and B).**
+
+*Why it's possible only after the Cognito plan.* Today auth's collections `email_index`, `allowed_emails`, `deletions`, `admin_count` and `worker_state` (`UNSHARDED` in `backend/tools/atlas_zone_ranges.py`) are unsharded and need one global place, which only a Global Cluster has: `email_index` and `allowed_emails` keep one email unique across every region, and the others are counted or claimed across all users. The Cognito plan ([cognito-auth-plan.md](cognito-auth-plan.md)) deletes the `auth` service and those collections: each pool keeps email unique within its location, invitations replace the allow-list, and the `users` service keeps the deletion record by `{sub, location}`. After that, every query reads one user's `{sub, location}`, which lives in one region, so nothing needs a cross-region query.
+
+*Layout.* ap-south-1: today's M10, unchanged, for `in`, `apac` and `me`. eu-west-1: an M10 for `eu`. us-east-1: an M10 for `us` and `br`. A region's cluster is created when its first location opens. Each region's services reach their own cluster through that region's PrivateLink endpoint (`atlas.tf` already makes one per region) with region-level `MONGODB_URIS`, which option A needs too (Change 10d, "Connection strings").
+
+*Cost.* About $180–210 a month for three M10s against $1,200+ for a Global Cluster with three M30 zones, at list prices; check Atlas's pricing page before deciding. The other regions' AWS stacks cost the same under both options (about $270 a month per extra region in dev or sbx, `docs/aws-cost-estimate.md`; in prod each region is close to prod's own stack, about $1,500 a month at today's sizes, since ECS minimum tasks alone are $1,083).
+
+| | A: Global Cluster | B: one cluster per region |
+|---|---|---|
+| Smallest tier | M30 per zone | M10 per region |
+| Sizing per region | Per zone, M30 minimum, in one cluster's configuration | Fully independent (for example M20 in ap-south-1, M10 elsewhere) |
+| Connection strings | One cluster; each region connects to its nearest routers | One per region |
+| What keeps data in its region | The zone ranges (`zone-setup.js` from `atlas_zone_ranges.py`); a wrong or missing range puts data in the wrong region | Which cluster a region's services connect to; a region can't reach another region's data |
+| A request routed to the wrong region | The write still lands in the right zone, crossing regions on the way | It would write into the wrong cluster, so `backend/common/authz.py` refuses a token whose location this region doesn't serve |
+| A query missing `location` | Runs on every zone (data crosses regions in transit) | Finds only this region's data |
+| Sharding rules | Unique indexes prefixed by the shard key; MongoDB 8.0 | None: a plain replica set |
+| Workers that scan (inactive accounts, job claims) | Each region filters to its locations (`locations_for_region`) | The same filter, on its own cluster |
+| `users.delete <location> <sub>` (Cognito plan, 4.10) | Runs from any region | Runs in the user's region |
+| Leaving `served_from` | A new cluster: dump and restore everything into the Global Cluster | Keep the ap-south-1 M10; add the other clusters |
+| `eu`/`us` users created while `served_from` is in force | Part of the dump and restore above: restored after the zone ranges are set, each document lands in its zone (`GLOBAL_ROUTING_MONGO_ATLAS.md`) | Moved by hand, per database and collection: dump the location's documents (`mongodump --db <svc> --collection <coll> --query '{"location": "eu"}'`), restore them in the new cluster, delete the originals; copy their uploads to the region's bucket as well |
+| Cutover | Pause writes (or run a final catch-up copy) while every location switches to the new cluster | The same, for the moving locations only; `in`, `apac` and `me` aren't touched |
+| Backups in-region | Check each zone's snapshot region | Each cluster's own region |
+| Same-jurisdiction DR | Electable nodes in a second region per zone | The region's cluster spans two regions (for example ap-south-1 and ap-south-2) |
+| Day to day | One cluster | Three clusters: alarms, upgrades, maintenance windows, and a connection budget per region |
+| Queries across all users | One query | One per cluster |
+
+*What changes if B is chosen.*
+1. **Per-region capacity values.** `mongodb_connection_budget`, the tiers' `max_capacity` and `mongodb_max_pool_size` are set per environment today (`infra-live-backend/terraform/tfvars/<env>.tfvars`) and applied in every region, so they need per-region values to follow each cluster's tier.
+2. **The cluster tier** is set in the Atlas console today; managing the clusters in Terraform (`mongodbatlas_advanced_cluster`) would keep each tier next to its budget.
+3. **`authz.py`** refuses a token whose location isn't served by the region, and `users.delete` runs in the user's region.
+4. **At phase 5 of the Cognito plan,** the `eu` and `us`/`br` documents written to ap-south-1 while `served_from` was in force are moved to their region's cluster, and those users' objects in the ap-south-1 uploads bucket to their region's bucket, with those locations' writes paused (or a final catch-up copy) while the edge switches them. `eu` stays invite-only until phase 5; decide whether `us` and `br` do too, or plan a larger move ([cognito-auth-plan.md](cognito-auth-plan.md), 2.3).
+5. **Retired:** `backend/tools/atlas_zone_ranges.py` and its test, with what names it: the "Global cluster later" row in `.claude/skills/add-backend-service/SKILL.md` (`scripts/check-skill-paths.py` fails otherwise), `backend/CLAUDE.md`, the header comment `scripts/sync-routing.mjs` writes into `backend/common/regions_data.py`, and the `atlas_zone` fields in `shared/routing.json`; `GLOBAL_ROUTING_MONGO_ATLAS.md` becomes a runbook for creating a region's cluster; Change 10d, `GLOBAL_ROUTING_MONGO.md`, `docs/data-residency.md` and the `served_from` note in `shared/routing.json` name the regional clusters.
+6. **To check first:** whether an Atlas project with PrivateLink endpoints in several regions needs Atlas's regionalized private endpoint setting for single-region clusters.
+
+Either way, EDGE-01 isn't needed once the Cognito plan is built (its 🔁 note).
 
 **Acceptance criteria:**
 - **Stage 1:**
@@ -613,7 +659,7 @@ The Atlas project's AWS CIDR doesn't matter under PrivateLink; it matters only i
 
 ### DEC-01 — Compute regions while the DB is single-region 🟠 (decision)
 
-**Status:** ✅ Done. **Decision: Option A**, the owner's choice: stg and prod are served from ap-south-1 only until the Global Cluster (DB-01 Stage 2), since each has one M10 cluster there reached by PrivateLink (DEC-02). dev and sbx keep the three-region map.
+**Status:** ✅ Done. **Decision: Option A**, the owner's choice: stg and prod are served from ap-south-1 only until per-location storage exists (DB-01 Stage 2: the Global Cluster, or option B's regional clusters), since each has one M10 cluster there reached by PrivateLink (DEC-02). dev and sbx keep the three-region map.
 
 **Why:** with a single-region database, a backend in eu-west-1 or us-east-1 makes several cross-region round trips (about 120–250 ms each) per request, so it is slower than serving from ap-south-1, and the data lives in India either way. One region also means one connection budget and simpler keys, rate limits, deploys and alarms. The cost is one longer user-to-API round trip for distant users (partly carried by CloudFront's backbone) and no compute failover, which a single-region database doesn't give anyway.
 
@@ -624,7 +670,7 @@ The Atlas project's AWS CIDR doesn't matter under PrivateLink; it matters only i
 - Terraform refuses prod's backend outside ap-south-1 and an edge `backend_regions` other than `["ap-south-1"]`, with a stack test. The eu-west-1 and us-east-1 prod backend stacks aren't deployed.
 - Recorded in `docs/infra-architecture-multi-region.md`.
 
-To leave it: remove the environment from `served_from` once its Global Cluster exists.
+To leave it: remove the environment from `served_from` once its per-location storage exists: the Global Cluster (DB-01 Stage 2, option A) or its regional clusters (option B, under consideration).
 
 ---
 
@@ -766,6 +812,8 @@ target        ≤ 70% of the tier's per-node limit   (M10 ≈ 1,500; M20 ≈ 3,0
 ### AUTH-01 — Google token verification 🟠
 
 **Status:** ✅ Done (`backend/auth/app/google.py`).
+
+> 🔁 **Cognito plan (not built yet):** replaced. Google is an identity provider on each pool, and Cognito verifies Google's tokens; buddy-app's Google verification goes with the `auth` service. A Pre sign-up trigger links a first Google sign-in to an existing verified account ([cognito-auth-plan.md](cognito-auth-plan.md), 4.11).
 - **Cache and timeout.** `CachedCertsRequest`, a subclass of google-auth's requests transport, keeps one `requests.Session`, waits at most 5 s for Google, and caches a successful GET for its `Cache-Control: max-age`, capped at a day. `no-store`, `no-cache`, errors and non-GETs aren't cached.
 - **Own pool.** `verify_google_token` runs on its own 4-thread pool, so a slow Google can't take the threads bcrypt uses for password logins.
 - The `aud`, `iss`, expiry and `email_verified` checks apply.
@@ -776,6 +824,8 @@ target        ≤ 70% of the tier's per-node limit   (M10 ≈ 1,500; M20 ≈ 3,0
 ### AUTH-02 — Refresh-token rotation and reuse detection 🟠
 
 **Status:** ✅ Done (`backend/auth/app/main.py`, `refresh` and `_Claim`).
+
+> 🔁 **Cognito plan (not built yet):** rotation is replaced by Cognito's refresh-token rotation and revocation, set on each app client. The web app refreshes through the edge token handler (`POST /auth/refresh`), the mobile app through Amplify ([cognito-auth-plan.md](cognito-auth-plan.md), 4.4 and 5.1). **Reuse detection isn't replaced:** Cognito's documentation describes the old token being invalidated after a grace period, but not the whole family being revoked when an old token is reused, so today's family revocation and the `auth-security-events` alarm go with the `auth` service. On Plus (prod), adaptive authentication and the user activity logs cover sign-in risk. The plan lists this in its section 10 risks; confirm Cognito's behaviour in dev.
 - **Atomic claim.** A refresh claims its token with one `findOneAndUpdate` (`rotated_at` null → now). Of refreshes racing on one token, exactly one goes on to mint.
 - **One branch per family.** A second refresh within the 30 s window (another tab, or the mobile app retrying after a lost response) retires the first one's successor if it hasn't been used, and gets the new pair; the replaced pair can no longer refresh. If the successor has been used, it gets `409 refresh_superseded`, and its cookies are left alone. Every successor link is conditional, and a refresh that loses it deletes the session it made, so a family never has two sessions that can refresh.
 - **Crash recovery.** A claim whose successor isn't recorded within 2 s is taken over by the next refresh; two takeovers can't both win.
@@ -789,11 +839,15 @@ target        ≤ 70% of the tier's per-node limit   (M10 ≈ 1,500; M20 ≈ 3,0
 
 **Status:** ✅ Done (`backend/auth/app/admin.py`). Locking an account revokes its tokens and deletes its sessions (`_apply`, `lock_account`); unlocking (`unlock_account`) keeps `tokens_revoked_at`, so a token issued before the lock stays rejected. Every admin action is audited.
 
+> 🔁 **Cognito plan (not built yet):** replaced. Lock and unlock are `AdminDisableUser` with `AdminUserGlobalSignOut`, and `AdminEnableUser`, run in the AWS console or CLI with IAM and MFA; CloudTrail records each one with the IAM identity. The admin role, admin routes and admin screens are deleted, and a locked user loses API access within 5 minutes, when their access token expires ([cognito-auth-plan.md](cognito-auth-plan.md), 4.10 and 4.12).
+
 ---
 
 ### AUTH-04 — Login brute-force protection and bcrypt 🟡
 
 **Status:** ✅ Done.
+
+> 🔁 **Cognito plan (not built yet):** replaced. Passwords never reach buddy-app: Cognito stores them and applies its lockout, each pool has a regional WAF with a rate limit on sign-in and sign-up, and on Plus (prod) compromised-credential detection and adaptive authentication apply. The throttle and bcrypt go with the `auth` service ([cognito-auth-plan.md](cognito-auth-plan.md), 3.1 and 6.1).
 - **Per-account backoff** (`backend/auth/app/throttle.py`): on top of 5 failures per (email, IP), 10 failures for one email in 15 minutes, from any IPs, slow its logins to one attempt a minute until the window ends. It's a backoff, not a lockout, so nobody can lock the owner out on purpose.
 - **Own pool.** bcrypt runs on its own bounded thread pool (`tokens._bcrypt_pool`, 2–4 threads, `backend/auth/app/tokens.py`).
 - **72 bytes.** Hashing and checking cut the UTF-8 password at 72 bytes themselves (`BCRYPT_MAX_BYTES`), matching bcrypt 4.x, so existing hashes match and bcrypt 5.x (which raises past 72) won't break login. Registration refuses passwords over 72 bytes; both apps' forms check the same.
@@ -804,6 +858,8 @@ target        ≤ 70% of the tier's per-node limit   (M10 ≈ 1,500; M20 ≈ 3,0
 ### AUTH-05 — Token delivery, cookie scope and Origin check 🟡
 
 **Status:** ✅ Done.
+
+> 🔁 **Cognito plan (not built yet):** the same protections move to the edge. A Lambda@Edge token handler sets the cookies (`__Host-access` for the access token, `__Secure-refresh` with `Path=/auth/`), so no API returns tokens to a browser. The mobile app gets its tokens from Cognito through Amplify. The edge applies the same Origin rule as `OriginCheckMiddleware`: a state-changing request with another site's `Origin` (or, without `Origin`, another site's `Sec-Fetch-Site`) is refused, and one with neither header, such as the mobile app's, passes ([cognito-auth-plan.md](cognito-auth-plan.md), 5.1 and 5.2).
 - **No tokens in a browser's body.** Register, login, Google and refresh return `access_token`/`refresh_token` only to a client that isn't a browser (`common.origin.is_browser_request`: no `Origin` and no `Sec-Fetch-*`, headers a page's script can't remove), which is the mobile app. A browser gets `null`s and the HttpOnly cookies.
 - **Host-only, prefixed cookies.** The cookies set no `Domain=`, so other subdomains never receive them. Deployed, their names are `__Host-access_token` and `__Secure-refresh_token` (`backend/common/cookies.py`); browsers accept those only with `Secure` (and, for `__Host-`, `Path=/` and no `Domain`), so a sibling subdomain can't set or overwrite them, and a bare-named cookie it plants is never read. That covers auth, `common.authz` and the Lambda@Edge validator. Locally (`APP_ENV=local`, plain HTTP) the names are bare; outside local, auth refuses to start with `COOKIE_SECURE=false`.
 - **Origin check.** Every service's public app (`common.serve`) has `OriginCheckMiddleware`. A `POST`/`PUT`/`PATCH`/`DELETE` carrying the session cookies is refused (`403 cross_site_request`) when its `Origin` isn't in `PUBLIC_ORIGINS`, or, without `Origin`, when `Sec-Fetch-Site` shows another site.
@@ -819,6 +875,8 @@ target        ≤ 70% of the tier's per-node limit   (M10 ≈ 1,500; M20 ≈ 3,0
 
 **Status:** ⚪ Moot. Sessions expire through a TTL index on `expires_at` (`backend/auth/app/store.py`), so there is no session-cleanup task to fail or to run per region. The reaper that exists is a different job (stale registrations).
 
+> 🔁 **Cognito plan (not built yet):** stays moot. buddy-app keeps no sessions; the refresh-token lifetime (30 days) is set on each Cognito app client ([cognito-auth-plan.md](cognito-auth-plan.md), 6.1).
+
 ---
 
 ### AUTH-07 — Fail-fast config validation for stg/prod 🟡
@@ -829,6 +887,8 @@ target        ≤ 70% of the tier's per-node limit   (M10 ≈ 1,500; M20 ≈ 3,0
 - **HTTP runtimes only** (`common.serve.unsafe_http_environment`): `BEHIND_PROXY` must be true, and the service's `CONFIGURED_BY` variable must be set (`MONGODB_URI` by default, `JWT_PUBLIC_KEYS` for `shared`, which has no database), so an unconfigured image doesn't answer 503 to everything. Workers have no proxy in front of them and aren't checked for it.
 
 The error is an `UnsafeSettingsError` naming every problem, not a pydantic `ValidationError`, whose message would print part of the settings (the secrets). `common.serve` exits 1 when an app's startup fails. The per-environment JWT key check is APP-02.
+
+> 🔁 **Cognito plan (not built yet):** the checks stay, but some change. `COOKIE_SECURE` goes with the `auth` service (the edge token handler sets the cookies). `DELETION_PARTICIPANTS` moves to the `users` service, which runs deletion, and stg and prod should still refuse to start unless it names every service with data. `shared`'s `CONFIGURED_BY` can't stay `JWT_PUBLIC_KEYS`, which is removed; the Cognito settings (`COGNITO_ISSUERS` and the client IDs) take its place, and stg and prod should refuse to start without them ([cognito-auth-plan.md](cognito-auth-plan.md), 6.1 and section 7).
 
 ---
 
@@ -856,6 +916,7 @@ The error is an `UnsafeSettingsError` naming every problem, not a pydantic `Vali
 **Left (the owner's, not code):**
 - Data processing agreements with zero data retention with the three AI providers.
 - The transfer basis and privacy policy for the markets served: DPDP Act for India; GDPR SCCs and a transfer impact assessment for any EU users; COPPA for US children. A qualified review.
+- The children's-data rules of each market, beyond the transfer basis: verifiable parental consent under the DPDP Act (children under 18) and COPPA (under 13, for what child view collects from children), LGPD Article 14 for Brazil, and the UK's Age Appropriate Design Code (the United Kingdom is in `eu`). Whether the first-run consent step is enough is the question for the review; the list is in [cognito-auth-plan.md](cognito-auth-plan.md), 15.1.
 - In-region AI processing per location (for example Azure OpenAI or Amazon Bedrock in the user's region, with a provider choice per location) waits for per-location storage (DB-01 Stage 2).
 
 **Acceptance criteria:**
@@ -1483,10 +1544,11 @@ The remaining work, by phase. Deferred items stay with the owner (see the [Findi
 | **4 — Resilience & correctness** | The stg checks for DB-03, DB-05 (Test Failover) and SCH-01; OBS-01's canary, push and log-retention checks. ⏸ CI-05 | Confirms failover and scheduling behaviour; closes monitoring gaps |
 | **5 — Scale & structure** | The TF-03 and TF-04 load tests. ⏸ TF-02 | Sizes the services and Valkey from measured load |
 | **6 — Polish** | L12 (read-only root filesystem), on hold until stg can test it | Hardening |
-| **7 — Global Cluster (future)** | DB-01 Stage 2 (M30+ Global Cluster), EDGE-01 Stage 2, PRIV-03 residency, multi-region prod compute (revisit DEC-01), CI-05 prod waves | Only once the M30+ Global Cluster exists |
+| **7 — Per-location storage (future)** | DB-01 Stage 2 (option A, the M30+ Global Cluster, or option B, one cluster per region after the Cognito plan), EDGE-01 Stage 2 (only without the Cognito plan), PRIV-03 residency, multi-region prod compute (revisit DEC-01), CI-05 prod waves | Only once per-location storage exists |
 
 **Key dependencies:**
-- DB-01 Stage 2 (M30+ Global Cluster) → EDGE-01 Stage 2, PRIV-03 residency, and multi-region prod compute (DEC-01).
+- DB-01 Stage 2 (option A or B) → PRIV-03 residency, multi-region prod compute (DEC-01), and EDGE-01 Stage 2 unless the Cognito plan is built first.
+- The Cognito plan → DB-01 option B (it removes auth's unsharded collections) and makes EDGE-01 Stage 2 unnecessary.
 - Multi-region prod compute → CI-05 prod waves.
 - TF-03 and TF-04 load tests → a deployed stg on M10.
 

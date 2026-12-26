@@ -23,6 +23,13 @@ each user's data is stored in their own region. For *why* the design looks like 
 > list), one endpoint per region made by `atlas.tf`. The IP access-list option below is for an
 > environment without PrivateLink (dev and sbx on M0).
 
+> **Alternative under consideration: one cluster per region.** Once the Cognito plan
+> ([`docs/cognito-auth-plan.md`](docs/cognito-auth-plan.md), 2.3) removes auth's unsharded
+> collections, each region can have its own M10 replica set instead of this Global Cluster, and
+> this runbook would become one for creating a region's cluster and moving its locations' data. The
+> Global Cluster stays the decision until the owner chooses; the comparison is in
+> [`docs/production-readiness-review.md`](docs/production-readiness-review.md), DB-01, "Option B".
+
 ```
 Target layout
 ┌──────────────────────────────────────────────────────────────────────────┐
