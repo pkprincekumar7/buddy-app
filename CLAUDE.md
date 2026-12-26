@@ -5,6 +5,41 @@
 Always make changes directly in this repository's checkout.
 Do **not** use git worktree isolation (`isolation: "worktree"`) — edits must land here, not in a throwaway worktree.
 
+## Working rules
+
+- **Don't commit.** Leave changes uncommitted in the working tree and say what's uncommitted at
+  the end; the person commits. Don't offer to commit either.
+- **Don't write to GitHub.** No push, PR, comment, review, merge, update-branch or settings change,
+  even when `gh` is signed in: it may be a different account from the one the person uses for
+  this repository. Give them the `git` / `gh` commands to run. Read-only queries (PR state,
+  checks, run logs) are fine.
+- **Run the narrow checks for what changed** (the `./check.sh` groups a change touches, or
+  `terraform test` / `terraform fmt` in one stack). Run the full `./check.sh` only when asked, and
+  say that it hasn't been run.
+
+## Operating model
+
+Design fixes and docs for how the project is actually run:
+
+- **One operator.** One person is the GitHub admin and owns every AWS account, so there are no
+  approvers: don't propose CI approvals, required reviews or required-checks rulesets.
+- **One AWS account per environment** (dev, sbx, stg, prod), so every promote crosses accounts
+  (`ecr_pull_account_ids`).
+- **Whole environments are applied and destroyed**, account services included. There's no
+  long-lived baseline stack.
+- **Database:** stg and prod each have one Atlas M10 cluster in `ap-south-1`, reached by the
+  PrivateLink endpoint Terraform makes (`atlas.tf`), and are served from `ap-south-1` only
+  (`served_from` in `shared/routing.json`). prod's connection budget is 1050 (70% of M10); move to
+  M20 to grow. dev and sbx use Atlas M0 over the public endpoint, and the NAT IPs go into their
+  Atlas IP access list by hand after each apply.
+- **No environment holds data to keep yet,** so changes need no data migrations or legacy
+  compatibility. Change this line once one does.
+- **Deferred production-readiness findings:** the ones marked ⏸ Deferred in
+  `docs/production-readiness-review.md` (DR-01, CI-02, CI-05, SEC-04, SEC-08, SEC-09, MOB-01,
+  TF-02, and CI-01's `main`-only branch rule) and the open parts of WAF-01 and CI-13 are the owner's
+  decision to do later. Don't propose them as next work unless asked; mention them only as
+  deferred.
+
 ## Project structure
 
 - `frontend/` — React app (Vite; each page is registered in `src/pages.config.ts`)
