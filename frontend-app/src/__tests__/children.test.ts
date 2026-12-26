@@ -107,11 +107,11 @@ describe('the children calls (build plan 7.4)', () => {
             avatar_url: 'https://s3.test/bucket/get-here',
           })
         : url === 'https://s3.test/bucket'
-        ? new Response(null, { status: 200 })
-        : json(200, {
-            ...CHILD,
-            avatar_url: 'https://s3.test/bucket/get-here',
-          }),
+          ? new Response(null, { status: 200 })
+          : json(200, {
+              ...CHILD,
+              avatar_url: 'https://s3.test/bucket/get-here',
+            }),
     );
     const photo = new Blob(['png-bytes'], {
       type: 'image/png',

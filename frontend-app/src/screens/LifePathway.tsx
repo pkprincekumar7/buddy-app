@@ -154,7 +154,7 @@ export default function LifePathway() {
   const superpower = useMemo(
     () =>
       archetype
-        ? ARCHETYPE_SUPERPOWER[archetype] ?? DEFAULT_SUPERPOWER
+        ? (ARCHETYPE_SUPERPOWER[archetype] ?? DEFAULT_SUPERPOWER)
         : DEFAULT_SUPERPOWER,
     [archetype],
   );
@@ -199,7 +199,7 @@ export default function LifePathway() {
 
   const milestones: Milestone[] = useMemo(() => {
     const fallback = selectedArea
-      ? FALLBACK_MILESTONES[selectedArea.id] ?? CORE_MILESTONES
+      ? (FALLBACK_MILESTONES[selectedArea.id] ?? CORE_MILESTONES)
       : CORE_MILESTONES;
     // Ages come from the child's real age, never from the model.
     return mergeMilestones(generated, fallback, ages).map(m => ({
@@ -237,7 +237,7 @@ export default function LifePathway() {
           Array.isArray(completed?.ai_three_month_recommendations) &&
             completed.ai_three_month_recommendations.length > 0
             ? completed.ai_three_month_recommendations
-            : completed?.recommendations ?? [],
+            : (completed?.recommendations ?? []),
         );
         const rec = recs[monthIdx];
         const fallback = FALLBACK_MONTH_MOVES[area.id]?.[monthIdx];
@@ -246,8 +246,8 @@ export default function LifePathway() {
             ? `${rec.title} — ${rec.detail}`
             : rec.title
           : fallback
-          ? t(fallback)
-          : '';
+            ? t(fallback)
+            : '';
         return { area, text, color: AREA_HEX[area.id] ?? CYAN };
       })
       .filter(r => r.text);

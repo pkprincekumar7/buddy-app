@@ -239,8 +239,8 @@ export default function Observations() {
     observations.length === 0
       ? ''
       : tracked.length === 0
-      ? 'Nothing selected yet'
-      : `${tracked.length} of ${observations.length} being watched`;
+        ? 'Nothing selected yet'
+        : `${tracked.length} of ${observations.length} being watched`;
   const startTitle =
     tracked.length === 0
       ? 'Pick at least one observation to watch'

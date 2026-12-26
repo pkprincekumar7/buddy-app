@@ -489,10 +489,10 @@ export default function ConversationalOnboarding({
     const text = Array.isArray(rawVal)
       ? rawVal.join(', ')
       : typeof rawVal === 'string'
-      ? rawVal
-      : typeof rawVal === 'number' || typeof rawVal === 'boolean'
-      ? String(rawVal)
-      : '';
+        ? rawVal
+        : typeof rawVal === 'number' || typeof rawVal === 'boolean'
+          ? String(rawVal)
+          : '';
     setCurrentInput(text);
   }, [
     waitingForResponse,

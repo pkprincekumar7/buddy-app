@@ -119,8 +119,8 @@ export default function DashboardStep({
     metricBase && metricBest
       ? `${metricBase}  →  ${metricBest}`
       : metricBase
-      ? `${metricBase}  →  —`
-      : '—';
+        ? `${metricBase}  →  —`
+        : '—';
 
   const evOk = progress.evName.trim().length > 1 && !!progress.evDate;
   let evCountdown = '';
@@ -138,8 +138,8 @@ export default function DashboardStep({
           ? 'Day away'
           : 'Days away'
         : days === 0
-        ? 'Today'
-        : 'Days ago';
+          ? 'Today'
+          : 'Days ago';
     evDateLabel = target.toLocaleDateString('en-GB', {
       weekday: 'long',
       day: 'numeric',

@@ -5,7 +5,7 @@
 # docker-compose.yml, which explains GLIBC_TUNABLES.
 set -euo pipefail
 
-docker run -d --name mongo -p 27017:27017 -e GLIBC_TUNABLES=glibc.pthread.rseq=1 mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4 --replSet rs0 --bind_ip_all
+docker run -d --name mongo -p 27017:27017 -e GLIBC_TUNABLES=glibc.pthread.rseq=1 mongo:8.0.40@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c --replSet rs0 --bind_ip_all
 # mongosh with HOME=/tmp: the image's HOME is /data/db, which the entrypoint chowns on first
 # start, and mongosh's own lock files appearing and going there mid-chown make it exit.
 for _ in $(seq 1 30); do

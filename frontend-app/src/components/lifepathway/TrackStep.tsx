@@ -102,8 +102,8 @@ export default function TrackStep({
       d > 0
         ? `${d} ${d === 1 ? 'day away' : 'days away'}`
         : d === 0
-        ? 'Today'
-        : 'Held';
+          ? 'Today'
+          : 'Held';
   }
 
   const isFirst = activeIdx === 0;
@@ -251,8 +251,8 @@ export default function TrackStep({
                       backgroundColor: done
                         ? rgb('constellation-cyan', 0.16)
                         : isNow
-                        ? rgb('constellation-gold', 0.14)
-                        : rgb('constellation-ink-navy', 0.7),
+                          ? rgb('constellation-gold', 0.14)
+                          : rgb('constellation-ink-navy', 0.7),
                       boxShadow:
                         k === activeIdx
                           ? `0 0 0 4px ${rgb('constellation-gold', 0.22)}`

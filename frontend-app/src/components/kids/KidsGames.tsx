@@ -249,12 +249,12 @@ function CuriousGame({ onWin }: GameProps) {
                   !open
                     ? loop(FLOAT, 2.4 + i * 0.2, 0, 'ease-in-out', reduced)
                     : reduced
-                    ? null
-                    : {
-                        animationName: FLIP,
-                        animationDuration: '0.4s',
-                        animationTimingFunction: 'ease',
-                      },
+                      ? null
+                      : {
+                          animationName: FLIP,
+                          animationDuration: '0.4s',
+                          animationTimingFunction: 'ease',
+                        },
                 ]}
               >
                 <Pressable
@@ -388,10 +388,10 @@ function OrderGame({ onWin }: GameProps) {
                       i < done
                         ? 'done'
                         : i === wrong
-                        ? 'wrong'
-                        : i === done
-                        ? 'next'
-                        : 'waiting',
+                          ? 'wrong'
+                          : i === done
+                            ? 'next'
+                            : 'waiting',
                     ),
                     { left: 0, top: 0, width: d, height: d },
                   ]}

@@ -68,7 +68,8 @@ const textVariants = cva('font-medium', {
 });
 
 export interface ButtonProps
-  extends Omit<PressableProps, 'children' | 'style'>,
+  extends
+    Omit<PressableProps, 'children' | 'style'>,
     VariantProps<typeof buttonVariants> {
   className?: string;
   /** Extra classes for the label Text (in addition to any routed from className). */

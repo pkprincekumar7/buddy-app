@@ -142,7 +142,7 @@ type PlanMap = Record<string, unknown>;
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const text = (value: string | null | undefined) =>
-  value === '' ? null : value ?? null;
+  value === '' ? null : (value ?? null);
 const photoKeys = (doc: TransformDoc, field: string) =>
   (doc.photos[field] ?? []).map(photo => photo.key);
 

@@ -68,7 +68,7 @@ export function myInterests(q: KidQuests): QuestInterestKey[] {
 /** The interest on screen: the stored one if it's still the child's, else the first. */
 export function currentInterest(q: KidQuests): QuestInterestKey | null {
   const mine = myInterests(q);
-  return q.current && mine.includes(q.current) ? q.current : mine[0] ?? null;
+  return q.current && mine.includes(q.current) ? q.current : (mine[0] ?? null);
 }
 
 export const questKey = (interest: QuestInterestKey, quest: number) =>

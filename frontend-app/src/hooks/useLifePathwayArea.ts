@@ -215,7 +215,7 @@ export function useLifePathwayArea({
     markFailed,
   ]);
 
-  const cached = area ? cache[area.id] ?? stored[area.id] ?? null : null;
+  const cached = area ? (cache[area.id] ?? stored[area.id] ?? null) : null;
   let status: AreaStatus;
   if (!area) {
     status = 'unavailable';

@@ -1,37 +1,37 @@
 # The release service's runtime dependencies (build plan 5.5). backend/Dockerfile installs
 # the buddy-common line from the local source only, then the rest from PyPI.
 buddy-common[generation]==0.38.0
-fastapi==0.167.0
-uvicorn[standard]==0.56.0
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
 # buddy-common's authorization layer, pinned to the same versions in every service.
 PyJWT==2.15.1
 cryptography==51.0.1
-redis==8.2.0
+redis==8.2.1
 pymongo==4.20.3
 jsonschema==4.26.0
 httpx==0.29.0
 limits==5.8.0
 pydantic-settings==2.16.4
-opentelemetry-api==1.46.1
-opentelemetry-sdk==1.46.1
-opentelemetry-exporter-otlp-proto-http==1.46.1
-opentelemetry-instrumentation-fastapi==0.67b1
-opentelemetry-instrumentation-pymongo==0.67b1
-opentelemetry-instrumentation-httpx==0.67b1
-opentelemetry-instrumentation-botocore==0.67b1
-opentelemetry-instrumentation-redis==0.67b1
+opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
+opentelemetry-instrumentation-fastapi==0.67b2
+opentelemetry-instrumentation-pymongo==0.67b2
+opentelemetry-instrumentation-httpx==0.67b2
+opentelemetry-instrumentation-botocore==0.67b2
+opentelemetry-instrumentation-redis==0.67b2
 
 # The worker's SNS and SQS clients and CloudWatch metrics, as in the other services.
-boto3==1.44.23
+boto3==1.45.3
 
 # starlette CVE floor (reasons: backend/requirements-dev.txt).
 starlette>=1.3.1
 
 # The LLM SDKs (common[generation]), pinned as in the other generating services. Only the worker
 # gets LLM keys; the HTTP runtime starts jobs and never calls an LLM.
-openai==3.66.0
-anthropic==2.20.0
-google-genai==3.9.0
+openai==3.73.0
+anthropic==2.22.0
+google-genai==3.11.1
 # CVE floors for what the SDKs pull in (reasons: backend/requirements-dev.txt).
 urllib3>=2.8.0
 requests>=2.33.0

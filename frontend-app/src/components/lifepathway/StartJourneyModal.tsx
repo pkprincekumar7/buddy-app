@@ -335,10 +335,10 @@ export default function StartJourneyModal({
     step === 0
       ? t('Step 1 of 3 · About {name}')
       : step === 1
-      ? 'Step 2 of 3 · Your plan'
-      : step === 2
-      ? 'Step 3 of 3 · Secure checkout'
-      : 'Subscription active';
+        ? 'Step 2 of 3 · Your plan'
+        : step === 2
+          ? 'Step 3 of 3 · Secure checkout'
+          : 'Subscription active';
 
   // The Modal stays up while the content fades out (lib/useModalExit).
   const modalShown = useModalExit(open);

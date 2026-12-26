@@ -260,10 +260,10 @@ export default function DimensionNode({
               boxShadow: locked
                 ? INACTIVE_SHADOW
                 : selected
-                ? SELECTED_GLOW
-                : glowing
-                ? undefined
-                : ACTIVE_SHADOW,
+                  ? SELECTED_GLOW
+                  : glowing
+                    ? undefined
+                    : ACTIVE_SHADOW,
               transform: [{ scale: pressed && !locked ? 1.08 : 1 }],
             },
             !reduced && {

@@ -7,13 +7,7 @@
  */
 
 export type GameKey =
-  | 'focus'
-  | 'curious'
-  | 'order'
-  | 'draw'
-  | 'climb'
-  | 'voice'
-  | 'energy';
+  'focus' | 'curious' | 'order' | 'draw' | 'climb' | 'voice' | 'energy';
 export type Rand = () => number;
 
 /** What to do, under the game's name. */

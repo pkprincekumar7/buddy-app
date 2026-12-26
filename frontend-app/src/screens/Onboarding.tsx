@@ -166,8 +166,8 @@ export default function Onboarding() {
         let targetId = childIdParam
           ? childId
           : childId && !childComplete
-          ? childId
-          : undefined;
+            ? childId
+            : undefined;
 
         // Only the child's own fields (build plan 7.4); children sets `progress.profile`
         // itself once name, age and gender are all there. An emoji avatar is saved with

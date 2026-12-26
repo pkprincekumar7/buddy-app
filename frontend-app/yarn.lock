@@ -1934,10 +1934,10 @@
   resolved "https://registry.yarnpkg.com/@pkgr/core/-/core-0.3.6.tgz#3569708bd4be4d8870ba32bf1c456dac81600d97"
   integrity sha512-SEeaJLb3qBNF/OaXnaR1NmmBbFYk1zC0ZH/52fATcRPLFg/p791YrcyFFy44Bo9sLaGuSuLp5Q6axbb/O+v/RA==
 
-"@react-native-async-storage/async-storage@^3.1.1":
-  version "3.1.1"
-  resolved "https://registry.yarnpkg.com/@react-native-async-storage/async-storage/-/async-storage-3.1.1.tgz#051caeb93919260041e53165f1b6c8a975b15105"
-  integrity sha512-z+PnLz1n6ECKhgoHZHkfc+dijXZEyZnNFSajbtE0NEbsJhmX8x9GlOeiMQIKX2E4DUqPSgfIh4FYBv1M49KgPQ==
+"@react-native-async-storage/async-storage@^3.2.1":
+  version "3.2.1"
+  resolved "https://registry.yarnpkg.com/@react-native-async-storage/async-storage/-/async-storage-3.2.1.tgz#520c790b0209a92ac836413744f754dcc4b84b07"
+  integrity sha512-ABEpC0ITELBoDXh2Xgam+C9ag/wsAysNbvWglHkTpqSHIn2tTjf1/3z8fVCuTx/HImYdvUOnf5T9ZEVhrHhiXA==
   dependencies:
     idb "8.0.3"
 
@@ -2293,10 +2293,10 @@
     invariant "^2.2.4"
     nullthrows "^1.1.1"
 
-"@react-navigation/core@^7.25.1":
-  version "7.25.2"
-  resolved "https://registry.yarnpkg.com/@react-navigation/core/-/core-7.25.2.tgz#d470eede2fca1d121c6dd55c292b374e8a5a767e"
-  integrity sha512-ltWY6zOFvkW5NuuyqdPiNvIEiBoc/CUxrN9BPEU79cfAREdGBOuk34xPNRk8N4+eozABD9tBjDtAGlTIjRYfHw==
+"@react-navigation/core@^7.25.2":
+  version "7.25.3"
+  resolved "https://registry.yarnpkg.com/@react-navigation/core/-/core-7.25.3.tgz#2866ec6ece26b9e96acf8eba81395c002d44d6a8"
+  integrity sha512-4Q5lvwzI9TShdTZe2VjyneNjYeWyPJxJZ2Yxtixg12Cnn5l4FyMkE9oQYr6BXxobXmMLO/AJsdLGWg4UJEQfgA==
   dependencies:
     "@react-navigation/routers" "^7.6.6"
     escape-string-regexp "^4.0.0"
@@ -2304,21 +2304,20 @@
     react-is "^19.3.1"
     use-latest-callback "^0.2.4"
 
-"@react-navigation/elements@^2.9.47":
-  version "2.9.48"
-  resolved "https://registry.yarnpkg.com/@react-navigation/elements/-/elements-2.9.48.tgz#18424ba4e961fc8bb43ce2859a97c3c5209af069"
-  integrity sha512-PLqOme3XVUB5zPvXHPngsJZYQ2E7Im+48g9kRfaesc3ymXXiZjqlYQsmKNR503WzGztHhvLSMnsP/YhvfqnJNA==
+"@react-navigation/elements@^2.9.48":
+  version "2.9.49"
+  resolved "https://registry.yarnpkg.com/@react-navigation/elements/-/elements-2.9.49.tgz#5b7e3e2fa851f69e008e1e6501d5acbd49ef67dc"
+  integrity sha512-8oBX4NFdTTN6hpJ4zep45aEuTMXX/qDn7W2qphSA6yKzlWTSwiragfJ4mEtctonuK9lZZTT2E83h+bhdfqR1oA==
   dependencies:
     color "^4.2.3"
     use-latest-callback "^0.2.4"
-    use-sync-external-store "^1.7.0"
 
-"@react-navigation/native@^7.5.3":
-  version "7.5.3"
-  resolved "https://registry.yarnpkg.com/@react-navigation/native/-/native-7.5.3.tgz#5f8363fd1f3acaa3aae3f89e00bca61e708bba41"
-  integrity sha512-LZIQXBVmBhF7n8+OlVmRMlet0UjeglWOWdRM69BAzmKODwtu84Qdn1wn1j3+APqTX0GiYQL0YUOb4mwkC0DdCg==
+"@react-navigation/native@^7.5.4":
+  version "7.5.4"
+  resolved "https://registry.yarnpkg.com/@react-navigation/native/-/native-7.5.4.tgz#1a260ba7bba1edb020a8d444a7f1e66a167cb687"
+  integrity sha512-MRKXDQBcz5EHFB9ky9sP8DRzNSQTsPNfz53NVYU+MPockb6yCsqGao+v6Fl96jA6H+SARPlJo4kd+QwFn1hBgA==
   dependencies:
-    "@react-navigation/core" "^7.25.1"
+    "@react-navigation/core" "^7.25.2"
     escape-string-regexp "^4.0.0"
     fast-deep-equal "^3.1.3"
     nanoid "^3.3.20"
@@ -2332,12 +2331,12 @@
   dependencies:
     nanoid "^3.3.20"
 
-"@react-navigation/stack@^7.12.3":
-  version "7.12.3"
-  resolved "https://registry.yarnpkg.com/@react-navigation/stack/-/stack-7.12.3.tgz#23144c54fb24ba620a59774028cf66cf0bb80054"
-  integrity sha512-GKNYBiVwU7c22r5AV8Gc2UqylsC0qy9TzxIEwjvcrJ12wQAvE29bAiSoxLMzqmMLa3CDtE/yVQrd2hp2y4F5RA==
+"@react-navigation/stack@^7.12.4":
+  version "7.12.4"
+  resolved "https://registry.yarnpkg.com/@react-navigation/stack/-/stack-7.12.4.tgz#e1608890160016a6dc510738a4bd5b18db07c082"
+  integrity sha512-GnIlEwce6fOKLkUVowuF31uY6Hs5zLcdakL2WpWOE5aIe6umc/QpxKx5c97s2Pid/7qDdB9sY7yMjs762U6Q0g==
   dependencies:
-    "@react-navigation/elements" "^2.9.47"
+    "@react-navigation/elements" "^2.9.48"
     color "^4.2.3"
     use-latest-callback "^0.2.4"
 
@@ -2419,17 +2418,17 @@
   resolved "https://registry.yarnpkg.com/@standard-schema/spec/-/spec-1.1.0.tgz#a79b55dbaf8604812f52d140b2c9ab41bc150bb8"
   integrity sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==
 
-"@tanstack/query-core@5.108.7":
-  version "5.108.7"
-  resolved "https://registry.yarnpkg.com/@tanstack/query-core/-/query-core-5.108.7.tgz#f9befacaf83c5f12a49032cf323ba93d9762d29b"
-  integrity sha512-xtKF9iDnfshAv9PCytGLAjt7CmZASPhDLa+7CacrrvvAo4ZEMyIlYxM0hcXHsWjoMzbLuPlqcgungQibpaDsyA==
+"@tanstack/query-core@5.108.8":
+  version "5.108.8"
+  resolved "https://registry.yarnpkg.com/@tanstack/query-core/-/query-core-5.108.8.tgz#9d1cd62c35a9ff1f63acbc3ce5c6913ce73b5ed4"
+  integrity sha512-oApytzRNEEVTo+dA+a0vWyhFyQ5ohCo/4en6mSbm6pAdfB1jt2UAlIndfQXdaIyiup9RC8c5kd7UoRzQqQWUkQ==
 
-"@tanstack/react-query@^5.108.7":
-  version "5.108.7"
-  resolved "https://registry.yarnpkg.com/@tanstack/react-query/-/react-query-5.108.7.tgz#c1beb20b40147412b8bf77b5e3109330c199768e"
-  integrity sha512-vM3UWn7Q+0GYWrYl3ijwJMr6M77tbZfxNZjnsgT2yYAbr3D5jL7JqfLS/yWCICeAc3TWLCIvshTxH0i3+vqL5A==
+"@tanstack/react-query@^5.108.8":
+  version "5.108.8"
+  resolved "https://registry.yarnpkg.com/@tanstack/react-query/-/react-query-5.108.8.tgz#f18e1b3e52869202ecee391ae81fb3ef2b3471c5"
+  integrity sha512-SR6awJE2mGumbo3n2qRa77YNYkMAczyeuDPuHPhnXGZNb5V48zEz2w2i9Lk9vXFwqNU6IAuOnkSGC8ytft5erg==
   dependencies:
-    "@tanstack/query-core" "5.108.7"
+    "@tanstack/query-core" "5.108.8"
 
 "@testing-library/jest-native@^5.4.3":
   version "5.4.3"
@@ -6532,10 +6531,10 @@ lru-cache@^5.1.1:
   dependencies:
     yallist "^3.0.2"
 
-lucide-react-native@^1.89.0:
-  version "1.89.0"
-  resolved "https://registry.yarnpkg.com/lucide-react-native/-/lucide-react-native-1.89.0.tgz#3ec7101e9ea6a24f9bece287515dd04b5d0be38d"
-  integrity sha512-qCUCly03oiDNCLTw1hWh/XKz/XacPnBZAWJadkK1RwqeZ+JNyjYTzAV9b6c8qJHkVEhMnABxrD/9Cx6S5ISiSA==
+lucide-react-native@^1.94.0:
+  version "1.94.0"
+  resolved "https://registry.yarnpkg.com/lucide-react-native/-/lucide-react-native-1.94.0.tgz#aac4455dd58bd98b120c8d11c4465bc49bfc5965"
+  integrity sha512-1ELiVzBKGsNOwIHQHo9VD7YcC6uQ+9NFHZKZ0Al9aEdDRy7B/x6oyZu4yVqBWo4s81E75e1pK6c3GyzZomW2Mw==
 
 make-dir@^4.0.0:
   version "4.0.0"
@@ -7491,10 +7490,10 @@ prelude-ls@^1.2.1:
   resolved "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz"
   integrity sha512-vkcDPrRZo1QZLbn5RLGPpg/WmIQ65qoWWhcGKf/b5eplkkarX0m9z8ppCat4mlOqUsWpyNuYgO3VRyrYHSzX5g==
 
-prettier@2.8.8:
-  version "2.8.8"
-  resolved "https://registry.npmjs.org/prettier/-/prettier-2.8.8.tgz"
-  integrity sha512-tdN8qQGvNjw4CHbY+XXk0JgCXn9QiF21a55rBe5LJAU+kDyC4WQn4+awm2Xfk2lQMk5fKup9XgzTZtGkjBdP9Q==
+prettier@3.10.3:
+  version "3.10.3"
+  resolved "https://registry.yarnpkg.com/prettier/-/prettier-3.10.3.tgz#8f1122175905f7538bb46dd98520d4c256a97431"
+  integrity sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==
 
 pretty-format@30.4.1:
   version "30.4.1"
@@ -8941,11 +8940,6 @@ use-latest-callback@^0.2.4:
   resolved "https://registry.npmjs.org/use-latest-callback/-/use-latest-callback-0.2.6.tgz"
   integrity sha512-FvRG9i1HSo0wagmX63Vrm8SnlUU3LMM3WyZkQ76RnslpBrX694AdG4A0zQBx2B3ZifFA0yv/BaEHGBnEax5rZg==
 
-use-sync-external-store@^1.7.0:
-  version "1.7.0"
-  resolved "https://registry.yarnpkg.com/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz#6dcb66ef569e02f186af6b3d575f414ce746e18f"
-  integrity sha512-6L+EeigHMQhdaIPNIFUKwfWJSwWFQ8gJbJ2DLOs5sDIegTwR9fRxvnM3uciHKjIZhFz+KAv2emhWMRvDmMcY8A==
-
 util-deprecate@^1.0.1, util-deprecate@^1.0.2:
   version "1.0.2"
   resolved "https://registry.npmjs.org/util-deprecate/-/util-deprecate-1.0.2.tgz"
@@ -9015,10 +9009,10 @@ wcwidth@^1.0.1:
   dependencies:
     defaults "^1.0.3"
 
-web-streams-polyfill@^3.3.3:
-  version "3.3.3"
-  resolved "https://registry.yarnpkg.com/web-streams-polyfill/-/web-streams-polyfill-3.3.3.tgz#2073b91a2fdb1fbfbd401e7de0ac9f8214cecb4b"
-  integrity sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==
+web-streams-polyfill@^4.5.1:
+  version "4.5.1"
+  resolved "https://registry.yarnpkg.com/web-streams-polyfill/-/web-streams-polyfill-4.5.1.tgz#30db3e05432082c26427af6697c9545a841ca75f"
+  integrity sha512-pFmV/G8K9uKW3I3xx3vqpKYLBer7K1wZej5uU66zhtjzG1bfE6e+OHNxhmGb9UsXe+geX4/lndxJDgs7wbYO9g==
 
 whatwg-fetch@^3.0.0, whatwg-fetch@^3.6.20:
   version "3.6.20"

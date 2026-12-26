@@ -209,14 +209,14 @@ export default function PersonalityJourney() {
   const currentDimension: ActiveDimension = !discoverCompleted
     ? 'discover'
     : !growUnlocksTransform
-    ? 'grow'
-    : !transformCompleted
-    ? 'transform'
-    : !releaseCompleted
-    ? 'release'
-    : !connectVisited
-    ? 'connect'
-    : null;
+      ? 'grow'
+      : !transformCompleted
+        ? 'transform'
+        : !releaseCompleted
+          ? 'release'
+          : !connectVisited
+            ? 'connect'
+            : null;
 
   // ── Sound + warp-enter ────────────────────────────────────────────────────────
   const { ttsEnabled: soundOn } = useTts();
@@ -322,8 +322,8 @@ export default function PersonalityJourney() {
     journey.status === 'failed'
       ? 'error'
       : isLoadingAuth || !child
-      ? 'loading'
-      : 'ready';
+        ? 'loading'
+        : 'ready';
 
   if (status === 'loading') {
     return (

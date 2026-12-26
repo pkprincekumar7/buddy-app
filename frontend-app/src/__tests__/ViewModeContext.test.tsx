@@ -15,7 +15,7 @@ jest.mock('@/hooks/useChildren', () => ({ useChildren: () => mockKids }));
 import { ViewModeProvider, useViewMode } from '@/lib/ViewModeContext';
 
 const KEY = 'superpower.view';
-const kid = (id: string) => ({ id } as unknown as Child);
+const kid = (id: string) => ({ id }) as unknown as Child;
 const wrapper = ({ children }: { children: React.ReactNode }) => (
   <ViewModeProvider>{children}</ViewModeProvider>
 );

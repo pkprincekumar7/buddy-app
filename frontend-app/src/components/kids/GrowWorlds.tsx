@@ -61,14 +61,14 @@ const s = {
       fontSize: size,
       lineHeight,
       color: color('text'),
-    } satisfies TextStyle),
+    }) satisfies TextStyle,
   rajdhani: (size: number, lineHeight: number, weight = 600) =>
     ({
       ...font('rajdhani', weight),
       fontSize: size,
       lineHeight,
       color: color('body'),
-    } satisfies TextStyle),
+    }) satisfies TextStyle,
 } satisfies Record<string, TextStyle | ((...a: number[]) => TextStyle)>;
 
 /** The web's phone grid (`mt-7 grid grid-cols-2 gap-3`): rows of two equal cells, 12px apart. */

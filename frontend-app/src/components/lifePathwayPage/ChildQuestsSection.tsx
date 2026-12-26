@@ -100,7 +100,7 @@ export default function ChildQuestsSection({
   if (!quests) return null;
   const summary = questSummary(quests);
   const name = childName.trim();
-  const who = name.length > 0 ? name.split(/\s+/)[0] ?? name : 'Your child';
+  const who = name.length > 0 ? (name.split(/\s+/)[0] ?? name) : 'Your child';
   const topic = summary.find(s => s.fromParent) ?? summary[0];
   const totals = topic ? questTotals(topic.quests) : null;
   // Anything logged, in the plan's topic or an interest the child added, shows the list; the
@@ -270,8 +270,8 @@ export default function ChildQuestsSection({
                             color: done
                               ? C('teal')
                               : on
-                              ? GOLD
-                              : C('slate-dim'),
+                                ? GOLD
+                                : C('slate-dim'),
                           },
                         ]}
                       >

@@ -41,7 +41,7 @@ beforeEach(() => {
   jest.spyOn(navigationRef, 'dispatch').mockImplementation(dispatch);
   jest
     .spyOn(navigationRef, 'getRootState')
-    .mockImplementation(() => ({ routeNames: ROUTES } as never));
+    .mockImplementation(() => ({ routeNames: ROUTES }) as never);
   jest
     .spyOn(navigationRef, 'getCurrentRoute')
     .mockImplementation(() => currentRoute as never);
@@ -164,12 +164,11 @@ describe('the current route, outside a screen', () => {
 describe('inside a screen', () => {
   const inScreen =
     (route: { key: string; name: string; params?: object }) =>
-    ({ children }: { children: React.ReactNode }) =>
-      (
-        <NavigationRouteContext.Provider value={route as never}>
-          {children}
-        </NavigationRouteContext.Provider>
-      );
+    ({ children }: { children: React.ReactNode }) => (
+      <NavigationRouteContext.Provider value={route as never}>
+        {children}
+      </NavigationRouteContext.Provider>
+    );
 
   it("reads the screen's own route", () => {
     const wrapper = inScreen({

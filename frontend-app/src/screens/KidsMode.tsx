@@ -113,8 +113,8 @@ export default function KidsMode() {
     area === 'grow'
       ? 'kids_grow'
       : area === 'transform'
-      ? 'kids_transform'
-      : undefined;
+        ? 'kids_transform'
+        : undefined;
   const [splashOn, startSplashTimer, splashWaiting] = useStageSplash(
     0,
     splashIntro ? { childId, key: splashIntro } : undefined,
