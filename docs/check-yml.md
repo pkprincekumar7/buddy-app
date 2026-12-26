@@ -56,6 +56,12 @@ detail, is in [ci-cd.md](ci-cd.md).
 | End-to-End Journeys | — | `ubuntu-latest` | 40 | not for Dependabot or a fork's pull request |
 | Dependency Review | — | `ubuntu-latest` | 10 | pull requests only |
 
+Lambda@Edge Unit Tests is named for its first checks, but it also runs the repository's shell and
+script checks: every `scripts/*.test.sh`, the scheduler dispatcher, the service lists, the Claude
+skills' paths (`scripts/check-skill-paths.py`: every repo path and workflow a skill in
+`.claude/skills/` names exists), ShellCheck and actionlint. Each step is listed in
+[ci-cd.md](ci-cd.md#lambda-edge-test-nodejs-22).
+
 ## In parallel, and in sequence
 
 GitHub starts every job with no `needs` at once; a job with `needs` starts when those have
@@ -176,6 +182,7 @@ month: 5 shards of about 70 min), and keep the rest of the Monday run: its secur
 | Maestro | the job's artifact (`maestro-android-<shard>`, `maestro-ios-<shard>`): `build.log` for a build failure, `report.xml` and the screenshots for a failed flow (`report-first.xml` too when failed flows were run again; flaky ones are listed in the job summary), `stand-in.log` for what the app asked the stand-in |
 | Playwright | `playwright-results-<shard>` (traces, screenshots), `playwright-coverage` |
 | Security | `sarif-reports`, and the repository's Security → Code scanning tab |
+| Lambda@Edge Unit Tests, step Skill paths exist | the log's `ERROR: <skill file>:<line>: <reason>` lines: fix the path in the skill, or the rename that broke it. Run it again with `python3 scripts/check-skill-paths.py` |
 
 Reproduce locally with the same group: [check-sh.md](check-sh.md) (for Maestro, with
 `MAESTRO_BUILD=release`, as CI builds it).

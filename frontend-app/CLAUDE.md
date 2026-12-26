@@ -256,3 +256,17 @@ yarn test:coverage # jest + the coverage floor (coverage/index.html)
 yarn theme:sync    # regenerate src/theme/tokens.generated.js from ../frontend/src/index.css
 yarn ios --simulator="<name>" / yarn android
 ```
+
+## The Claude skills
+
+- **The audit's checklist is `.claude/skills/standards-review/references/frontend-app-checklist.md`**,
+  and `frontend-app` scope also loads `frontend-checklist.md`. A rule changed here changes the
+  checklist too, and so does renaming, moving or removing a file it names.
+  `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) only sees full paths
+  (`frontend-app/src/navigation/index.tsx`); it skips short ones such as `src/theme/`, since they
+  could belong to either app. Write new references in full. The web → mobile file map and the
+  `lib/` and `hooks/` rule stay generic on purpose.
+- **`new-environment` names the mobile build workflows** (`build-android-apk.yml`,
+  `build-ios-ipa.yml`), so the check fails if they're renamed. Fix the skill in the same change.
+- **`rollback-release` diffs `frontend-app/src/api` to judge a rollback's API risk**, inside a
+  code block that the check doesn't read. If the generated clients move, fix that command by hand.

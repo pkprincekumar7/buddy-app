@@ -81,6 +81,11 @@ These groupings are engineering defaults, not legal advice.
 
 The mobile app's copy only updates when users install a new app release.
 
+The Claude skills (`.claude/skills/`) rely on this file: `new-environment` gives an environment in
+`served_from` one region, and the infra checklist matches the workflows' region checks against
+it. `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if `shared/routing.json` moves, but not if its keys change: when
+`served_from`, `regions` or `countries` is renamed or reshaped, fix those skills in the same change.
+
 # `shared/service-routes.json` — public API path → service
 
 Which service owns each public API path, in ALB priority order (docs/auth-users-split.md, 13.1).
@@ -96,9 +101,12 @@ node scripts/sync-gateway.mjs --check  # what CI runs — fails if it's stale, o
 | Consumer | How | Uses |
 |---|---|---|
 | `local/gateway/nginx.conf` | **Generated** (committed) | The local gateway (`docker compose up gateway`, port 8088). Any other path gets the ALB's 404, as in AWS |
-| `infra-live-backend` ALB rules | **Read directly** (`jsondecode(file(...))`, build plan 2.5) | Listener rules, one per entry, at its priority |
+| `infra-live-backend` ALB rules | **Read directly** (`jsondecode(file(...))`) | Listener rules, one per entry, at its priority |
 
 The script checks priorities (1–49999, unique, ascending), service names, 1–3 paths per rule
 (the ALB allows 5 condition values and 2 go to the origin header) and that no pattern repeats.
+
+The `add-backend-service` Claude skill tells people to add a service's routes here, with the same
+limits. `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if this file moves; if the format or the limits change, fix the skill by hand.
 
 See [`GLOBAL_ROUTING_MONGO.md`](../GLOBAL_ROUTING_MONGO.md) for the end-to-end architecture.

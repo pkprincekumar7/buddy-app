@@ -1,4 +1,4 @@
-"""Make an environment's first admin (docs/auth-users-split.md, 11.4; build plan 3.6).
+"""Make an environment's first admin (docs/auth-users-split.md, 11.4).
 
     python -m auth.promote_admin --user-id <uuid>
     echo jane@example.com | python -m auth.promote_admin --email-stdin     (local)

@@ -284,3 +284,14 @@ Version" finds nothing there and keeps its bundled TypeScript. For the project's
 `typescript.tsdk` at `frontend/node_modules/@typescript/old/lib` (an internal folder of
 `@typescript/typescript6`: check it's still there after upgrading that package); for 7, install
 Microsoft's TypeScript 7 extension (`TypeScriptTeam.native-preview`).
+
+## The Claude skills
+
+- **The audit's checklist is `.claude/skills/standards-review/references/frontend-checklist.md`.**
+  A rule changed here changes it too, and so does renaming, moving or removing a file it names.
+  `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) only sees full paths
+  (`frontend/src/components/shared/ReturnFocus.tsx`); it skips short ones such as
+  `src/api/services.ts`, since they could belong to either app. Write new references in full.
+- **`rotate-secret` says a new `GOOGLE_CLIENT_ID` also means updating `VITE_GOOGLE_CLIENT_ID` and
+  redeploying the web app.** If the build stops reading that variable, fix the skill by hand: the
+  check can't see it.

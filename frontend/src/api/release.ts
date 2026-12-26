@@ -1,4 +1,4 @@
-// Release, the observation patterns (build plan 7.7), through the generated client.
+// Release, the observation patterns, through the generated client.
 // Release generates the patterns itself, from the onboarding answers and the growth
 // areas it holds copies of, and validates them on the server: the app reads them,
 // asks for a generation when there are none (or to refresh them), and saves what the

@@ -40,9 +40,12 @@ def test_build_servers_puts_each_app_on_its_port(monkeypatch):
     monkeypatch.setenv("PUBLIC_ORIGINS", "https://app.example.com")
     _fake_service(monkeypatch, "svc_demo", app=_asgi, internal_app=_internal)
     public, internal = serve_mod.build_servers("svc_demo")
-    # Each app behind the request-id middleware, so every request (and log line) has one,
-    # then the body cap: 1 MiB unless the service sets MAX_BODY_BYTES.
-    wrapped = [server.config.app for server in (public, internal)]
+    # Each app behind no-store (outermost, so every response has it), then the request-id
+    # middleware, so every request (and log line) has one, then the body cap: 1 MiB unless
+    # the service sets MAX_BODY_BYTES.
+    outer = [server.config.app for server in (public, internal)]
+    assert all(isinstance(app, serve_mod.NoStoreMiddleware) for app in outer)
+    wrapped = [cast(Any, app).app for app in outer]
     assert all(isinstance(app, serve_mod.RequestIdMiddleware) for app in wrapped)
     capped = [cast(Any, app).app for app in wrapped]
     assert all(isinstance(app, serve_mod.BodyLimitMiddleware) for app in capped)
@@ -54,7 +57,7 @@ def test_build_servers_puts_each_app_on_its_port(monkeypatch):
     assert {app.max_bytes for app in capped} == {serve_mod.DEFAULT_MAX_BODY_BYTES}
     _fake_service(monkeypatch, "svc_big", app=_asgi, internal_app=_internal, MAX_BODY_BYTES=5)
     big = serve_mod.build_servers("svc_big")
-    assert {cast(Any, s.config.app).app.max_bytes for s in big} == {5}
+    assert {cast(Any, s.config.app).app.app.max_bytes for s in big} == {5}
     assert (public.config.port, internal.config.port) == (
         serve_mod.PUBLIC_PORT,
         serve_mod.INTERNAL_PORT,

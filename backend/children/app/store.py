@@ -7,7 +7,7 @@ parent's queries filter by `{location, user_id}`, so someone else's child is nev
 
 `progress` has one one-way flag per journey stage (12.4). children sets `profile` itself
 when `name`, `age` and `gender` are first all present; the others follow the circles'
-completion events (the worker, build plan 4.2).
+completion events (the worker).
 """
 
 from __future__ import annotations

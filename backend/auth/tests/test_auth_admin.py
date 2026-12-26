@@ -1,4 +1,4 @@
-"""auth's admin endpoints (build plan 3.4). The plan's checks:
+"""auth's admin endpoints. The plan's checks:
 - two admins demoting each other at once leave one admin;
 - unlock keeps `tokens_revoked_at`;
 - no email appears in any URL or log.

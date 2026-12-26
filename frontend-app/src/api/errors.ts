@@ -8,7 +8,7 @@ export class ApiError extends Error {
   }
 
   /** The service's `detail.code` (e.g. `circle_locked`), when it sent one: match on this,
-   *  not on the message (docs/auth-users-split-api.md, "Errors"). */
+   *  not on the message (docs/api.md, "Rules for every route"). */
   get code(): string | undefined {
     if (typeof this.detail === 'string') return undefined;
     const code = this.detail.code;

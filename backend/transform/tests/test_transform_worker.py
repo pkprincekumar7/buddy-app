@@ -1,4 +1,4 @@
-"""transform's worker (build plan 5.4): the generation jobs, the copies, the clearing of Life
+"""transform's worker: the generation jobs, the copies, the clearing of Life
 Pathway milestones, and the deletions. The plan's check here: the Life Pathway is cleared
 on an `age` or `gender` change and on `grow.area_updated`. Plus the worker end to end on
 Moto (children's queue gets `transform.completed`)."""

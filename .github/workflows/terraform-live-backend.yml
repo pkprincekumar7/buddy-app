@@ -33,6 +33,13 @@ on:
         required: true
         type: string
         default: "ap-south-1"
+      # A prod destroy runs only with this exact text (check_destroy_confirmation in
+      # scripts/workflow-inputs.sh). Ignored for every other action and environment.
+      confirm:
+        description: "Only for a prod destroy: type 'destroy prod' to confirm"
+        required: false
+        default: ""
+        type: string
   workflow_call:
     inputs:
       action:
@@ -44,6 +51,10 @@ on:
       aws_region:
         type: string
         required: true
+      confirm:
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -80,11 +91,13 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
           ACTION:      ${{ inputs.action }}
           REGIONS:     ${{ inputs.aws_regions || format('["{0}"]', inputs.aws_region) }}
+          CONFIRM:     ${{ inputs.confirm }}
         run: |
           set -euo pipefail
           source scripts/workflow-inputs.sh
           check_environment "$ENVIRONMENT"
           check_action "$ACTION"
+          check_destroy_confirmation "$ACTION" "$ENVIRONMENT" "$CONFIRM"
           echo "regions=$(regions_json "$REGIONS")" >> "$GITHUB_OUTPUT"
 
       # prod applies only a commit whose backend stack stg applied first (on its own or in

@@ -1,8 +1,8 @@
 """The auth service's two apps, run by `python -m common.serve auth`.
 
 `app` is public (port 8000, ALB rule 120, `/api/v1/auth/*`); `internal_app` is internal
-(port 8001, Cloud Map only). Build plan 3.2: registration and sign-in. Each endpoint is in
-docs/auth-users-split-api.md:
+(port 8001, Cloud Map only). Each endpoint is in
+docs/api.md:
 
 - `POST /register`, `/login`, `/google`: sign in, creating the account through the
   registration saga where needed (10.1);
@@ -665,7 +665,7 @@ async def logout_all(
         await session.with_transaction(write)
     if found["account"] is not None:
         # Every service rejects older tokens at once in this region (the change stream
-        # would do it too, build plan 3.3).
+        # would do it too).
         await write_entry(runtime.cache, caller.user_id, entry_from_account(found["account"]))
     clear_cookies(runtime, response)
     response.status_code = 204

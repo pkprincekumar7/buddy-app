@@ -1,4 +1,4 @@
-// Discover, the child's AI personality (build plan 7.5), through the generated client.
+// Discover, the child's AI personality, through the generated client.
 // Discover generates it on its own once the chat is saved, and builds the view model the
 // pages render on the server. The app only reads it, starts a generation when the page
 // opens on `not_started` or to retry after `failed`, and records the reveal (`viewed`),

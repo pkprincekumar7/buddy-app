@@ -1,4 +1,4 @@
-"""release.app.observations: the port of today's observation code (build plan 5.5).
+"""release.app.observations: the port of today's observation code.
 
 fixtures/normalised.json is what the web app's `normalizeObservations` and
 `selectObservations` return for fixtures/llm_answers.json, made by running that code

@@ -5,7 +5,7 @@
 Reads LOCAL_ALLOWED_EMAIL (from the environment or `.env`, never committed), plus auth's
 own MONGODB_URI, MONGODB_DB_NAME and EMAIL_HMAC_PEPPER. Only the email's HMAC key and a
 masked hint are stored, as for any allow-list entry (5.2). Refuses to run unless
-APP_ENV=local: deployed allow-lists are managed by admins (build plan 3.4).
+APP_ENV=local: deployed allow-lists are managed by admins.
 """
 
 from __future__ import annotations

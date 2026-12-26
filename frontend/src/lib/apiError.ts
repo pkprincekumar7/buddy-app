@@ -20,7 +20,7 @@ function countryNotSupportedMessage(err: ApiError | Error | null | undefined): s
   return typeof msg === 'string' ? msg : 'This service is not available in your country.';
 }
 
-/** The service's own message: `detail.msg`, or a 422's first problem (build plan 7.2). */
+/** The service's own message: `detail.msg`, or a 422's first problem. */
 function serviceMessage(err: ApiError | Error | null | undefined): string | undefined {
   if (!(err instanceof ApiError) || typeof err.detail !== 'object') return undefined;
   const msg = err.detail.msg;

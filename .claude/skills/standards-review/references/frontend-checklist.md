@@ -2,11 +2,11 @@
 
 1. **`cn()` for composed classNames** — no manual template-literal class concatenation.
 2. **No hardcoded colors** — raw hex/`rgba(...)` values replaced with the centralized
-   CSS custom-property tokens in `src/index.css`. Two documented exceptions, not violations:
-   `AVATAR_TEXT_COLOR` in `lib/gradientColors.ts` stays a plain literal because it's baked into a
-   standalone `data:image/svg+xml` document (`lib/avatarUtils.ts`) that has no access to the parent
-   page's CSS custom properties; each growth area's `hue` in `lib/growthAreaData.ts` stays raw
-   because it's parsed numerically by `hueToHex()` (`lib/lifePathwayData.ts`) and spliced into `rgba(${hue},N)` template
+   CSS custom-property tokens in `frontend/src/index.css`. Two documented exceptions, not violations:
+   `AVATAR_TEXT_COLOR` in `frontend/src/lib/gradientColors.ts` stays a plain literal because it's baked into a
+   standalone `data:image/svg+xml` document (`frontend/src/lib/avatarUtils.ts`) that has no access to the parent
+   page's CSS custom properties; each growth area's `hue` in `frontend/src/lib/growthAreaData.ts` stays raw
+   because it's parsed numerically by `hueToHex()` (`frontend/src/lib/lifePathwayData.ts`) and spliced into `rgba(${hue},N)` template
    strings, not read as a CSS value. Both have an explanatory comment at their definition. The
    card-brand colours in `lifepathway/StartJourneyModal.tsx` (a third party's own colours) are
    the third. Older literals elsewhere (most in `PersonalityProfile.tsx`, `LifePathway.tsx`,
@@ -31,7 +31,7 @@
 8. **React Query over hand-rolled fetch state** — `useQuery` preferred over manual
    `useState`/`useEffect`/`cancelled`-flag patterns for server data.
 9. **No duplicated derived-state logic** — shared logic like viewport/media-query checks lives in
-   one hook (`useMediaQuery` in `hooks/use-mobile.ts`), not reimplemented per component —
+   one hook (`useMediaQuery` in `frontend/src/hooks/use-mobile.ts`), not reimplemented per component —
    `grep -rn "matchMedia" src` should only hit that hook (a `prefers-reduced-motion` check can
    use it too).
 10. **Single source of truth for shared state** — every consumer of an app-wide value (a
@@ -46,9 +46,9 @@
     component moved into a dedicated custom hook.
 13. **No silently swallowed errors** — failed writes/mutations never end in an empty
     `.catch(() => {})`; surface via toast and log. Known break: the clipboard copy in
-    `pages/Connect.tsx` ("Join link copied" even when it failed). Fine: empty catches on
-    `audio.play()`, the best-effort logout in `api/account.ts`, and the guard on `onComplete` in
-    `components/onboarding/ConversationalOnboarding.tsx` (the page's `save` shows its own error
+    `frontend/src/pages/Connect.tsx` ("Join link copied" even when it failed). Fine: empty catches on
+    `audio.play()`, the best-effort logout in `frontend/src/api/account.ts`, and the guard on `onComplete` in
+    `frontend/src/components/onboarding/ConversationalOnboarding.tsx` (the page's `save` shows its own error
     and never rejects).
 14. **Inert-but-real future-feature scaffolding** — if a feature (e.g. light mode) isn't ready,
     its plumbing can exist in code but must stay hidden from users: no visible toggle, no
@@ -58,18 +58,18 @@
     toggle in a set has `aria-pressed`; new modals build on `ui/dialog.tsx` or, for a
     confirmation, `ui/alert-dialog.tsx` (Radix) rather than a hand-rolled `role="dialog"` div with
     no focus trap/restore; an overlay not built on those wrappers renders `<ReturnFocus />`
-    (`shared/ReturnFocus.tsx`) so focus goes back to its opener (or, when the opener was disabled
-    while the dialog opened, focuses it on close itself, as `pages/Observations.tsx` does); images
+    (`frontend/src/components/shared/ReturnFocus.tsx`) so focus goes back to its opener (or, when the opener was disabled
+    while the dialog opened, focuses it on close itself, as `frontend/src/pages/Observations.tsx` does); images
     keep meaningful `alt` text; every form input has a programmatically-associated label
     (`htmlFor`/`aria-label`/`aria-labelledby`), not just a placeholder; new color pairings meet
     WCAG AA contrast; heading levels stay in document order rather than being picked for font
     size.
 16. **Test coverage** — flag missing tests on new critical-path code (auth, forms writing user
-    data) as a real finding, same as backend. Unit tests are Vitest (`src/**/*.test.{ts,tsx}`);
-    browser tests are Playwright in `e2e/`. A change to the browser tests updates `e2e/FLOWS.md`
-    in the same change; a new endpoint has a default stub in `e2e/data/scenarios.ts` (an
+    data) as a real finding, same as backend. Unit tests are Vitest (`frontend/src/**/*.test.{ts,tsx}`);
+    browser tests are Playwright in `frontend/e2e/`. A change to the browser tests updates `frontend/e2e/FLOWS.md`
+    in the same change; a new endpoint has a default stub in `frontend/e2e/data/scenarios.ts` (an
     unstubbed request fails the test through `api.missing`); a mock behaves like its service; the
-    floor in `e2e/coverage-floor.mjs` is never lowered (`git diff e2e/coverage-floor.mjs`).
+    floor in `frontend/e2e/coverage-floor.mjs` is never lowered (`git diff e2e/coverage-floor.mjs`).
 17. **Form validation consistency** — forms are hand-rolled with per-field `useState` (there is
     no `react-hook-form` or `ui/form.tsx`); a new form library is not added for one form. Error
     display stays to the two existing conventions (inline error string, or `sonner` toast) — no
@@ -92,13 +92,13 @@
     across 12 files repeated the raw string as an inline style instead of
     `className="font-orbitron"`/`"font-rajdhani"`. Check for a repeated non-color inline style
     value the same way item 2 checks for repeated raw colors: `grep -rn "fontFamily:" src`.
-21. **Generated API clients untouched** — `src/api/generated/*.ts` is never hand-edited, and
-    every service call goes through the typed clients (`src/api/services.ts`, the
-    `src/api/<area>.ts` wrappers). From the repository root,
+21. **Generated API clients untouched** — `frontend/src/api/generated/*.ts` is never hand-edited, and
+    every service call goes through the typed clients (`frontend/src/api/services.ts`, the
+    `frontend/src/api/<area>.ts` wrappers). From the repository root,
     `node scripts/sync-api-clients.mjs --check` must pass.
 22. **Stage splashes** — an entry video uses `useStageSplash(delay, { childId, key })` and passes
     its `waiting` and `endSplash` to `<StageSplash waiting onReady>`, so it plays once per child
-    (`lib/intros.ts`). No component whose hooks do work on mount (a fetch, joining a generation)
+    (`frontend/src/lib/intros.ts`). No component whose hooks do work on mount (a fetch, joining a generation)
     sits inside content keyed on the splash (`key={showSplash ? 'splash' : 'content'}` in
     `LifePathway.tsx`): that block remounts when the splash ends, and the work runs twice.
 23. **No dead code** — no unused component, export, type, branch or step, and no code path behind

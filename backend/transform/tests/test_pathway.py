@@ -1,4 +1,4 @@
-"""transform.app.pathway and transform.app.plans: the port of today's transform code (build plan 5.4).
+"""transform.app.pathway and transform.app.plans: the port of today's transform code.
 
 fixtures/normalised.json is what the web app's `normalizeLifePathwayArea` returns for
 fixtures/llm_answers.json, made by running that code (fixtures/regenerate.sh); rerun it if

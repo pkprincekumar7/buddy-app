@@ -2,7 +2,7 @@
 set -e
 # Renders the nginx config at start:
 # - API_UPSTREAM: where /api/* goes; the compose gateway by default, which routes each path
-#   to its service as the ALB does (build plan 7.2).
+#   to its service as the ALB does.
 # - ASSETS_BUCKET_NAME: when set, the template's /app-assets/ location proxies to that S3
 #   bucket (its app-assets/* is public, local/aws-manual/README.md); without it the base
 #   config answers /app-assets/* 404.

@@ -1,6 +1,6 @@
-# The auth service's runtime dependencies (build plan 3.2). backend/Dockerfile installs the
+# The auth service's runtime dependencies. backend/Dockerfile installs the
 # buddy-common line from the local source only.
-buddy-common==0.38.0
+buddy-common==0.39.0
 # buddy-common's own dependencies, pinned to the same versions in every service.
 fastapi==0.168.3
 uvicorn[standard]==0.58.0

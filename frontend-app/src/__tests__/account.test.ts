@@ -52,7 +52,7 @@ beforeEach(async () => {
   await SecureStore.setItemAsync(ACCESS, 'access-1');
 });
 
-describe('the account (build plan 7.2)', () => {
+describe('the account', () => {
   it('reads the name from the profile, next to /auth/me', async () => {
     const seen = network(
       () => json(200, ME),

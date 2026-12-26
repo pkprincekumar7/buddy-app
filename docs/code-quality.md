@@ -91,7 +91,7 @@ Every option, group and variable, with examples: [check-sh.md](check-sh.md). Wha
 | `app` | frontend-app's eslint, prettier, typecheck, and jest with its coverage floor |
 | `backend-test` | pytest with the coverage gates for common, tools and each service (the compose `mongo` and `valkey`) |
 | `playwright` | the web app's browser tests and their coverage floor |
-| `scripts` | the edge functions' tests, every `scripts/*.test.sh`, the scheduler dispatcher, the service lists, shellcheck, actionlint, the routing and gateway sync checks |
+| `scripts` | the edge functions' tests, every `scripts/*.test.sh`, the scheduler dispatcher, the service lists, the Claude skills' paths, shellcheck, actionlint, the routing and gateway sync checks |
 | `security` | bandit, pip-audit, npm and yarn audit, retire.js, gitleaks, semgrep, hadolint, checkov, zizmor, trivy fs/config and the frontends' SBOMs |
 | `images` | each service image built, then trivy, its SBOM and dockle (Docker) |
 | `api` | each service's OpenAPI spec up to date, spectral |
@@ -175,6 +175,7 @@ brew install actionlint
 | `scripts/*.test.sh` | bash, fake `aws` / `terraform` / `curl` | The deploy / restart / promote helpers (`ecs-services.sh`), terraform-live-backend's first-apply secret fill, the service-token keys, the Valkey capacity retry, the smoke and drift checks, the frontend publish and releases, and the workflows' input checks |
 | scheduler dispatcher tests | Python (standard library) | `infra-live-scheduler/lambda/test_dispatcher.py` — the Lambda that dispatches the Full Stack workflow |
 | service lists match services.tf | `scripts/check-service-lists.sh` | The workflows' `service` input help text matches `services.tf` |
+| check-skill-paths tests, skill paths exist | `scripts/check-skill-paths.test.sh`, `scripts/check-skill-paths.py` | Every repo path, reference file and workflow that the Claude skills (`.claude/skills/`) name in inline code exists; placeholders, patterns and relative paths with no anchor are skipped. Run it alone with `python3 scripts/check-skill-paths.py` |
 | shellcheck | shellcheck | Every tracked shell script (`git ls-files '*.sh'`), `check.sh` included |
 | actionlint | actionlint | Every workflow under `.github/workflows/`, each `run:` script through shellcheck |
 | routing data in sync | `scripts/sync-routing.mjs --check` | The generated copies of `shared/routing.json` (`backend/common/regions_data.py`, `backend/auth/countries_data.py`, the frontends' `countries.ts` / `locationHint.ts`) |

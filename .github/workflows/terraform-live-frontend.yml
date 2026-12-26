@@ -25,6 +25,13 @@ on:
           - sbx
           - stg
           - prod
+      # A prod destroy runs only with this exact text (check_destroy_confirmation in
+      # scripts/workflow-inputs.sh). Ignored for every other action and environment.
+      confirm:
+        description: "Only for a prod destroy: type 'destroy prod' to confirm"
+        required: false
+        default: ""
+        type: string
   workflow_call:
     inputs:
       action:
@@ -33,6 +40,10 @@ on:
       environment:
         type: string
         required: true
+      confirm:
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -70,11 +81,13 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           ACTION:      ${{ inputs.action }}
+          CONFIRM:     ${{ inputs.confirm }}
         run: |
           set -euo pipefail
           source scripts/workflow-inputs.sh
           check_environment "$ENVIRONMENT"
           check_action "$ACTION"
+          check_destroy_confirmation "$ACTION" "$ENVIRONMENT" "$CONFIRM"
 
       # prod applies only a commit whose frontend stack stg applied first (on its own or in
       # a full-stack run). See check_stg_first in scripts/workflow-inputs.sh.

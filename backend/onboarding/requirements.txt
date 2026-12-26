@@ -1,6 +1,6 @@
-# The onboarding service's runtime dependencies (build plan 5.1). backend/Dockerfile installs
+# The onboarding service's runtime dependencies. backend/Dockerfile installs
 # the buddy-common line from the local source only, then the rest from PyPI.
-buddy-common==0.38.0
+buddy-common==0.39.0
 fastapi==0.168.3
 uvicorn[standard]==0.58.0
 # buddy-common's authorization layer, pinned to the same versions in every service.

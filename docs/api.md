@@ -2,11 +2,12 @@
 
 Nine backend services under `backend/` serve the API. Public routes are under `/api/v1`, except shared's `/api/health`. The tables below give paths without the `/api/v1` prefix.
 
+A new public route is described here in the same change: the `/standards-review` backend checklist (`.claude/skills/standards-review/references/backend-checklist.md`) flags one that isn't. `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if this file moves, so keep it at `docs/api.md` or update the checklist too.
+
 | For | Read |
 |---|---|
 | Routes, limits and errors, current | This file |
 | Exact request and response shapes | The OpenAPI specs, `backend/openapi/<service>.json` (generated, checked in CI) |
-| Why each endpoint works the way it does | [auth-users-split-api.md](auth-users-split-api.md): the historical design record from the service split. Its "Today" notes describe the removed `backend/app/`. |
 
 ## How it fits together
 
@@ -31,17 +32,17 @@ Nine backend services under `backend/` serve the API. Public routes are under `/
 
 ## Services at a glance
 
-| Service | Code | Build plan | Public paths | Worker |
-|---|---|---|---|---|
-| users | `backend/users/` | 3.1 | `/users/*` | `python -m users.worker` |
-| auth | `backend/auth/` | 3.2 | `/auth/*` | `python -m auth.worker` |
-| children | `backend/children/` | 4.1 | `/children`, `/children/*` (except the circles' paths) | `python -m children.worker` |
-| onboarding | `backend/onboarding/` | 5.1 | `/children/*/onboarding*` | `python -m onboarding.worker` |
-| discover | `backend/discover/` | 5.2 | `/children/*/personality*` | `python -m discover.worker` (LLM keys) |
-| grow | `backend/grow/` | 5.3 | `/children/*/growth-areas*` | `python -m grow.worker` (LLM keys) |
-| transform | `backend/transform/` | 5.4 | `/children/*/transform*` | `python -m transform.worker` (LLM keys) |
-| release | `backend/release/` | 5.5 | `/children/*/observations*` | `python -m release.worker` (LLM keys) |
-| shared | `backend/shared/` | 5.6 | `/speech/*`, `/downloads/*`, `/api/health` | none (and no database) |
+| Service | Code | Public paths | Worker |
+|---|---|---|---|
+| users | `backend/users/` | `/users/*` | `python -m users.worker` |
+| auth | `backend/auth/` | `/auth/*` | `python -m auth.worker` |
+| children | `backend/children/` | `/children`, `/children/*` (except the circles' paths) | `python -m children.worker` |
+| onboarding | `backend/onboarding/` | `/children/*/onboarding*` | `python -m onboarding.worker` |
+| discover | `backend/discover/` | `/children/*/personality*` | `python -m discover.worker` (LLM keys) |
+| grow | `backend/grow/` | `/children/*/growth-areas*` | `python -m grow.worker` (LLM keys) |
+| transform | `backend/transform/` | `/children/*/transform*` | `python -m transform.worker` (LLM keys) |
+| release | `backend/release/` | `/children/*/observations*` | `python -m release.worker` (LLM keys) |
+| shared | `backend/shared/` | `/speech/*`, `/downloads/*`, `/api/health` | none (and no database) |
 
 A worker with LLM keys is the only runtime of its service that has them.
 
@@ -167,7 +168,7 @@ Errors the apps tell apart carry `detail.code`.
 | PATCH | `/children/{id}` | 30/min | Replaces the fields sent (`null` clears). `avatar_id` and `avatar_key` exclude each other. Checked against the version it read, and retried. | `409 child_changed` (if it keeps losing), `422 invalid_avatar_key`, `422 avatar_not_uploaded`, `422 avatar_too_large`, `422 unsupported_image_type`, `503 uploads_not_configured` |
 | DELETE | `/children/{id}` | 10/min | Hides the child at once (`204`); the purge follows after 30 days. | |
 | POST | `/children/{id}/avatar/presign` | 20/min | `{content_type}` → `{upload_url, upload_fields, avatar_key, avatar_url}`. See the upload steps below. | |
-| POST | `/children/{id}/connect/visit` | 30/min | No body → `{progress}`. Parents only (build plan 5.7). Sets `progress.connect` once; a repeat changes nothing. | `403 circle_locked`, `503 release_unavailable` with `Retry-After` |
+| POST | `/children/{id}/connect/visit` | 30/min | No body → `{progress}`. Parents only. Sets `progress.connect` once; a repeat changes nothing. | `403 circle_locked`, `503 release_unavailable` with `Retry-After` |
 | GET | `/children/{id}/kids?date=` | 60/min | Child view's activity (docs/child-view-build-plan.md, 2.1): `stars`, `circles_done` (what the child has done in child view, circle by circle), `flipped_powers`, `discover_badge`, `tried_today`, `best_times`, `moods` (the last 62 days), `shown` (the wins kept for the parent). `date` is the child's day, `YYYY-MM-DD`. Parents only. Reads nothing into existence. | `422 bad_date` |
 | POST | `/children/{id}/kids/events?date=` | 120/min | One thing the child did, by `type`: `flip_power` `{power}`, `try_power` `{power}`, `game_best` `{game, seconds}`, `mood` `{mood, note?}`, `show_win` `{key, title}`. The server gives the stars (a client never sends a count), each award once. Each type waits for its circle **in child view's own order**: Discover once the chat is done, then Grow once the Discover badge is earned, Transform once a world is done, Release (`mood`) once a quest is, Connect (`show_win`) once a mood is. A world and a quest aren't sent here: grow's world run and transform's quest log publish `grow.world_played` and `transform.quest_logged` in their own transaction, and children's worker records them (Grow done; the quest's star and Transform done) whenever they arrive, even before the circle is open (grow and transform have kept them already, and the two topics are unordered). The parent's progress doesn't open them. Answers with the activity. Parents only. | `403 circle_locked`, `409 shown_full`, `422 bad_date` |
 | GET | `/children/{id}/intros` | 60/min | `{seen}`: which of the child's intros have played to the end, on any device the parent signs in on: `circles` (the circles' entrance), `grow` and `transform` (parent view's entry videos), `kids_grow` and `kids_transform` (child view's), `discover` and `kids_discover` (the Discover portal the circles play, parent view's and child view's). Each plays once per child; the apps read this before playing one. Parents only (child view uses the parent's session). | |

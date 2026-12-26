@@ -1,7 +1,7 @@
 """The shared service's two apps, run by `python -m common.serve shared`.
 
 Stateless and shared by every circle (docs/auth-users-split.md, 13.3). `app` is public
-(port 8000, ALB rules 130 and 140); each endpoint is in docs/auth-users-split-api.md:
+(port 8000, ALB rules 130 and 140); each endpoint is in docs/api.md:
 
 - `POST /api/v1/speech/transcriptions`: a voice recording to text (today's
   `/audio/transcribe`), parents only. Nothing is stored: the audio isn't kept or logged.

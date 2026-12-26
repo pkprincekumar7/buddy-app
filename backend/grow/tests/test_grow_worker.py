@@ -1,4 +1,4 @@
-"""grow's worker (build plan 5.3): the generation jobs, the copies and the deletions. The plan's
+"""grow's worker: the generation jobs, the copies and the deletions. The plan's
 check here: `grow.area_updated` is published when AI recommendations arrive for a completed
 area. Plus the worker end to end on Moto (transform's queue gets the completed area)."""
 

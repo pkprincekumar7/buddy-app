@@ -1,4 +1,4 @@
-"""auth's admin endpoints (build plan 3.4; docs/auth-users-split-api.md).
+"""auth's admin endpoints (docs/api.md, auth: admin routes).
 
 Accounts: list, search by email, lock, unlock, role. The allow-list: list, search, add,
 remove. Every route asks for a permission (11.2); each use is privileged and audited, and

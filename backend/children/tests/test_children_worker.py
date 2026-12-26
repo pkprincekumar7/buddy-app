@@ -1,4 +1,4 @@
-"""children's worker (build plan 4.2). The plan's checks:
+"""children's worker. The plan's checks:
 - completion events arriving out of order all set their flags;
 - the purge publishes `child.deleted` with the final version.
 Plus account deletion, the contracts, and the worker end to end on Moto."""

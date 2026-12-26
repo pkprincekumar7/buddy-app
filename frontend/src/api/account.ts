@@ -1,5 +1,5 @@
 // The account: sign-in (the auth service) and the profile and preferences (users), through
-// the generated clients (build plan 7.2). The name is the profile's: `/auth/me` carries no
+// the generated clients. The name is the profile's: `/auth/me` carries no
 // name, so the app reads `GET /users/me/profile` alongside it.
 
 import { locationHint } from '@/lib/locationHint';

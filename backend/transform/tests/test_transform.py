@@ -1,4 +1,4 @@
-"""The transform endpoints (build plan 5.4). The plan's checks:
+"""The transform endpoints. The plan's checks:
 - completion only with a plan **and** the event set;
 - Life Pathway cleared on an `age` or `gender` change and on `grow.area_updated`
   (test_transform_worker.py);

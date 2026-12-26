@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { raw } from '@/theme';
 import { useEntering } from '@/lib/animations';
 
-// The conversational onboarding (build plan 7.5): the chat keeps the answers until the
+// The conversational onboarding: the chat keeps the answers until the
 // end, then this screen saves all seven in one PUT and goes on to the Personality
 // Journey. Discover starts the personality by itself, and the hub waits for it. The same
 // flow as the web's pages/ConversationalOnboarding.tsx.

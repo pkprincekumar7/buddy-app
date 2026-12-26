@@ -1,4 +1,4 @@
-"""The grow endpoints (build plan 5.3). The plan's checks:
+"""The grow endpoints. The plan's checks:
 - today's area ids (`self_care`, `life_ambition`, …) are accepted;
 - generated fields can't be PUT;
 - `grow.area_updated` is published when AI recommendations arrive for a completed area

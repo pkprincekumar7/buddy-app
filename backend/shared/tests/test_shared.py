@@ -1,4 +1,4 @@
-"""The shared service (build plan 5.6; named `platform` in the proposal). The plan's checks:
+"""The shared service (named `platform` in the proposal). The plan's checks:
 - the audio is never stored or logged;
 - the APK link expires in 300 s.
 Plus parents only, the limits, the build's health, and configuration."""

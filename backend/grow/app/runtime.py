@@ -110,7 +110,7 @@ class Runtime:
             ),
             internal=internal,
             # The limiter's keys are prefixed with the service name: its Valkey user may
-            # write only LIMITS:LIMITER/grow/* (build plan 2.3), and llm:hourly:*.
+            # write only LIMITS:LIMITER/grow/*, and llm:hourly:*.
             limits=RateLimits(
                 settings.redis_url,
                 prefix=SERVICE,

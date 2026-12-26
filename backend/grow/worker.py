@@ -1,4 +1,4 @@
-"""grow's worker (build plan 5.3): the outbox relay, the consumer and the generation jobs.
+"""grow's worker: the outbox relay, the consumer and the generation jobs.
 
     python -m grow.worker
 

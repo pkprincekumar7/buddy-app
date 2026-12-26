@@ -25,7 +25,7 @@ function countryNotSupportedMessage(
     : 'This service is not available in your country.';
 }
 
-/** The service's own message: `detail.msg`, or a 422's first problem (build plan 7.2). */
+/** The service's own message: `detail.msg`, or a 422's first problem. */
 function serviceMessage(
   err: ApiError | Error | null | undefined,
 ): string | undefined {

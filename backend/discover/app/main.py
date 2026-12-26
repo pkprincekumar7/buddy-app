@@ -1,7 +1,7 @@
 """The discover service's two apps, run by `python -m common.serve discover`.
 
 `app` is public (port 8000, ALB rule 20: `/api/v1/children/*/personality*`); `internal_app`
-is internal (port 8001, Cloud Map only). Each endpoint is in docs/auth-users-split-api.md:
+is internal (port 8001, Cloud Map only). Each endpoint is in docs/api.md:
 
 - `GET /api/v1/children/{id}/personality`: the status and the server-built `view_model`;
 - `POST …/personality/generation` (a retry after `failed`, or the page opening before the

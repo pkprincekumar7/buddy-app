@@ -1,4 +1,4 @@
-// A parent's children (build plan 7.4), through the generated client: only the child's
+// A parent's children, through the generated client: only the child's
 // own fields (name, age, gender, school, avatar). Journey progress is read-only here: the
 // services set it (`progress.profile` once name, age and gender are all present).
 // A photo is uploaded straight to S3 with avatar/presign, then saved by its `avatar_key`.
@@ -60,7 +60,7 @@ export const children = {
     return children.update(id, { avatar_key });
   },
 
-  /** Records that the parent opened Connect (build plan 7.7; children serves this until a
+  /** Records that the parent opened Connect (children serves this until a
    *  connect service exists). Refused with `circle_locked` before Release is done. */
   visitConnect: async (id: string): Promise<Progress> =>
     (await unwrap(services.children.POST('/api/v1/children/{id}/connect/visit', byId(id))))

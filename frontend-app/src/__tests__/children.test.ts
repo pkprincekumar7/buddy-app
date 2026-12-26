@@ -70,7 +70,7 @@ beforeEach(async () => {
   await SecureStore.setItemAsync('superpower.access_token', 'parent-token');
 });
 
-describe('the children calls (build plan 7.4)', () => {
+describe('the children calls', () => {
   it('list newest first by created_at', async () => {
     const sent = network(() => json(200, [CHILD]));
     const [first] = await children.list();

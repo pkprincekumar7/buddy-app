@@ -69,3 +69,15 @@ npm run test:e2e:ci         # as CI: full speed, with coverage, then the 92% flo
   (`src/lib/env.ts`)
 - **ESLint 9** flat config + **Prettier 3**
 - **Husky** + **lint-staged** (pre-commit hooks)
+
+## Claude Code
+
+- `frontend/CLAUDE.md` holds the coding standards, and `/standards-review frontend` audits code
+  against them, using `.claude/skills/standards-review/references/frontend-checklist.md`. That
+  checklist names files here in full (`frontend/src/api/services.ts`, `frontend/e2e/FLOWS.md`, …).
+  If you rename, move or remove one of them, update the checklist in the same change. The skill
+  path check fails until you do: `./check.sh scripts`, or alone
+  `python3 scripts/check-skill-paths.py` (it runs in CI too).
+- The `rollback-release` skill diffs `frontend/src/api` to judge a rollback's API risk. That
+  command sits in a code block, which the check doesn't read, so if the generated clients move,
+  update it by hand.

@@ -1,4 +1,4 @@
-"""The first-admin command (build plan 3.6). The plan's check: a second run refuses."""
+"""The first-admin command. The plan's check: a second run refuses."""
 
 import asyncio
 import io

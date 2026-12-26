@@ -1,4 +1,4 @@
-"""release's worker (build plan 5.5): the generation jobs, the copies and the deletions, and the
+"""release's worker: the generation jobs, the copies and the deletions, and the
 worker end to end on Moto (children's queue gets `release.completed`)."""
 
 import asyncio

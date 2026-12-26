@@ -22,7 +22,7 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
    `seenThisSession.ts`, `authPaths.ts`, `theme.tsx`…; app-only `classNames.ts`, `router.tsx`,
    `toast.tsx`, `scrollLock.ts`…)
    are expected.
-3. **Routes match web page names** — new screens are registered in `navigation/index.tsx` under
+3. **Routes match web page names** — new screens are registered in `frontend-app/src/navigation/index.tsx` under
    the web route name, and code navigates through `@/lib/router` (`useNavigate`, `useParams`,
    `<Link to>`), not React Navigation's API directly.
 
@@ -30,11 +30,11 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
 
 4. **No hardcoded colors** — no hex/`rgba(...)` literal in a component. Use, in order: a
    `className` token, `color.x`, `rgb('x', a)` / `hsl('x', a)` / `edge(a)`, or `css('…')`.
-   Colors the web writes inline go in `src/theme/tokens.mobile.js` once, by name.
+   Colors the web writes inline go in `frontend-app/src/theme/tokens.mobile.js` once, by name.
    `grep -rnE "'#[0-9a-fA-F]{3,8}'|\"#[0-9a-fA-F]{3,8}\"|rgba?\([0-9]" src | grep -v "^src/theme/"`
    — hits inside comments that quote the web value are fine; flag the rest (including black
    shadow `rgba(0,0,0,…)` literals, which belong in a named shadow/`glow` recipe).
-5. **Generated palette untouched** — `src/theme/tokens.generated.js` is never hand-edited.
+5. **Generated palette untouched** — `frontend-app/src/theme/tokens.generated.js` is never hand-edited.
    `yarn theme:sync && git diff --exit-code src/theme/tokens.generated.js` must be clean; a diff
    means either a hand edit or a web `index.css` change that wasn't synced.
 6. **Custom fonts by exact family, never `fontWeight`** — weight comes from the family class
@@ -52,12 +52,12 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
 9. **`Pressable` from `@/components/ui/pressable`** — never from `'react-native'` (NativeWind
    drops a function `style` when `className` is also set, silently losing gradients, glows and
    press feedback). `grep -rnE "import \{[^}]*\bPressable\b[^}]*\} from 'react-native'" src`
-   should only hit `components/ui/pressable`.
+   should only hit `frontend-app/src/components/ui/pressable.tsx`.
 10. **Overlays** — modals use `@/components/ui/dialog`; anything shown by conditional rendering
     (`{open && <X />}`: splashes, sheets, full-screen scenes) is wrapped in `<Portal>`, never a
     `<Modal visible>` (on iOS, unmounting a still-presented Modal swallows the next touch app-wide).
     No hand-rolled `absolute` overlays over the header. `grep -rln "<Modal\b" src` — every hit
-    outside `ui/dialog.tsx` / `ui/portal.tsx` must be justified (a Modal that stays mounted and is
+    outside `frontend-app/src/components/ui/dialog.tsx` / `frontend-app/src/components/ui/portal.tsx` must be justified (a Modal that stays mounted and is
     toggled only through `visible`).
 11. **Accessibility** — every `Pressable`/`Button` has `accessibilityRole="button"` and an
     `accessibilityLabel` (icon-only buttons especially; a selected option in a set sets
@@ -78,7 +78,7 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
 15. **No looping animation on SVG props** — no `useAnimatedProps` driving a repeating animation
     on a `Path`/`Circle` inside an `<Svg>` (redraws the whole Svg in software on Android and
     re-runs every `<Filter>`; the hub spokes rendered at ~2 fps this way). Loop the layer view's
-    `opacity`/`transform` instead (`personalityJourney/Spokes.tsx`, `SvgLayer.tsx`). One-off
+    `opacity`/`transform` instead (`frontend-app/src/components/personalityJourney/Spokes.tsx`, `SvgLayer.tsx`). One-off
     entrance animations in a filter-free Svg are fine. `grep -rln "useAnimatedProps" src` and
     check each hit is one-off, or filter-free. Keep `<Filter>` regions tight around the shape.
 16. **Translucent SVG gradient stops** — use `{...stop(rgb('x', a))}` from
@@ -91,9 +91,9 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
     leaves the view at opacity 0, so `entering` goes through `useEntering()`
     (`const enter = useEntering(); … entering={enter(MODAL_SCALE.entering)}`); a decorative loop
     spreads `...LOOP`, never `animationIterationCount: 'infinite'` (loaders excepted;
-    `src/__tests__/loop.test.ts` enforces both lists, and only `Spokes.tsx` uses `withRepeat`);
+    `frontend-app/src/__tests__/loop.test.ts` enforces both lists, and only `Spokes.tsx` uses `withRepeat`);
     `REDUCED_MOTION` / `useReducedMotion()` are read once at launch, and the kids
-    `enter()`/`loop()` (`components/kids/enter.ts`) return nothing under it. Hoist `css('…')`
+    `enter()`/`loop()` (`frontend-app/src/components/kids/enter.ts`) return nothing under it. Hoist `css('…')`
     gradient/shadow strings to
     module-level constants, not inline in render.
 
@@ -120,13 +120,13 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
     swallowed errors (13), error-boundary awareness (18), TypeScript strictness (19): no
     `any`/`as any`/`@ts-ignore`/`@ts-expect-error`, no `!` to silence `noUncheckedIndexedAccess`,
     generated API clients untouched (21), stage splashes (22, the keyed content in
-    `screens/LifePathway.tsx`), and no dead code (23).
+    `frontend-app/src/screens/LifePathway.tsx`), and no dead code (23).
     Load that file and apply those items when the scope is `frontend-app`.
 22. **Test coverage** — Jest + React Native Testing Library (`yarn test`, run in CI), tests in
-    `src/__tests__/`. Flag missing tests on new critical-path code (auth, forms writing user data,
+    `frontend-app/src/__tests__/`. Flag missing tests on new critical-path code (auth, forms writing user data,
     routing/stack behaviour, intros) as a real finding, and a web test whose mobile counterpart
     wasn't ported. `jest.mock` factories refer only to outer variables prefixed `mock`. The
     coverage floor (`coverageThreshold` in `jest.config.js`) is never lowered
-    (`git diff jest.config.js`). A change to the Maestro flows (`.maestro/`) updates
-    `.maestro/FLOWS.md` in the same change; a renamed testID or label that a flow finds by is
+    (`git diff jest.config.js`). A change to the Maestro flows (`frontend-app/.maestro/`) updates
+    `frontend-app/.maestro/FLOWS.md` in the same change; a renamed testID or label that a flow finds by is
     a finding unless the flows were updated too (`grep -rn "<old name>" .maestro`).

@@ -66,7 +66,7 @@ export default function Observations() {
   const [started, setStarted] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   // Release generates the patterns from its own copies of the onboarding answers and
-  // the growth areas, and validates them on the server (build plan 7.7).
+  // the growth areas, and validates them on the server.
   const [isGenerating, setIsGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   // A failed page load, apart from a failed generation: its Try again re-runs the

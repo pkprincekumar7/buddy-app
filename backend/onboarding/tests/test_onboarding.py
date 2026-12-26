@@ -1,4 +1,4 @@
-"""The onboarding endpoints (build plan 5.1). The plan's checks:
+"""The onboarding endpoints. The plan's checks:
 - the unlock via children's read-through (the exception to "don't overwrite");
 - `conversation_completed` published once;
 - identical answers publish nothing.

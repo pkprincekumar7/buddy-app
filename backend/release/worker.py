@@ -1,4 +1,4 @@
-"""release's worker (build plan 5.5): the outbox relay, the consumer and the generation jobs.
+"""release's worker: the outbox relay, the consumer and the generation jobs.
 
     python -m release.worker
 

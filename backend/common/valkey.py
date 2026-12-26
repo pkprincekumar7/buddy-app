@@ -1,4 +1,4 @@
-"""Valkey clients that sign in with an IAM token (docs/auth-users-split.md, 9.3; build plan 2.3).
+"""Valkey clients that sign in with an IAM token (docs/auth-users-split.md, 9.3).
 
 In AWS each service connects to ElastiCache as its own RBAC user, `<app>-<env>-<service>`,
 which only that service's task role may use (`elasticache:Connect`). There's no password:

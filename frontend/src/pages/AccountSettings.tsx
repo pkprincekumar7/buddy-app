@@ -20,7 +20,7 @@ import {
 import { useAuth } from '@/lib/AuthContext';
 import { httpErrorMessage } from '@/lib/apiError';
 
-// Account settings (build plan 7.2): the profile (names and address, GET / PATCH
+// Account settings: the profile (names and address, GET / PATCH
 // /users/me/profile) and "Sign out of all devices" (POST /auth/logout-all).
 
 // The editable fields: the patch's.

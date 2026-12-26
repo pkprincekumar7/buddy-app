@@ -11,6 +11,12 @@ All resources are provisioned by four Terraform modules:
 
 Legend: ✅ Created &nbsp; ❌ Skipped
 
+The `destroy-environment` Claude skill (`.claude/skills/`) tells people what a destroy deletes and
+what stays (service secrets, ECR, queues, Valkey, the hand-made buckets, …). When you add a
+resource here, remove one, or change whether it survives a destroy, update that skill's table in
+the same change. `scripts/check-skill-paths.py` checks only that the files a skill names exist, not
+what it says.
+
 ---
 
 ## Backend Module — one region's application (dev/sbx: `ap-south-1` / `eu-west-1` / `us-east-1`; stg/prod: `ap-south-1`)

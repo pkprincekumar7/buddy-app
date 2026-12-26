@@ -486,7 +486,7 @@ export default function PersonalityProfile() {
     let cancelled = false;
     void (async () => {
       try {
-        // The child's own fields from children, the personality from discover (build plan 7.5).
+        // The child's own fields from children, the personality from discover.
         const [child, personality] = await Promise.all([
           children.get(childId),
           discover.personality(childId),

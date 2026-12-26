@@ -1,4 +1,4 @@
-"""The discover endpoints (build plan 5.2). The plan's checks:
+"""The discover endpoints. The plan's checks:
 - the automatic start and the endpoint racing create one job (test_discover_generation.py);
 - `viewed` refused unless `ready`;
 - `view_model` matches today's adapter output (test_personality.py).

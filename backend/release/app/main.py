@@ -1,7 +1,7 @@
 """The release service's two apps, run by `python -m common.serve release`.
 
 `app` is public (port 8000, ALB rule 50: `/api/v1/children/*/observations*`); `internal_app`
-is internal (port 8001, Cloud Map only). Each endpoint is in docs/auth-users-split-api.md:
+is internal (port 8001, Cloud Map only). Each endpoint is in docs/api.md:
 
 - `GET /api/v1/children/{id}/observations`: the patterns and what the parent watches;
 - `PATCH …/observations`: "Start tracking" (`watching`, `span`);

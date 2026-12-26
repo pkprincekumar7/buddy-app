@@ -61,7 +61,7 @@ export interface UseLifePathwayAreaResult {
  * time, as the parent moves through the dropdown.
  *
  * Transform builds the prompt from its own copies of the child, the personality and
- * the area's answers and recommendations (build plan 7.7): this hook asks for
+ * the area's answers and recommendations: this hook asks for
  * `life_pathway` with the area, polls the job, and reads the area back. Generation is
  * serialised — one area at a time, with the latest requested area picked up when the
  * current one settles — so a parent flicking through the dropdown doesn't start a job

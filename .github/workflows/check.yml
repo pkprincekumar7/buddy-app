@@ -79,7 +79,7 @@ jobs:
         run: python tools/import_contracts.py
 
       # The shared package must install on its own and with each extra, the way every
-      # service image installs it (build plan 0.1). Into a throwaway venv, as an image does
+      # service image installs it. Into a throwaway venv, as an image does
       # and as check.sh's "common installs" does, so pip check sees only common's own
       # dependencies, not this job's lint tools; it runs after each install.
       - name: Install common (core and extras)
@@ -99,7 +99,7 @@ jobs:
         working-directory: backend
     # MongoDB isn't a service container: services can't pass the --replSet flag, and
     # change streams and transactions need a replica set. A step starts it instead,
-    # the same way docker-compose.yml does (build plan 0.3).
+    # the same way docker-compose.yml does.
     services:
       # Health checks make GitHub wait until each service accepts connections
       # before the first step runs (it otherwise only waits for "started").
@@ -148,7 +148,7 @@ jobs:
           REQUIRE_LIVE_SERVICES: "1"
           REDIS_URL: redis://localhost:6379
 
-  # ── per-service jobs (build plan 0.5) ────────────────────────────────────────
+  # ── per-service jobs ────────────────────────────────────────
   # The services are found from the tree (backend/tools/services.py), so a new one gets its
   # job without editing this file. Each installs only its own requirements.txt, the way its
   # image does, which proves the file is complete.
@@ -305,7 +305,7 @@ jobs:
         run: npm ci
 
       # Both apps' typed API files, generated from backend/openapi/*.json with
-      # openapi-typescript from frontend/node_modules (build plan 7.1).
+      # openapi-typescript from frontend/node_modules.
       - name: API clients in sync with backend/openapi
         run: node ../scripts/sync-api-clients.mjs --check
 
@@ -627,7 +627,7 @@ jobs:
         run: node scripts/sync-routing.mjs --check
 
       # shared/service-routes.json drives both the ALB rules and the local gateway's
-      # nginx config (docs/auth-users-split.md, 13.1; build plan 0.3). It also fails if a
+      # nginx config (docs/auth-users-split.md, 13.1). It also fails if a
       # public path in backend/openapi/*.json doesn't reach its own service under those rules.
       - name: Gateway config in sync with shared/service-routes.json
         run: node scripts/sync-gateway.mjs --check
@@ -686,6 +686,14 @@ jobs:
       # descriptions (help text) must match services.tf, in deploy_order.
       - name: Service lists match services.tf
         run: bash scripts/check-service-lists.sh
+
+      # Every repo path and workflow a Claude skill (.claude/skills/) names still exists,
+      # so a rename elsewhere can't leave a runbook pointing at nothing. Standard library only.
+      - name: Run check-skill-paths tests
+        run: bash scripts/check-skill-paths.test.sh
+
+      - name: Skill paths exist
+        run: python3 scripts/check-skill-paths.py
 
       # Every tracked shell script, check.sh included, so a new one needs no list here.
       - name: ShellCheck (every shell script)
@@ -1532,7 +1540,7 @@ jobs:
           fi
           echo "All DAST checks passed."
 
-  # The end-to-end journeys (scripts/e2e: build plan 6.1, 6.2) on the local stack in test
+  # The end-to-end journeys (scripts/e2e) on the local stack in test
   # mode, the way `RUN_E2E=1 ./check.sh` runs them: every endpoint through the gateway, every
   # kind of generation, account deletion, and the failure and convergence scenarios (they
   # kill and restart workers). The generations are real: OPENAI_API_KEY from the `ci`

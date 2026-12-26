@@ -16,6 +16,12 @@ run in three regions, each against its own Atlas M0 cluster in ap-south-1, with 
 
 ## The matrix (stg and prod)
 
+When a backend service is added, the `add-backend-service` Claude skill (`.claude/skills/`) asks
+for this page to be updated. Here, that means a row for any personal data the new service stores
+or copies, with its database and region. Nothing checks that the row was written, and
+`scripts/check-skill-paths.py` only fails if this file moves. So keep this page at
+`docs/data-residency.md`, or fix the skill in the same change.
+
 | Data | Where it's stored | Region | Also processed by | Notes |
 |---|---|---|---|---|
 | Parent account: email, password hash (bcrypt), role, country, `location`, sessions | Atlas M10, `auth` database | ap-south-1 | — | The email is stored only in the `auth` collection. Auth's `email_index` keys it by an HMAC; `allowed_emails` keeps an HMAC plus an `email_hint` |

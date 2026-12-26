@@ -189,7 +189,7 @@ run "a_catch_all_target_needs_no_404_rule" {
   }
 }
 
-# The stack reads shared/service-routes.json (build plan 2.5): the same rules, here.
+# The stack reads shared/service-routes.json: the same rules, here.
 run "routes_from_the_shared_route_list" {
   command = apply
 

@@ -257,7 +257,7 @@ run "prod_stack_wiring" {
 
   assert {
     condition     = { for e in jsondecode(module.service["auth-worker"].container_definitions)[0].environment : e.name => e.value }["DELETION_PARTICIPANTS"] == "users,children,onboarding,discover,grow,transform,release"
-    error_message = "auth and its worker wait for the participants deployed so far (users), not all seven (build plan 3.5)."
+    error_message = "auth and its worker wait for the participants deployed so far (users), not all seven."
   }
   assert {
     condition     = aws_cloudwatch_log_metric_filter.deletion_stuck[0].log_group_name == aws_cloudwatch_log_group.service["auth-worker"].name && aws_cloudwatch_metric_alarm.deletion_stuck[0].namespace == "Superpower/auth"

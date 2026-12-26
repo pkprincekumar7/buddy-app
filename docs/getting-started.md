@@ -241,3 +241,14 @@ Use the **same** OAuth 2.0 **Web client ID** for both `GOOGLE_CLIENT_ID` (auth v
 8. Rebuild the frontend so `VITE_GOOGLE_CLIENT_ID` is baked into the bundle (`docker compose build frontend`, then `docker compose up -d`, with `--env-file .env --env-file .env.test` before `up` in test mode).
 
 If these are left empty, email/password login still works; the login page hides Google until `VITE_GOOGLE_CLIENT_ID` is set at build time, and auth answers `503 google_unavailable` if Google is used without `GOOGLE_CLIENT_ID`.
+
+## Working with Claude Code
+
+Each area has a `CLAUDE.md` with its rules, and `.claude/skills/` has runbooks (`/new-environment`,
+`/rotate-secret`, `/diagnose-incident`, …) and the `/standards-review` audit. The list is in the
+[README](../README.md#working-with-claude-code).
+
+The skills name real files and workflows. If you rename, move or remove one, fix the skills in the
+same change: `./check.sh scripts` (or `python3 scripts/check-skill-paths.py` alone) fails until
+you do, and so does CI. It doesn't check section titles or what a skill says, so see
+[Keeping the skills current](../README.md#keeping-the-skills-current) for the rest.

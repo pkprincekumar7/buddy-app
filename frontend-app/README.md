@@ -20,6 +20,10 @@ The app is a phone-width port of the web app in `frontend/` — same pages, flow
   `tailwind.config.js` (NativeWind classes with the web's names) and `src/theme/index.ts`
   (`color`, `rgb()`, `hsl()`, `css()` helpers). Never hardcode a color in a component.
 - Fonts are the web's Orbitron/Rajdhani files (`assets/fonts`), loaded in `App.tsx`.
+- `/standards-review frontend-app` audits code against those rules, from
+  `.claude/skills/standards-review/references/frontend-app-checklist.md`. That checklist names
+  files here in full (`frontend-app/src/…`), so renaming one means updating it too; the skill
+  path check (`./check.sh scripts`) fails until you do.
 
 ---
 
@@ -711,6 +715,10 @@ Two workflow files build and publish the mobile app to S3:
 | Build iOS IPA     | `.github/workflows/build-ios-ipa.yml`     | `xcode-27` (Xcode 27.3) | `.ipa` |
 
 Both are triggered manually from **GitHub → Actions → select workflow → Run workflow**, and require choosing an environment (`dev`, `sbx`, `stg`, or `prod`). The built artifact is uploaded both as a **GitHub Actions artifact** (retained 14 days) and pushed to the **S3 backend bucket**. A `prod` run is refused unless it's started from the default branch (`main`), since the Android one replaces the APK parents download; CI status isn't checked. The release APK is arm64-v8a only (Play requires 64-bit).
+
+The `new-environment` Claude skill (`.claude/skills/`) names both files. If you rename one, update
+the skill in the same change: `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI)
+fails until you do.
 
 ---
 

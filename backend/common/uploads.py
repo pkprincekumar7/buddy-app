@@ -1,7 +1,7 @@
 """Photo uploads straight to S3, for children (avatars) and transform (plan photos): `common[uploads]`.
 
 Ported from today's `app/services/s3_uploads.py` (docs/auth-users-split.md, 4.1;
-auth-users-split-api.md, avatar/presign and transform/photos/presign):
+docs/api.md, avatar/presign and transform/photos/presign):
 
 1. **Presign:** `new_key` mints `uploads/{location}/{child_id}/{kind}/{uuid}.{ext}` and
    `presign_post` a 5-minute form upload for it: a URL and the fields to POST with the file.

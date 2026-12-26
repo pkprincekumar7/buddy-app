@@ -1,6 +1,6 @@
 """common.authz: token verification, the authz cache and the policies (design 9.2, 9.3, 11.2).
 
-Covers every rejection the build plan's 1.1 check lists (deleting, locked, revoked_at_ms >=
+Covers every rejection the authz check makes (deleting, locked, revoked_at_ms >=
 iat_ms, a missing permission, 404 for non-owners) and the fail-closed 503 when neither the
 cache nor auth can answer.
 """

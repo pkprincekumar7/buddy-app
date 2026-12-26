@@ -1,4 +1,4 @@
-"""discover's worker (build plan 5.2): the generation jobs, the automatic start, the copies and
+"""discover's worker: the generation jobs, the automatic start, the copies and
 the deletions. The plan's check here: the automatic start and the endpoint racing create
 one job. Plus the worker end to end on Moto (grow's queue gets the finalised personality)."""
 

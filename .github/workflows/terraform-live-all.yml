@@ -71,6 +71,13 @@ on:
         required: false
         default: "true"
         type: boolean
+      # A prod destroy runs only with this exact text (check_destroy_confirmation in
+      # scripts/workflow-inputs.sh). Ignored for every other action and environment.
+      confirm:
+        description: "Only for a prod destroy: type 'destroy prod' to confirm"
+        required: false
+        default: ""
+        type: string
   workflow_call:
     inputs:
       action:
@@ -90,6 +97,10 @@ on:
         required: false
         type: boolean
         default: true
+      confirm:
+        required: false
+        type: string
+        default: ""
 
 # Repo read for every job; actions: read for the called workflows' prod check that stg
 # applied the commit first. The OIDC token (id-token: write) is granted only on the jobs
@@ -136,6 +147,18 @@ jobs:
           set -euo pipefail
           source scripts/workflow-inputs.sh
           echo "regions=$(regions_json "$REGIONS")" >> "$GITHUB_OUTPUT"
+
+      # Before D1, so an unconfirmed prod destroy stops with nothing removed. The stack
+      # workflows check it again, for a destroy run on its own.
+      - name: Check prod destroy confirmation
+        env:
+          ACTION:      ${{ inputs.action }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          CONFIRM:     ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          source scripts/workflow-inputs.sh
+          check_destroy_confirmation "$ACTION" "$ENVIRONMENT" "$CONFIRM"
 
   # ---------------------------------------------------------------------------
   # Step 1 — Backend infrastructure (one independent stack per region)
@@ -282,6 +305,7 @@ jobs:
     with:
       action:      ${{ inputs.action }}
       environment: ${{ inputs.environment }}
+      confirm:     ${{ inputs.confirm }}
 
   # ---------------------------------------------------------------------------
   # Destroy step 2 — Edge (CloudFront / WAF) — same full-list pass-through as
@@ -302,6 +326,7 @@ jobs:
       environment:      ${{ inputs.environment }}
       backend_regions:  ${{ needs.regions.outputs.regions }}
       bootstrap_region: ${{ inputs.bootstrap_region || 'auto' }}
+      confirm:          ${{ inputs.confirm }}
 
   # ---------------------------------------------------------------------------
   # Destroy step 3 — Backend (VPC / ECS / ALB / Redis / ECR), one instance
@@ -325,3 +350,4 @@ jobs:
       action:      ${{ inputs.action }}
       environment: ${{ inputs.environment }}
       aws_region:  ${{ matrix.region }}
+      confirm:     ${{ inputs.confirm }}

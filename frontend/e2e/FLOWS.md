@@ -4,6 +4,9 @@ The checklist the browser tests are measured against (docs/web-ui-test-plan.md, 
 Each row names its tests; a row without one is a known gap. Test titles start with the row's ID
 (`test('NAV-03 …')`), so a failure points back here. Update this file in the same change as
 the tests.
+`/standards-review frontend` flags a test change that doesn't update this file. Its checklist
+names this file by path, so `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if it moves until the checklist is
+updated.
 
 Status: **done** (every behaviour in the row has a test), **partial** (some), blank (none).
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The backend services, found from the tree, so CI and check.sh keep no list (build plan 0.5).
+"""The backend services, found from the tree, so CI and check.sh keep no list.
 
 A service is a directory directly under backend/ with an `__init__.py` and a
 `requirements.txt`. One with `app/main.py` also serves HTTP, so it has a committed

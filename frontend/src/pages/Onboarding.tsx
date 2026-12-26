@@ -158,7 +158,7 @@ export default function Onboarding() {
         // every time a completed child's parent revisits the wizard.
         let targetId = childIdParam ? childId : childId && !childComplete ? childId : undefined;
 
-        // Only the child's own fields (build plan 7.4); children sets `progress.profile`
+        // Only the child's own fields; children sets `progress.profile`
         // itself once name, age and gender are all there. An emoji avatar is saved with
         // them; a photo is uploaded afterwards and saved by its key.
         const school = formData.school.trim();

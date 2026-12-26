@@ -46,7 +46,7 @@ beforeEach(async () => {
   await SecureStore.setItemAsync(REFRESH, 'refresh-1');
 });
 
-describe('the generated service clients (build plan 7.1)', () => {
+describe('the generated service clients', () => {
   it('send the stored access token and return the typed data', async () => {
     const seen = network(() =>
       json(200, {

@@ -12,6 +12,13 @@ inventory see [aws-resources.md](aws-resources.md), and for workflows and GitHub
 Placeholders used below: `{app}` = `APP_NAME` environment variable (e.g. `superpower`), `{env}` = `dev` / `sbx` /
 `stg` / `prod`, `{region}` = a backend region (`ap-south-1` / `eu-west-1` / `us-east-1`).
 
+**The Claude skills (`.claude/skills/`) send people here by section title** ("After every apply",
+"Scaling", "Rotating the origin-verify secret", "First admin of an environment", …), and quote some
+of the steps. `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if this file
+moves, but it doesn't check section titles or steps. So when you rename a section or change a
+procedure, search the skills for it and fix them in the same change:
+`grep -rn "infra-operations" .claude/skills`.
+
 ---
 
 ## After every apply of an environment
@@ -294,6 +301,8 @@ current revision without registering one.
 | Secret values in Secrets Manager | `put-secret-value` (below), then `restart-live-backend` |
 
 ### Adding a backend service
+
+The `add-backend-service` skill walks through this section and the code side; change both together.
 
 Add the service's name to `local.split_services` in `infra-live-backend/terraform/services.tf`
 (and to `generating_services` if it runs LLM jobs). Its place in the list is its deploy order; the
@@ -661,8 +670,8 @@ in `prod.tfvars` together: the plan fails if the tasks could open more than the 
 
 Each service's indexes are declared in its `ensure_*` functions (`backend/CLAUDE.md`, "MongoDB &
 indexes"). A task's startup creates the collections and validators only. The indexes are built in
-the background (`common/index_builds.py`, DB-03): a new index on a large collection no longer
-holds up startup or fails the health check, and an option conflict no longer crash-loops tasks.
+the background (`common/index_builds.py`, DB-03), so a new index on a large collection doesn't
+hold up startup or fail the health check, and an option conflict doesn't crash-loop tasks.
 
 - **Once per release:** the first task of a release (its `GIT_SHA`) to claim the
   `<service>:<release>` document in the service's `index_builds` collection builds them, with one

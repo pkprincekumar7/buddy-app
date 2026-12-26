@@ -1,7 +1,7 @@
 """The event catalogue: who produces and who consumes each event (docs/auth-users-split.md, 7.6).
 
 Loaded from catalogue.json, the one definition behind the TopicArn check, the subscriptions
-and filter policies of the local Moto topology, and modules/events (build plan 2.4).
+and filter policies of the local Moto topology, and modules/events.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""discover's worker (build plan 5.2): the outbox relay, the consumer and the generation jobs.
+"""discover's worker: the outbox relay, the consumer and the generation jobs.
 
     python -m discover.worker
 
