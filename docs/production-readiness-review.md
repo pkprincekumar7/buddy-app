@@ -609,7 +609,7 @@ The Atlas project's AWS CIDR doesn't matter under PrivateLink; it matters only i
 
 **Option B: one cluster per region (under consideration; the owner decides between A and B).**
 
-*Why it's possible only after the Cognito plan.* Today auth's collections `email_index`, `allowed_emails`, `deletions`, `admin_count` and `worker_state` (`UNSHARDED` in `backend/tools/atlas_zone_ranges.py`) are unsharded and need one global place, which only a Global Cluster has: `email_index` and `allowed_emails` keep one email unique across every region, and the others are counted or claimed across all users. The Cognito plan ([cognito-auth-plan.md](cognito-auth-plan.md)) deletes the `auth` service and those collections: each pool keeps email unique within its location, invitations replace the allow-list, and the `users` service keeps the deletion record by `{sub, location}`. After that, every query reads one user's `{sub, location}`, which lives in one region, so nothing needs a cross-region query.
+*Why it's possible only after the Cognito plan.* Today auth's collections `email_index`, `allowed_emails`, `deletions`, `admin_count` and `worker_state` (`UNSHARDED` in `backend/tools/atlas_zone_ranges.py`) are unsharded and need one global place, which only a Global Cluster has: `email_index` and `allowed_emails` keep one email unique across every region, and the others are counted or claimed across all users. The Cognito plan ([cognito-auth-plan.md](cognito-auth-plan.md)) deletes the `auth` service and those collections: each pool keeps email unique within its location, invitations replace the allow-list, and the `users` service keeps the deletion record by `{uid, location}`. After that, every query reads one user's `{uid, location}`, which lives in one region, so nothing needs a cross-region query.
 
 *Layout.* ap-south-1: today's M10, unchanged, for `in`, `apac` and `me`. eu-west-1: an M10 for `eu`. us-east-1: an M10 for `us` and `br`. A region's cluster is created in phase 5 of the Cognito plan. Each region's services reach their own cluster through that region's PrivateLink endpoint (`atlas.tf` already makes one per region) with region-level `MONGODB_URIS`, which option A needs too (Change 10d, "Connection strings").
 
@@ -625,7 +625,7 @@ The Atlas project's AWS CIDR doesn't matter under PrivateLink; it matters only i
 | A query missing `location` | Runs on every zone (data crosses regions in transit) | Finds only this region's data |
 | Sharding rules | Unique indexes prefixed by the shard key; MongoDB 8.0 | None: a plain replica set |
 | Workers that scan (inactive accounts, job claims) | Each region filters to its locations (`locations_for_region`) | The same filter, on its own cluster |
-| `users.delete <location> <sub>` (Cognito plan, 4.10) | Runs from any region | Runs in the user's region |
+| `users.delete <location> <uid>` (Cognito plan, 4.10) | Runs from any region | Runs in the user's region |
 | Leaving `served_from` | A new cluster: dump and restore everything into the Global Cluster | Keep the ap-south-1 M10; add the other clusters |
 | `eu`/`us` users created while `served_from` is in force | Part of the dump and restore above: restored after the zone ranges are set, each document lands in its zone (`GLOBAL_ROUTING_MONGO_ATLAS.md`) | Moved by hand, per database and collection: dump the location's documents (`mongodump --db <svc> --collection <coll> --query '{"location": "eu"}'`), restore them in the new cluster, delete the originals; copy their uploads to the region's bucket as well |
 | Cutover | Pause writes (or run a final catch-up copy) while every location switches to the new cluster | The same, for the moving locations only; `in`, `apac` and `me` aren't touched |
@@ -839,7 +839,7 @@ target        ≤ 70% of the tier's per-node limit   (M10 ≈ 1,500; M20 ≈ 3,0
 
 **Status:** ✅ Done (`backend/auth/app/admin.py`). Locking an account revokes its tokens and deletes its sessions (`_apply`, `lock_account`); unlocking (`unlock_account`) keeps `tokens_revoked_at`, so a token issued before the lock stays rejected. Every admin action is audited.
 
-> 🔁 **Cognito plan (not built yet):** replaced. Lock and unlock are `AdminDisableUser` with `AdminUserGlobalSignOut`, and `AdminEnableUser`, run in the AWS console or CLI with IAM and MFA; CloudTrail records each one with the IAM identity. The admin role, admin routes and admin screens are deleted, and a locked user loses API access within 5 minutes, when their access token expires ([cognito-auth-plan.md](cognito-auth-plan.md), 4.10 and 4.12).
+> 🔁 **Cognito plan (not built yet):** replaced. Lock and unlock are the `users.lock` and `users.unlock` one-off tasks (`AdminDisableUser` with `AdminUserGlobalSignOut`, and `AdminEnableUser`), which also record the `locked` status in `users`; CloudTrail records each call with the task role. The admin role, admin routes and admin screens are deleted, and a locked user loses API access within 5 minutes, when their access token expires ([cognito-auth-plan.md](cognito-auth-plan.md), 4.10 and 4.12).
 
 ---
 
