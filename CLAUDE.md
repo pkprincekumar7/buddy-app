@@ -26,7 +26,11 @@ Design fixes and docs for how the project is actually run:
 - **One AWS account per environment** (dev, sbx, stg, prod), so every promote crosses accounts
   (`ecr_pull_account_ids`).
 - **Whole environments are applied and destroyed**, account services included. There's no
-  long-lived baseline stack.
+  long-lived baseline stack, with one planned exception: under the Amazon Cognito plan
+  (`docs/cognito-auth-plan.md` 6.1–6.5, not built yet) every environment gets an
+  `infra-live-identity` stack (the user pools with their KMS keys, domains, SES, WAF in stg and
+  prod, and Pre sign-up trigger) that the environment workflows and the scheduler never destroy,
+  plus a `local` identity environment, for the local stack, in dev's AWS account.
 - **Database:** stg and prod each have one Atlas M10 cluster in `ap-south-1`, reached by the
   PrivateLink endpoint Terraform makes (`atlas.tf`), and are served from `ap-south-1` only
   (`served_from` in `shared/routing.json`). prod's connection budget is 1050 (70% of M10); move to

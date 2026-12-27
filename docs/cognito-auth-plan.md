@@ -1,10 +1,7 @@
 # Amazon Cognito for authentication — plan
 
-**Status:** design decided (2026-12-21); updated 2026-12-27 with the per-region database option
-(2.3), what's central and what's per location (3.3), roles through Cognito groups (4.12), the edge
-check's changes (5.2), the edge and network layout (6.4), the standards it follows (8.2), the open
-decisions on MFA, database layout and password policy (13.1) and children's-data laws beyond GDPR (15.1). Nothing here is built yet. The
-production-readiness findings it replaces are marked in
+**Status:** design decided, with the open decisions in 13.1. Nothing here is built yet.
+The production-readiness findings it replaces are marked in
 [production-readiness-review.md](production-readiness-review.md).
 
 buddy-app uses Amazon Cognito for **all** of its sign-up, sign-in, MFA, passkeys, Google sign-in,
@@ -37,10 +34,10 @@ The pricing is in [section 11](#11-pricing). The decisions are in [section 13](#
 | **What the app still owns** | The web token handler at the edge (`HttpOnly` cookies, 5.1), the account-linking trigger (4.11), consent and adult confirmation, account export, account deletion across the services (orchestrated by `users`), and checking tokens at the edge and in each service |
 | **Not built** | No `auth` service or worker, no email index, no sessions collection, no allow-list collection, no JWT signing keys, no login throttle, no Google token verification, no permission cache, no admin role |
 | **Disaster recovery** | stg and prod: each pool has a read-only replica in a second region of the same jurisdiction, with failover of managed login (decided 2026-12-20; [section 13](#13-decisions), decision 5) |
-| **Feature plan** | **Plus in prod, Essentials in dev, sbx and stg** (decided 2026-12-20; [section 13](#13-decisions), decision 1) |
-| **Sign-up at launch** | stg and prod: invite-only in every location; each location opens to self sign-up on its own (decided 2026-12-20; [section 13](#13-decisions), decision 6) |
+| **Feature plan** | **Plus in prod, Essentials in local, dev, sbx and stg** (decided 2026-12-20; [section 13](#13-decisions), decision 1) |
+| **Sign-up** | Invite-only in every environment (local, dev, sbx, stg, prod) and every location; no self sign-up anywhere. Google works only for an invited user (decided 2026-12-27; [section 13](#13-decisions), decision 6) |
 | **One account per email** | Within a pool, a first Google sign-in joins the existing account with the same verified email (decided 2026-12-21; [section 13](#13-decisions), decision 7) |
-| **Edge and network** | One CloudFront distribution with WAF in front of the app and the API; a regional WAF on each pool; two Lambda@Edge functions (token handler, JWT check); ALBs locked to CloudFront. No API Gateway, identity pools or ALB Cognito action (6.4) |
+| **Edge and network** | One CloudFront distribution with WAF in front of the app and the API; a regional WAF on each pool in stg and prod; two Lambda@Edge functions (token handler, JWT check); ALBs locked to CloudFront. No API Gateway, identity pools or ALB Cognito action (6.4) |
 | **Roles** | None at launch: every caller is a parent. Cognito groups if a role is ever needed (4.12) |
 | **Cost** | Essentials: free up to 10,000 monthly active users (MAU), then $0.015 per MAU. Plus: $0.02 per MAU from the first user, and $0.006 per MAU for the replica. Not running an auth service saves about $243 a month in prod ([section 11](#11-pricing)); other providers compared in 11.4 |
 
@@ -51,7 +48,7 @@ The pricing is in [section 11](#11-pricing). The decisions are in [section 13](#
      ▼
   ┌───────────────── Cognito user pools (one per location) ─────────────────┐
   │ ap-south-1: in · apac · me     eu-west-1: eu     us-east-1: us · br     │
-  │ passwords, passkeys, MFA, Google, tokens; AWS WAF; regional SES; KMS    │
+  │ passwords, passkeys, MFA, Google, tokens; WAF (stg, prod); SES; KMS     │
   │ stg and prod replicas: ap-south-2 · eu-central-1 · us-west-2            │
   └─────────────────────────────────────┬───────────────────────────────────┘
      3. access token (iss = the pool)   │
@@ -78,12 +75,24 @@ was created. Each location gets its own pool in its region:
 
 | `location` | Region | User pool (per environment) | Managed login domain | Atlas zone (option A, 2.3) |
 |---|---|---|---|---|
-| `in` | ap-south-1 | `buddy-<env>-in` | `auth-in.<domain>` | APAC |
-| `apac` | ap-south-1 | `buddy-<env>-apac` | `auth-apac.<domain>` | APAC |
-| `me` | ap-south-1 | `buddy-<env>-me` | `auth-me.<domain>` | APAC |
-| `eu` | eu-west-1 | `buddy-<env>-eu` | `auth-eu.<domain>` | EU |
-| `us` | us-east-1 | `buddy-<env>-us` | `auth-us.<domain>` | AMERICAS |
-| `br` | us-east-1 | `buddy-<env>-br` | `auth-br.<domain>` | AMERICAS |
+| `in` | ap-south-1 | `buddy-<env>-in` | `[<env>-]auth-in.<domain>` | APAC |
+| `apac` | ap-south-1 | `buddy-<env>-apac` | `[<env>-]auth-apac.<domain>` | APAC |
+| `me` | ap-south-1 | `buddy-<env>-me` | `[<env>-]auth-me.<domain>` | APAC |
+| `eu` | eu-west-1 | `buddy-<env>-eu` | `[<env>-]auth-eu.<domain>` | EU |
+| `us` | us-east-1 | `buddy-<env>-us` | `[<env>-]auth-us.<domain>` | AMERICAS |
+| `br` | us-east-1 | `buddy-<env>-br` | `[<env>-]auth-br.<domain>` | AMERICAS |
+
+**Managed login domains** are flat names directly under the environment's domain (`<domain>`, its
+`DOMAIN_NAME` GitHub variable, which `infra-live-edge` takes as `domain_name`; `local` uses dev's;
+`<app-domain>` is the app's own host): `auth-<location>.<domain>` in prod and
+`<env>-auth-<location>.<domain>` in the other environments, written
+`[<env>-]auth-<location>.<domain>` in this plan. For the `in` pool: `local-auth-in.<domain>`,
+`dev-auth-in.<domain>`, `sbx-auth-in.<domain>`, `stg-auth-in.<domain>` and `auth-in.<domain>`. Each
+pool needs its own domain (a custom domain serves one pool, and a pool has at most one custom
+domain), and each pool's passkey relying party ID is set to its domain, so passkeys never cross
+environments or locations. Flat names keep `<domain>` itself as every domain's parent (6.5). The
+us-east-1 wildcard certificate `*.<domain>` that the edge already uses (`docs/environments.md`)
+covers them.
 
 A pool per location, not per region, means the pool *is* the location. The issuer in every token
 then tells the edge and the services the user's location, with no custom attribute and no token
@@ -115,10 +124,11 @@ so six pools cost the same as one.
    | eu-west-1 (Ireland) | `eu` | eu-central-1 (Frankfurt) | EU |
    | us-east-1 (N. Virginia) | `us`, `br` | us-west-2 (Oregon) | US |
 
-   dev and sbx have no replicas.
+   local, dev and sbx have no replicas.
 7. **No analytics integrations.** Pinpoint analytics would send data to us-east-1.
-8. **Protect each pool with AWS WAF in its region.** A regional web ACL on every pool covers managed
-   login and the Cognito API; the replica region has an identical web ACL.
+8. **Protect each pool with AWS WAF in its region (stg and prod).** A regional web ACL on every pool
+   covers managed login and the Cognito API; the replica region has an identical web ACL. local, dev
+   and sbx run without it (`enable_waf`, 6.1).
 
 ### 2.2 While `served_from` keeps stg and prod in ap-south-1
 
@@ -126,7 +136,8 @@ stg and prod serve every location's API calls from ap-south-1 (`served_from`, DE
 per-location storage exists (2.3). The user pools are in their own regions from the start, so:
 
 - **Credentials go straight from the user's device to their pool.** An EU user signs in at
-  `auth-eu.<domain>` in eu-west-1. Their password, passkey and MFA codes never reach ap-south-1.
+  `[<env>-]auth-eu.<domain>` in eu-west-1. Their password, passkey and MFA codes never reach
+  ap-south-1.
 - **API calls** reach ap-south-1, as every other piece of data does while `served_from` is in force
   ([data-residency.md](data-residency.md)).
 - When stg and prod leave `served_from`, the edge routes each location to its own region. The pools
@@ -135,7 +146,7 @@ per-location storage exists (2.3). The user pools are in their own regions from 
 ### 2.3 Database layout: two options
 
 Per-location storage can take two forms. **Option A, an Atlas Global Cluster** (M30+, one zone per
-backend region), is the decision today (`docs/infra-architecture-multi-region.md`, Change 10d).
+backend region), is the current decision (`docs/infra-architecture-multi-region.md`, Change 10d).
 **Option B, one Atlas cluster per region**, is under consideration; the owner decides between them.
 The full comparison, costs and the list of changes for B are in
 [production-readiness-review.md](production-readiness-review.md), DB-01, "Option B".
@@ -144,14 +155,14 @@ The full comparison, costs and the list of changes for B are in
 `allowed_emails`, `deletions`, `admin_count` and `worker_state` are unsharded and need one global
 place, which only a Global Cluster has: `email_index` and `allowed_emails` keep one email unique
 across every region, and the others are counted or claimed across all users. This plan removes all
-of them (section 7), so B needs no redesign of those collections: each pool keeps email unique within its location (decision 3), invitations
-replace the allow-list (4.2), and the `users` service keeps the deletion record by
-`{sub, location}` (4.9). Every query then reads one user's `{sub, location}`, which lives in one
-region.
+of them (section 7), so B needs no redesign of those collections: each pool keeps email unique
+within its location (decision 3), invitations replace the allow-list (4.2), and the `users` service
+keeps the deletion record by `{sub, location}` (4.9). Every query then reads one user's `{sub,
+location}`, which lives in one region.
 
 | | A: Global Cluster (decided) | B: one cluster per region (alternative) |
 |---|---|---|
-| Layout | One cluster, zones APAC (`in`, `apac`, `me`), EU (`eu`), AMERICAS (`us`, `br`) | ap-south-1: today's M10 (`in`, `apac`, `me`); eu-west-1: M10 (`eu`); us-east-1: M10 (`us`, `br`), each created when its first location opens |
+| Layout | One cluster, zones APAC (`in`, `apac`, `me`), EU (`eu`), AMERICAS (`us`, `br`) | ap-south-1: today's M10 (`in`, `apac`, `me`); eu-west-1: M10 (`eu`); us-east-1: M10 (`us`, `br`), each created in phase 5 |
 | Smallest size and cost | M30 per zone, about $1,200+ a month | M10 per region, about $180–210 a month (list prices; check Atlas's pricing) |
 | Sizing per region | Per zone, M30 minimum | Fully independent |
 | What keeps data in its region | The zone ranges | Which cluster each region's services connect to |
@@ -167,12 +178,10 @@ Terraform and the files B retires, are in DB-01's "Option B"):
 2. **`users.delete <location> <sub>`** (4.10) runs as a one-off task in the user's region.
 3. **Phase 5** (section 9) creates the eu-west-1 and us-east-1 clusters instead of a Global Cluster,
    and moves the `eu`, `us` and `br` users' documents, and their uploads in the ap-south-1 uploads
-   bucket, written while `served_from` was in force, to their region. `eu` stays invite-only until
-   phase 5 (decision 6), so little of its data needs moving. `us` and `br` may open to self sign-up
-   after phase 4, before phase 5; under B, either keep them invite-only until phase 5 as well, or plan
-   for a larger move. The move needs a cutover: copy, then pause those locations' writes (or run a
-   final catch-up copy) while the edge switches them to their region, so nothing written in
-   ap-south-1 during the copy is lost.
+   bucket, written while `served_from` was in force, to their region. Every location is invite-only
+   (decision 6), so only invited users' data needs moving. The move needs a cutover: copy, then
+   pause those locations' writes (or run a final catch-up copy) while the edge switches them to
+   their region, so nothing written in ap-south-1 during the copy is lost.
 4. **Each region's capacity** (`mongodb_connection_budget`, `max_capacity`, `mongodb_max_pool_size`)
    needs per-region values, because each cluster has its own connection limit.
 
@@ -185,14 +194,14 @@ Terraform and the files B retires, are in DB-01's "Option B"):
 | Capability | Cognito feature | Lowest plan with it |
 |---|---|---|
 | Sign-up and sign-in pages | Managed login, branded with the managed login branding editor | Essentials |
-| Passwords | Password policy (length 12+, upper, lower, digit, symbol), password history | Essentials |
+| Passwords | Password policy (12+ characters with upper, lower, digit and symbol, or 15+ with no class rules: open, 13.1), password history | Essentials |
 | Passwordless | Passkeys (up to 20 per user) and email one-time codes | Essentials |
 | MFA | Authenticator app (TOTP) and email codes. SMS off | TOTP: Lite; email codes: Essentials |
 | Google sign-in | Google as a social identity provider on every pool, shown on managed login | Lite |
 | Email verification, password reset, email change | Built in, sent by the pool's regional SES | Lite |
 | Tokens | ID, access and refresh tokens, signed by Cognito. Access token 5 minutes, refresh 30 days, refresh-token rotation, token revocation | Rotation: Essentials |
 | Sign-out | Global sign-out and token revocation | Lite |
-| Lockout and throttling | Built-in lockout after repeated failures; AWS WAF on the pool | Lite |
+| Lockout and throttling | Built-in lockout after repeated failures; AWS WAF on the pool in stg and prod (6.1) | Lite |
 | Compromised-credential detection | Blocks sign-up, sign-in and password change with leaked credentials | **Plus** |
 | Risk-based sign-in | Adaptive authentication: more checks or a block for risky sign-ins | **Plus** |
 | Sign-in event logs | User activity logs exported to CloudWatch Logs or S3 in the pool's region | **Plus** |
@@ -227,9 +236,9 @@ around the accounts is shared:
 | Shared by every location | Per location |
 |---|---|
 | One app domain and one CloudFront distribution: the web app, the `/auth/*` token handler and `/api/*` (6.4) | The user pool, and so the accounts: the same email in two locations is two accounts (4.1) |
-| One sign-in entry point, `GET /auth/signin?location=<location>`, which sends the user to their pool's managed login | The managed login domain, `auth-<location>.<domain>`, with the same branding on every pool |
+| One sign-in entry point, `GET /auth/signin?location=<location>`, which sends the user to their pool's managed login | The managed login domain, `[<env>-]auth-<location>.<domain>` (section 2), with the same branding on every pool |
 | One JWT check at the edge, which accepts every pool's tokens and routes by `iss` (section 5) | The location remembered on the device; on a new device the user picks their country again, and "Signed up in another region?" catches a wrong pick |
-| One Google OAuth client, with every pool's redirect URL | Per **region**, shared by that region's pools (ap-south-1 serves `in`, `apac` and `me`): SES, the KMS key, the WAF web ACL and the Pre sign-up function |
+| One Google OAuth client, with every pool's redirect URL | Per **region**, shared by that region's pools (ap-south-1 serves `in`, `apac` and `me`): SES, the KMS key, the WAF web ACL (stg and prod) and the Pre sign-up function |
 | One Terraform module, `modules/cognito`, so password policy, MFA, token lifetimes and the trigger match everywhere | Admin work: the administrator opens the location's pool; there's no single list of every user (4.10) |
 
 The choice of database layout (one Global Cluster or one cluster per region, 2.3) doesn't change
@@ -250,7 +259,7 @@ App start, no location remembered
   → country picker (routing.json, blocked countries absent)
   → location = country's location → remember {location} on the device
   → web: GET /auth/signin?location=<location> (5.1); mobile: Amplify for that pool (4.3)
-  → both end at https://auth-<location>.<domain>/oauth2/authorize?response_type=code&
+  → both end at https://[<env>-]auth-<location>.<domain>/oauth2/authorize?response_type=code&
          client_id=<that pool's client>&code_challenge=…&code_challenge_method=S256&
          scope=openid+email+aws.cognito.signin.user.admin&redirect_uri=…
 ```
@@ -262,8 +271,8 @@ App start, no location remembered
   rules. There's no global email index ([section 13](#13-decisions), decision 3). Within a pool an
   email has one account, whether it signs in with a password, a passkey or Google (4.11).
 - **Keeping people in the right location:**
-  - The sign-up screen names where the account will be stored, for example "Your account and data
-    will be stored in Europe".
+  - The invitation email and the first-run step (4.8) name where the account is stored, for
+    example "Your account and data will be stored in Europe".
   - A failed sign-in shows "Make sure you chose the country you signed up with", next to "Signed up
     in another region?".
   - A user with an unwanted second account asks the administrator, who deletes it with the normal
@@ -271,43 +280,31 @@ App start, no location remembered
 - The country picked here is saved to the user's profile in the first-run step (4.8). The `users`
   service accepts only a country whose location is the token's pool.
 
-### 4.2 Sign-up
+### 4.2 Sign-up: invite-only everywhere
 
-Every stg and prod pool starts **invite-only** ([section 13](#13-decisions), decision 6). dev and
-sbx pools allow self sign-up, for test users. The `self_signup` variable of `modules/cognito` sets it
-per pool (`AllowAdminCreateUserOnly` on the pool).
-
-**Invite-only (every stg and prod location at launch):**
+Every pool in every environment (local, dev, sbx, stg and prod) is **invite-only**
+([section 13](#13-decisions), decision 6): `AllowAdminCreateUserOnly` on the pool, so managed login
+shows no "Sign up" link and Cognito's `SignUp` API is refused. dev and sbx test users are invited
+the same way, so the flow tested there is the one prod runs.
 
 1. The invitee tells the administrator their country, which gives the location and so the pool
    (4.1).
 2. The administrator runs `AdminCreateUser` on that pool with the email and `email_verified = true`.
    Cognito emails a temporary password through the pool's SES, using the pool's invitation template,
    which carries the location's managed login link.
-3. The invitee signs in on managed login, sets their own password, can add a passkey or MFA, and
-   continues with the first-run step (4.8).
-4. The temporary password is valid for 7 days (`temporary_password_validity_days`). Each week the
+3. The invitee signs in on managed login with the temporary password, sets their own password, can
+   add a passkey or MFA, or from then on use Continue with Google (4.11).
+4. Back in the app, the first-run step (4.8) asks for the details today's `Register` page collects,
+   apart from the email and password: names, address, country, plus the consents.
+5. The temporary password is valid for 7 days (`temporary_password_validity_days`). Each week the
    administrator lists the pending invitations (`ListUsers` with the filter
    `cognito:user_status = "FORCE_CHANGE_PASSWORD"`) and deletes the expired ones with
    `AdminDeleteUser`, so Cognito doesn't keep the email of someone who never joined. Resending is
    `AdminCreateUser` with `MessageAction = RESEND`.
 
-Google isn't among an invite-only pool's identity providers on its app clients, so it can't be used
-to get round the invitation.
-
-**Self sign-up (dev and sbx, and a stg or prod location that has opened), all in managed login:**
-
-1. Email and password, or a passkey, or Continue with Google.
-2. For email sign-up, a verification code sent by the pool's regional SES. Google has already
-   verified a Google user's email.
-3. Optional: set up TOTP, email-code MFA or a passkey.
-4. Redirect back with an authorization code; the edge token handler (web, 5.1) or Amplify (mobile,
-   4.3) exchanges it for tokens with PKCE.
-
-On Plus, compromised-credential detection blocks a sign-up with a known-leaked password.
-
-**Opening a location** is one Terraform change for that pool: `self_signup = true` and Google added
-to its app clients. A location opens when its conditions in decision 6 are met.
+**Google can't get round the invitation.** Google is on every pool, but the Pre sign-up trigger
+(4.11) refuses a Google sign-in whose email has no invited account in that pool, and links it when
+one exists. So Google is only another way for an invited user to sign in.
 
 ### 4.3 Sign-in
 
@@ -368,7 +365,8 @@ scope on the access token (6.1).
 After the first sign-in, before any other screen, the app asks for:
 
 - the country (prefilled from 4.1, validated against the pool's location);
-- the parent's names (the profile);
+- the details today's `Register` page collects, apart from the email and password: first,
+  middle and last name and the address (the profile);
 - confirmation that they're an adult and the child's parent or guardian;
 - acceptance of the terms, the privacy notice and the processing of the child's data.
 
@@ -416,14 +414,14 @@ same email. A **Pre sign-up trigger** on every pool joins them, using AWS's docu
 |---|---|---|
 | `PreSignUp_ExternalProvider` | First Google sign-in, and Google says the email is verified | Looks up a user with that email in the same pool (`ListUsers`, filter `email = "<address>"`). If one exists with `email_verified = true`, links the Google identity to it (`AdminLinkProviderForUser`, source attribute `Cognito_Subject`). From then on the user signs in to their existing account, with its `sub` and data. The sign-in that does the linking may fail once with an error from Cognito (a known behaviour when linking in Pre sign-up); managed login then needs a second "Continue with Google", which reaches the linked account. The app's sign-in error screen says to try again |
 | `PreSignUp_ExternalProvider` | A user with that email exists but hasn't verified it | Refuses: "Finish signing up with your email first." Linking to an unverified account would let whoever created it take over the Google user's account |
-| `PreSignUp_ExternalProvider` | No user with that email | Allows: a new Google account |
+| `PreSignUp_ExternalProvider` | No user with that email | Refuses: "Ask for an invitation first." Every pool is invite-only (4.2) |
 | `PreSignUp_ExternalProvider` | Google says the email isn't verified | Refuses |
-| `PreSignUp_SignUp` | Password or passkey sign-up with an email that already has a Google account | Refuses: "This email signs in with Google." |
+| `PreSignUp_SignUp` | Password or passkey sign-up with an email that already has a Google account | Refuses: "This email signs in with Google." Can't happen in an invite-only pool (Cognito refuses `SignUp` first); kept as a safeguard |
 | `PreSignUp_AdminCreateUser` | An invitation (4.2) | Allows |
 
 - **One function per region**, attached to every pool in that region and, in stg and prod, also
   deployed in the replica region (AWS doesn't replicate Lambda functions). Python, in
-  `modules/cognito/functions/pre_signup.py`, so dev, sbx, stg and prod run the same code.
+  `modules/cognito/functions/pre_signup.py`, so local, dev, sbx, stg and prod run the same code.
 - **Least privilege:** its role may call only `cognito-idp:ListUsers` and
   `cognito-idp:AdminLinkProviderForUser` on the pools of its own region. It logs the pool, the trigger
   source and the outcome, never the email.
@@ -431,8 +429,10 @@ same email. A **Pre sign-up trigger** on every pool joins them, using AWS's docu
   or Google. Deleting the account (4.9) deletes the link with it.
 - **Tested in dev** against a real pool, including the linking sign-in and the one after it (to see
   exactly what the user meets on the first try), with unit tests for every row of the table.
-- In dev and sbx the trigger runs from the start. In stg and prod, Google is off while a pool is
-  invite-only (4.2), so linking starts when the location opens.
+- The trigger runs in every pool from the start. **Check in dev** that linking works for an invited
+  user who hasn't yet replaced the temporary password (`FORCE_CHANGE_PASSWORD`), and what state
+  the user is in afterwards; if it doesn't, the trigger refuses Google until the user has signed in
+  once with the temporary password.
 
 ### 4.12 Roles, if the app needs them again
 
@@ -542,56 +542,77 @@ region). And it refuses bad tokens before they reach an ALB; each service still 
 
 | Where | What |
 |---|---|
-| `modules/cognito/` | One user pool: feature plan (`user_pool_tier`), deletion protection, password policy, MFA optional (TOTP and email, SMS off), passkeys (relying party = the pool's custom domain), email through SES, customer-managed KMS key, invite-only switch (`self_signup`: false in stg and prod at launch, true in dev and sbx; Google on the app clients only when true), temporary password validity (7 days), threat protection (Plus: full-function mode, user activity logs to CloudWatch Logs), Google identity provider, managed login domain and branding, app clients |
-| App clients (per pool) | `web`: confidential (secret used only by the edge token handler, 5.1). `mobile`: public, no secret. Both: authorization code + PKCE only, scopes `openid email aws.cognito.signin.user.admin` (the last for 4.4 and 4.7), callback and sign-out URLs, access token 5 min, ID token 5 min, refresh 30 days, refresh-token rotation on, token revocation on, `prevent_user_existence_errors` on |
-| `infra-live-identity/` (stg and prod) or `infra-live-backend/terraform/cognito.tf` (dev and sbx) | One module call per location of the region (ap-south-1: `in`, `apac`, `me`; eu-west-1: `eu`; us-east-1: `us`, `br`), with the pools' KMS key, SES, WAF, domains, Google provider and Pre sign-up trigger. Writes pool IDs, issuers and client IDs to SSM. In stg and prod it's its own stack that the environment workflows never destroy (6.2) |
+| `modules/cognito/` | One user pool: feature plan (`user_pool_tier`), deletion protection, password policy, MFA optional (TOTP and email, SMS off), passkeys (relying party ID set to the pool's custom domain), email through SES, customer-managed KMS key, invite-only (`AllowAdminCreateUserOnly`, fixed in the module), temporary password validity (7 days), threat protection (Plus: full-function mode, user activity logs to CloudWatch Logs), Google identity provider, managed login domain and branding, app clients |
+| App clients (per pool) | `web`: confidential (secret used only by the edge token handler, 5.1). `mobile`: public, no secret. `local` (the `local` pools' only client; they have no `web` or `mobile` client): public, no secret, the only client with `localhost` callback and sign-out URLs (6.3, mode 2). All: authorization code + PKCE only, scopes `openid email aws.cognito.signin.user.admin` (the last for 4.4 and 4.7), callback and sign-out URLs, access token 5 min, ID token 5 min, refresh 30 days, refresh-token rotation on, token revocation on, `prevent_user_existence_errors` on |
+| `infra-live-identity/terraform/` (every environment) | One stack applied per environment and region, like the other stacks: `tfvars/{local,dev,sbx,stg,prod}.tfvars`, state at `terraform-state-files/{app_name}/{env}/identity/{region}/terraform.tfstate`, each environment in its own AWS account and `local` in dev's (6.3). One module call per location of the region (ap-south-1: `in`, `apac`, `me`; eu-west-1: `eu`; us-east-1: `us`, `br`), with the pools' app clients, KMS key, SES, WAF, domains (on the us-east-1 wildcard certificate, section 2), Google provider and Pre sign-up trigger, and the web clients' secrets in us-east-1. Writes pool IDs, issuers and client IDs to SSM. Applied on its own, before the full stack, and never destroyed by the environment workflows or the scheduler (6.2, 6.5) |
 | KMS | One symmetric customer-managed key per region for the pools in that region, with a key policy for the Cognito service principal. stg and prod: a multi-Region key, with a replica key in the replica region (2.1, rule 6) |
 | Replication (stg and prod) | Enable ap-south-2 in the account (an opt-in region). Multi-Region replication on each pool to its replica region, the multi-Region issuer setting on, and in the replica region: SES identity and DKIM, the WAF web ACL, the KMS replica key and the Plus activity log group (prod). AWS doesn't copy these; Terraform creates them |
 | Failover (stg and prod) | A Route 53 health check per pool, given to the pool's managed login domain, so managed login and Google sign-in move to the replica when the primary region fails |
-| SES | A verified domain identity with DKIM in each region, plus a configuration set. In stg and prod, request SES production access in each region before the first invitation: in the SES sandbox, mail reaches only verified addresses |
-| AWS WAF | One regional web ACL per region, attached to every pool there: AWS managed common rules and IP reputation list, and a rate limit on sign-in and sign-up paths. No CAPTCHA rule on the TOTP registration path |
-| Certificates and DNS | `auth-<location>.<domain>` per pool, with ACM certificates in us-east-1 and Route 53 alias records |
-| Google | One Google OAuth client, with every pool's `/oauth2/idpresponse` URL as a redirect URI. Its secret is in Secrets Manager and set on each pool by Terraform |
-| Pre sign-up trigger | `modules/cognito/functions/pre_signup.py` (4.11): one Lambda function per region, attached to every pool there, and in the replica region in stg and prod. Its role: `ListUsers` and `AdminLinkProviderForUser` on that region's pools only. In stg and prod it's in `infra-live-identity`, because a pool can't sign anyone up without it |
-| `infra-live-edge` | Lambda@Edge reads every pool's issuer, JWKS and client IDs (from SSM) and the location → region map. The token handler's paths (`/auth/signin`, `/auth/callback`, `/auth/refresh`, `/auth/signout`) as their own cache behaviour with caching off; the web clients' secrets in Secrets Manager in us-east-1, readable only by the handler's role. The validator's `jwt_public_keys`, `jwt_issuer` and `jwt_audience` template inputs (`lambda_edge.tf`) and the `jwt_public_keys` variable are removed |
+| SES | A verified domain identity with DKIM in each region (`<domain>`; `local-mail.<domain>` for `local`, 6.3), plus a configuration set. In stg and prod, request SES production access in each region before the first invitation: in the SES sandbox, mail reaches only verified addresses. In local, dev and sbx, SES stays in the sandbox, so invitations reach only verified addresses |
+| AWS WAF | `enable_waf`, like `infra-live-edge`'s: false in local, dev and sbx, true in stg and prod. When on, one regional web ACL per region, attached to every pool there: AWS managed common rules and IP reputation list, and a rate limit on the sign-in, password-reset and token paths. No CAPTCHA rule on the TOTP registration path. stg starts with the rules in Count mode: run the sign-in flows (invitation, password, passkey, MFA, Google), check the WAF logged none of them, test the rate limit once, then switch to Block. prod keeps Count for its first days, then Block |
+| Certificates and DNS | `[<env>-]auth-<location>.<domain>` per pool (section 2), on the us-east-1 `*.<domain>` certificate already in `ACM_CERTIFICATE_ARNS` (no new certificate), with Route 53 alias records in the environment's hosted zone (`HOSTED_ZONE_ID`, the zone in the environment's own account that the edge already writes to; for `local`, dev's) |
+| Google | One Google OAuth client per environment (`local` has its own), with that environment's pools' `/oauth2/idpresponse` URLs as redirect URIs. Its secret is in Secrets Manager and set on each pool by Terraform |
+| Pre sign-up trigger | `modules/cognito/functions/pre_signup.py` (4.11): one Lambda function per region, attached to every pool there, and in the replica region in stg and prod. Its role: `ListUsers` and `AdminLinkProviderForUser` on that region's pools only. It's in `infra-live-identity` in every environment, because a pool can't sign anyone up without it |
+| `infra-live-edge` | Lambda@Edge reads every pool's issuer, JWKS and client IDs (from SSM) and the location → region map. The token handler's paths (`/auth/signin`, `/auth/callback`, `/auth/refresh`, `/auth/signout`) as their own cache behaviour with caching off; the handler's role may read the web clients' secrets, which `infra-live-identity` keeps in Secrets Manager in us-east-1 (6.2). The validator's `jwt_public_keys`, `jwt_issuer` and `jwt_audience` template inputs (`lambda_edge.tf`) and the `jwt_public_keys` variable are removed |
 | `services.tf` | Every service gets `COGNITO_ISSUERS` (issuer → location) and the client IDs. Today's token wiring is removed: the `JWT_KEY_ID`, `JWT_PUBLIC_KEYS`, `JWT_ISSUER` and `JWT_AUDIENCE` environment variables (`jwt_environment`), auth's secret keys `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID` and `EMAIL_HMAC_PEPPER` (`secret_keys`), and the `jwt_key_id` and `jwt_public_keys` variables |
-| CloudTrail | Cognito and KMS management events in every account and region |
+| CloudTrail | Cognito and KMS management events are in each account's CloudTrail event history (90 days, every region, no trail needed); a trail keeps them longer where `enable_cloudtrail` is on (stg and prod backend), and is destroyed with the environment (6.2, deferred SEC-09) |
 
-### 6.2 Destroy and recreate (decided 2026-12-20)
+**Per-environment defaults** (`infra-live-identity/terraform/tfvars/`):
+
+| Setting | local | dev | sbx | stg | prod |
+|---|---|---|---|---|---|
+| AWS account | dev's | dev | sbx | stg | prod |
+| `user_pool_tier` | Essentials | Essentials | Essentials | Essentials | Plus |
+| `enable_waf` | false | false | false | true | true |
+| Replicas and failover | No | No | No | Yes | Yes |
+| `local` app client | Yes | No | No | No | No |
+| Deletion protection | On | On | On | On | On |
+| Regions | ap-south-1 | All three | All three | All three | All three |
+
+Applying the identity stack in all three regions in dev and sbx, whatever `backend_regions` the
+backend uses that day, keeps six pools in place for about $7–9 a month without the WAF (11.3).
+
+### 6.2 Destroy and recreate (decided 2026-12-27)
 
 Destroying a user pool deletes every account in it: the `sub` (so the user's MongoDB data no longer
 belongs to anyone), email, password verifier, passkeys, MFA secrets, linked Google identities and
-sessions. None of it can be exported or restored. So **in stg and prod, everything users depend on
-outlives a destroy of the environment**, in the same way the Atlas cluster and the uploads bucket
+sessions. None of it can be exported or restored. So **in every environment, everything users depend
+on outlives a destroy of the environment**, in the same way the Atlas cluster and the uploads bucket
 already do (`docs/infra-operations.md`, `infra-live-backend/terraform/s3.tf`).
 
-**dev and sbx:** the identity resources are part of the environment and are destroyed with it. Their
-users are test users.
+**In every environment** (local, dev, sbx, stg, prod) the identity resources are in their own
+Terraform stack, `infra-live-identity` (6.1), applied per environment and region and **never
+destroyed by the environment workflows or the nightly schedule**. In dev, sbx and stg that keeps
+pool IDs, client IDs, issuers and test users stable across the nightly destroy, and saves recreating
+the domains, SES identities and KMS keys every day.
 
-**stg and prod:** the identity resources are in their own Terraform stack, `infra-live-identity`,
-applied per region and **never destroyed by the environment workflows**:
-
-| Kept across a destroy (stg and prod) | Why it has to survive |
+| Kept across a destroy (every environment) | Why it has to survive |
 |---|---|
-| The six user pools | The accounts themselves: `sub`, email, credentials, MFA, passkeys, Google links |
+| The user pools | The accounts themselves: `sub`, email, credentials, MFA, passkeys, Google links |
 | Their app clients | The client IDs are built into the mobile app and the edge; a new ID breaks every installed app |
 | The web clients' secrets (Secrets Manager) | Paired with their app clients |
 | The pools' customer-managed KMS keys | **The pool's data is encrypted with them; a deleted key makes the pool unreadable.** `prevent_destroy`, and the key policy denies `kms:ScheduleKeyDeletion` and `kms:DisableKey` to every role except the account root |
-| The managed login custom domains, their ACM certificates and DNS records | Passkeys are bound to the domain (relying party ID); the sign-in URLs are built into the apps |
+| The managed login custom domains and their DNS records | Passkeys are bound to the domain (relying party ID); the sign-in URLs are built into the apps |
 | The Google identity provider on each pool, and the Google client's secret | Linked Google identities and the redirect URLs |
-| The Pre sign-up trigger functions and their roles | Every pool calls them on sign-up; without them, sign-up and first Google sign-in fail (4.11) |
+| The Pre sign-up trigger functions and their roles | Every pool calls them on invitations and first Google sign-ins; without them, both fail (4.11) |
 | SES domain identities, DKIM records and configuration sets | Verification and reset emails; DKIM keys and the sending reputation stay stable |
-| The AWS WAF web ACLs on the pools | Managed login stays reachable while the rest of the environment is down, so it stays protected |
+| The AWS WAF web ACLs on the pools (stg and prod) | Managed login stays reachable while the rest of the environment is down, so it stays protected |
 | The log groups for Plus user activity logs (prod) | Sign-in audit history, with its retention period |
 | The pools' replicas and, in the replica regions, their KMS replica keys, SES identities, WAF web ACLs, trigger functions, log groups and the Route 53 health checks | The disaster-recovery copy of every account (decision 5); a replica key is protected like its primary key |
 
-Each pool also has `deletion_protection = ACTIVE` and Terraform `prevent_destroy`, so neither a
-mistaken workflow run nor a console click can delete it.
+Each pool, in every environment, also has `deletion_protection = ACTIVE` and Terraform
+`prevent_destroy`, so neither a mistaken workflow run nor a console click can delete it.
 
 **Destroyed with the environment and recreated on apply:** Lambda@Edge (it reads the pools' issuers,
 JWKS and client IDs from SSM, written by `infra-live-identity`), the services, ALBs, Valkey, SNS and
 SQS. A deletion in progress during a destroy loses its in-flight events; the `users` service
 resumes it from its deletion record on the next apply (4.9).
+
+**Destroying an environment for good** takes extra steps after the usual destroy: set deletion
+protection off in its identity tfvars and apply; lift `prevent_destroy` for that run (it's a literal
+in `modules/cognito`, not a variable) or remove the pools and keys from the state; schedule the KMS
+keys' deletion as the account root, since the key policy denies it to every other role; then destroy
+the identity stack.
 
 **Outside the environment, already preserved:** the Atlas clusters (users' app data) and the uploads
 buckets (children's photos).
@@ -602,16 +623,96 @@ buckets (children's photos).
 
 ### 6.3 Local development and tests
 
-- **Test mode (Docker Compose):** Moto mocks `cognito-idp` but not managed login, and there's no
-  CloudFront locally. A dev-only sign-in form, enabled only when `APP_ENV=local`, posts to a dev-only
-  route on the local gateway that signs in with Moto's `InitiateAuth` (`USER_PASSWORD_AUTH`) and sets
-  the same cookies as 5.1. The mobile stand-in gets Moto-signed tokens directly. Services verify them
-  with Moto's JWKS.
-- **Unit tests:** Moto's Cognito mock for token checks, export, deletion, account settings, the
-  `users.delete` command and every case of the Pre sign-up trigger (4.11). The 99% coverage floor
-  applies.
-- **Managed login, passkeys, Google, MFA and Plus features** are tested in dev against real pools,
-  with the Playwright (web) and Maestro (mobile) flows.
+There are two local modes. Neither shows managed login on its own: Moto has no hosted pages, and
+LocalStack's paid Cognito emulation has only a basic hosted sign-in page, without managed login's
+branding, passkeys or Google. So the real screens are seen either against a real pool (mode 2) or
+in deployed dev.
+
+**Mode 1: test mode with a dev-only sign-in form** (for daily work and every automated test)
+
+```
+Browser (localhost)
+  → dev-only sign-in form (shown only when APP_ENV=local)
+  → POST to a dev-only route on the local gateway
+  → Moto's Cognito: InitiateAuth (USER_PASSWORD_AUTH) → Moto-signed tokens
+  → the route sets the same cookies as 5.1 (__Host-access, __Secure-refresh)
+  → services check the tokens against Moto's JWKS, as they do Cognito's
+```
+
+- It covers everything after sign-in: cookies, the token checks in every service, routing by
+  `iss`, the first-run step (4.8), export, deletion and sign out everywhere. It runs offline and
+  fast.
+- Test users are created in Moto by a seed script (`AdminCreateUser`), as `auth.seed` allow-lists
+  an email today. There's no invitation email, Google, passkey or MFA screen.
+- The mobile stand-in (`frontend-app/e2e-stand-in/`) gets Moto-signed tokens directly.
+- The e2e scripts (`scripts/e2e/`), Playwright with the stubbed API, Maestro with the stand-in and
+  CI all use this mode.
+
+**Unit tests:** Moto's Cognito mock for token checks, export, deletion, account settings, the
+`users.delete` command and every case of the Pre sign-up trigger (4.11). The 99% coverage floor
+applies.
+
+**Mode 2: the local stack with the `local` identity environment** (for checking the real screens
+by hand)
+
+```
+Browser (localhost) → "Sign in"
+  → local stand-in for the edge token handler (/auth/signin)
+  → real managed login: https://local-auth-<location>.<domain>  (branding, passkeys, Google, MFA)
+  → redirect to http://localhost:<port>/auth/callback  (Cognito allows plain HTTP only for localhost)
+  → the stand-in exchanges the code for real tokens and sets the same cookies as 5.1
+  → local services check them against the local pool's JWKS
+```
+
+- **Its own identity environment, `local`,** applied by `infra-live-identity` in **dev's AWS
+  account** (6.1), in ap-south-1 (`in`, `apac`, `me`), with its own pools, test users, domains and
+  Google client. Nothing done locally touches dev's users. Sharing dev's account means every name
+  carries the environment (pools, KMS aliases, Lambda functions, SES configuration sets, WAF,
+  Secrets Manager and SSM paths such as `/<app>/local/…`). The SES domain identity can't: a domain
+  has one identity per account and region, and dev's stack verifies `<domain>` in ap-south-1, so
+  `local` verifies its own subdomain, `local-mail.<domain>`, and sends from it. The account-level
+  limits (Cognito quotas, the SES sandbox, the 10,000 free MAU, CloudTrail) are shared with dev,
+  which is harmless at test volumes. `local` is an environment name for this stack only; the other
+  stacks keep dev, sbx, stg and prod. The workflow applies it with dev's AWS credentials.
+- **A `local` app client, in the `local` pools only.** Public, with PKCE and no secret, and the only
+  client that lists `http://localhost:<port>` callback and sign-out URLs (and the mobile app's
+  redirect scheme, so a simulator build can use it too). So no client secret sits on a laptop, and no
+  deployed environment's pool lists `localhost`.
+- **The stand-in** runs the same handler code as Lambda@Edge (5.1), behind the local gateway, with
+  the `local` client. The services get the `local` pools' issuers in their config.
+- **Then sign-in, invitations, Google, passkeys and MFA look exactly as deployed,** since the
+  screens are Cognito's own. Only the API behind them runs locally.
+
+The limits, and what softens each:
+
+1. **It needs internet and a real AWS environment.** Every sign-in goes to managed login and
+   Cognito's token endpoint, and Google sign-in to Google; offline, nobody can sign in. The `local`
+   client keeps secrets off the laptop; seeding users (below) needs the operator's AWS credentials
+   for the dev account.
+2. **The edge isn't local.** The token handler runs as a stand-in, not inside CloudFront, and
+   there's no CloudFront, edge WAF, `X-Origin-Verify` or ALB; every location goes to the one local
+   backend instead of its region. The `local` pools have no WAF, replicas or Plus features, as in
+   dev. Those parts are seen only in deployed environments.
+3. **Automated tests still don't use it.** The e2e scripts accept only test mode, and CI mustn't
+   depend on AWS credentials and a real pool. So nothing in CI checks the managed login screens.
+   They're checked by the Playwright and Maestro runs against deployed dev (phase 3, while dev's
+   backend is up) and by hand in mode 2.
+
+**Setup helpers (to be written).** The `local` pools are always up (6.2), so their IDs and test
+users stay put. dev's account's SES is in the sandbox, so invitation emails reach only verified
+addresses.
+
+- **Fetch the pool settings:** reads the `local` pools' IDs, issuers and client ID from SSM into the
+  root `.env`; needed again only after the `local` identity stack is recreated.
+- **Seed the test users:** `AdminCreateUser` with `email_verified = true` and
+  `MessageAction = SUPPRESS`, then `AdminSetUserPassword` with `Permanent = true`, for the test users
+  listed in the root `.env`, so no email is needed and Google linking (4.11) accepts them. To see the
+  invitation flow itself, invite one verified address by hand.
+
+Check early: the cookies use the `__Host-` and `__Secure-` prefixes, which need `Secure`. Chrome
+and Firefox accept `Secure` cookies on `http://localhost`; Safari may not, so try Safari first.
+
+Plus features are first seen in prod (section 12, 14.3).
 
 ### 6.4 Edge and network layout
 
@@ -631,15 +732,16 @@ buckets (children's photos).
    ECS services (authz.py)       ECS services               ECS services
    data                          data                       data
    pools in · apac · me          pool eu                    pools us · br
-     ▲  managed login at auth-<location>.<domain>, behind each pool's regional WAF
+     ▲  managed login at [<env>-]auth-<location>.<domain>,
+     │  behind each pool's regional WAF in stg and prod
      └─ devices sign in here directly; the token handler calls the pool's token endpoint
 ```
 
 | Piece | Design |
 |---|---|
-| **Route 53** | `<app-domain>` → CloudFront. `auth-<location>.<domain>` → each pool's managed login domain (ACM certificates in us-east-1). Each region's ALB origin name, which CloudFront uses (`infra-live-backend/terraform/dns_internal.tf`). stg and prod: health checks on the `auth-*` names move managed login to the replica (6.1) |
+| **Route 53** | `<app-domain>` → CloudFront. `[<env>-]auth-<location>.<domain>` → each pool's managed login domain (on the us-east-1 wildcard certificate; section 2). Each region's ALB origin name, which CloudFront uses (`infra-live-backend/terraform/dns_internal.tf`). stg and prod: health checks on the `stg-auth-*` and `auth-*` names move managed login to the replica (6.1) |
 | **CloudFront** | One distribution, the only public entry to the app and the API, with the four cache behaviours above. Several distributions would mean several app domains and would break routing by `iss` |
-| **WAF, two layers** | The CloudFront web ACL protects everything buddy-app serves. Managed login doesn't pass through buddy-app's CloudFront, so each pool also has a regional web ACL (2.1, rule 8) |
+| **WAF, two layers** | The CloudFront web ACL protects everything buddy-app serves. Managed login doesn't pass through buddy-app's CloudFront, so in stg and prod each pool also has a regional web ACL (2.1, rule 8) |
 | **Lambda@Edge** | Two functions, deployed from us-east-1: the token handler (5.1), which reads the web clients' secrets from Secrets Manager in us-east-1, and the JWT check (5.2) |
 | **ALB** | In public subnets, but its security group takes only CloudFront's prefix list and its listener requires `X-Origin-Verify` (as today, `infra-live-backend/terraform/alb.tf`). Path rules from `shared/service-routes.json` |
 | **ECS services** | Verify the token again (`backend/common/authz.py`) and query by `{sub, location}`. The `users` service calls the Cognito API (`GlobalSignOut`, `UpdateUserAttributes`, `AdminDeleteUser`, …) over the NAT, or through a `cognito-idp` interface endpoint to keep that traffic off the internet (check that the endpoint supports every call used) |
@@ -659,6 +761,41 @@ Routing depends on the JWT check re-pointing `request.origin` to another region'
 confirm that works with VPC origins before adopting them. Until then, the prefix list and
 `X-Origin-Verify` stay.
 
+### 6.5 Apply order and dependencies
+
+`infra-live-identity` and the full stack (`terraform-live-all.yml`: backend, edge, frontend, then
+the deploys) are separate workflows. The scheduler runs only the full stack; identity is applied
+only deliberately, so a scheduled start never carries an identity change.
+
+**The full stack depends on identity:**
+
+- the backend reads each pool's issuer and client IDs from the SSM parameters identity writes
+  (`COGNITO_ISSUERS`, 6.1);
+- the edge builds in every pool's issuer, JWKS and client IDs from SSM and reads the web clients'
+  secrets in us-east-1;
+- sign-in needs the pools.
+
+So `terraform-live-all.yml` gets a check, in its first job (`regions`) or a new job before
+`tf-backend`, that those SSM parameters exist in each region, on apply only (a destroy mustn't need
+them). It stops with "apply the identity stack first" if they don't, instead of failing deep in the
+backend plan.
+
+**Identity depends on nothing in the full stack.** Callback and Google redirect URLs are plain
+strings, and the hosted zone is an input to both stacks, not created by either. Cognito expects a
+custom domain's parent to have a DNS A record when the domain is created; with the flat names of
+section 2 that parent is `<domain>` itself, which no environment stack creates or destroys. Each
+environment's `<domain>` needs one A record, made once by hand if it has none. Confirm this
+requirement in dev before phase 1.
+
+| Situation | What to run |
+|---|---|
+| A new environment | `terraform-live-identity.yml` in each region, then `terraform-live-all.yml` |
+| Daily start and stop | `terraform-live-all.yml` only (the scheduler); identity is untouched |
+| An identity setting changes (password policy, MFA, branding, the trigger) | `terraform-live-identity.yml` only; users see it at once |
+| A pool, client ID or issuer changes (a pool or client recreated) | `terraform-live-identity.yml`, then `terraform-live-all.yml`, since the backend and edge build those values in at apply time |
+| `local` | `terraform-live-identity.yml` with `local.tfvars`, in dev's AWS account; there's no full stack for `local` |
+| Destroying an environment for good | `terraform-live-all.yml` destroy, then the identity steps in 6.2 |
+
 ---
 
 ## 7. What gets built
@@ -667,7 +804,8 @@ confirm that works with VPC origins before adopting them. Until then, the prefix
 |---|---|
 | `backend/auth/` | Deleted, with its worker, its `auth` database, its ECS services, routes and tests, `seed.py` and `promote_admin.py`, and the auth worker's change stream that kept the permission cache current (`app/authz_cache.py`, `app/authz_stream.py`) |
 | `modules/cognito/functions/pre_signup.py` | The account-linking trigger (4.11), with unit tests for every case |
-| `infra-live-identity/` and `.github/workflows/terraform-live-identity.yml` | The long-lived identity stack for stg and prod (6.2): apply only, never called by the full-stack destroy or the scheduler |
+| `.github/workflows/terraform-live-all.yml` | A check, in the `regions` job or a new job before `tf-backend`, that each region's identity SSM parameters exist, on apply only; it stops with "apply the identity stack first" if they don't (6.5). It never applies identity |
+| `infra-live-identity/` and `.github/workflows/terraform-live-identity.yml` | The long-lived identity stack for every environment, `local` included (6.1, 6.2): plan and apply per environment and region, plus the drift workflows; never called by the full-stack destroy or the scheduler. `infra-live-backend` gets no `cognito.tf` |
 | `backend/users/` | Owns the profile, consent and adult record, export, deletion orchestration and the inactive-account rule. Routes: `/users/me`, `/users/me/onboarding`, `/users/me/export`, `/users/me/email`, `/users/me/email/verify`, `/users/me/signout-everywhere`, `DELETE /users/me`; the `users.delete` command (4.10) |
 | `backend/common/authz.py` | Cognito token verification (JWKS per pool), `sub` and location from the token, `403 onboarding_required` until 4.8 is done. The permission cache goes: the Valkey `authz:{id}` read in `authz.py` and the fill from `GET /internal/authz/{id}` in `backend/common/internal_client.py`. A locked or deleted user loses access within 5 minutes through Cognito instead (section 5) |
 | `backend/common/permissions.py` | The `parent` and `admin` roles and the admin permissions (`accounts:list`, `accounts:lock`, `accounts:role`, `allowed_emails:*`, `profiles:read:any`, `profiles:write:any`, `children:read:any`) are deleted, with the routes that use them, and so is the `user.role_changed` event (`backend/common/events/catalogue.json`). The role table is deleted; every caller is treated as a parent. Each route keeps only the check that the data is the caller's own (`{sub, location}`) |
@@ -681,7 +819,7 @@ confirm that works with VPC origins before adopting them. Until then, the prefix
 | `backend/requirements-test.txt` | Moto's Cognito extra (`cognitoidp`) is added to the `moto[server,sns,sqs,s3]` pin. `local/moto/Dockerfile` reads this line, so the local Moto service gets it too |
 | `.github/workflows/terraform-live-backend.yml`, `terraform-live-edge.yml`, `scripts/fill-service-secrets.sh`, GitHub environments | The JWT checks go: the required-value checks for `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEYS` and `EMAIL_HMAC_PEPPER`, "Check JWT_PUBLIC_KEYS holds JWT_PRIVATE_KEY's public key", `TF_VAR_jwt_public_keys` and `TF_VAR_jwt_key_id`, and the auth keys in the secret fill. Removed from each GitHub environment: the `JWT_PRIVATE_KEY` and `EMAIL_HMAC_PEPPER` secrets and the `JWT_PUBLIC_KEYS` and `JWT_KEY_ID` variables. The `GOOGLE_CLIENT_ID` variable stays only if the Cognito Google provider (6.1) reads it |
 | `CLAUDE.md` | The local allow-list step (`docker compose exec auth python -m auth.seed`, `LOCAL_ALLOWED_EMAIL`) is replaced by creating a user in the local Moto pool |
-| Docs | [data-residency.md](data-residency.md) (Cognito rows), [aws-cost-estimate.md](aws-cost-estimate.md), [GLOBAL_ROUTING_MONGO.md](../GLOBAL_ROUTING_MONGO.md) (tokens, flows), [GLOBAL_ROUTING_MONGO_ATLAS.md](../GLOBAL_ROUTING_MONGO_ATLAS.md) (no `auth` collections), [jwt-keys.md](jwt-keys.md) deleted, since buddy-app holds no signing keys; [auth-users-split.md](auth-users-split.md) deleted, since there's no `auth` service; their links removed from `README.md`, `GLOBAL_ROUTING_MONGO.md`, `GLOBAL_ROUTING_MONGO_ATLAS.md`, `CODE_QUALITY_STANDARDS.md`, `backend/CLAUDE.md`, `backend/common/README.md`, `shared/README.md`, `docs/environments.md`, `docs/infra-operations.md`, `docs/api.md`, `docs/ci-cd.md`, `docs/getting-started.md`, `.env.example`, `check.sh`, the workflows and the code comments. `docs/production-readiness-review.md` keeps its references as history |
+| Docs | [data-residency.md](data-residency.md) (Cognito rows), [aws-cost-estimate.md](aws-cost-estimate.md), [GLOBAL_ROUTING_MONGO.md](../GLOBAL_ROUTING_MONGO.md) (tokens, flows), [GLOBAL_ROUTING_MONGO_ATLAS.md](../GLOBAL_ROUTING_MONGO_ATLAS.md) (no `auth` collections), [jwt-keys.md](jwt-keys.md) deleted, since buddy-app holds no signing keys; [auth-users-split.md](auth-users-split.md) deleted, since there's no `auth` service; their links removed from `README.md`, `GLOBAL_ROUTING_MONGO.md`, `GLOBAL_ROUTING_MONGO_ATLAS.md`, `CODE_QUALITY_STANDARDS.md`, `backend/CLAUDE.md`, `backend/common/README.md`, `shared/README.md`, `docs/environments.md`, `docs/infra-operations.md`, `docs/api.md`, `docs/ci-cd.md`, `docs/getting-started.md`, `.env.example`, `check.sh`, the workflows and the code comments. `docs/production-readiness-review.md` keeps its references to the `auth` service in its findings |
 
 ---
 
@@ -696,7 +834,7 @@ Security and privacy controls at a glance. The article-by-article GDPR review is
 | Strong authentication | Password policy and history, TOTP and email MFA, passkeys (phishing-resistant, as NIST SP 800-63B-4 asks for). The administrator signs in to AWS with IAM and MFA (4.10) |
 | Compromised credentials | Plus: blocked at sign-up, sign-in and password change |
 | Risk-based sign-in | Plus: adaptive authentication |
-| Brute force | Cognito lockout, AWS WAF rate limit on each pool, CloudFront WAF on the API |
+| Brute force | Cognito lockout; in stg and prod, an AWS WAF rate limit on each pool and the CloudFront WAF on the API |
 | Account enumeration | `prevent_user_existence_errors` on every app client |
 | One account per email | The Pre sign-up trigger links Google to an existing verified account and refuses duplicates (4.11) |
 | Token security | Cognito-signed, 5-minute access tokens, refresh-token rotation, revocation; verified at the edge and in every service. Web tokens only in `HttpOnly`, `Secure`, `SameSite=Strict` cookies, sign-in cookies `Lax` with a `state` check (5.1); mobile tokens in the Keychain or Keystore |
@@ -704,7 +842,7 @@ Security and privacy controls at a glance. The article-by-article GDPR review is
 | Availability | stg and prod: a replica per pool with managed login failover (decision 5) |
 | Data minimisation | Cognito holds email, credentials, MFA settings and linked Google identities only |
 | Encryption | TLS 1.2+ in transit; customer-managed KMS keys at rest |
-| Audit trail | CloudTrail for Cognito, KMS and IAM actions (users recorded by `sub`). Plus: user activity logs (sign-ins, risk decisions) in each region's CloudWatch Logs |
+| Audit trail | CloudTrail for Cognito, KMS and IAM actions (users recorded by `sub`): the event history in every account, and a trail where `enable_cloudtrail` is on (6.1). Plus: user activity logs (sign-ins, risk decisions) in each region's CloudWatch Logs |
 | Data subject rights | Export (4.6), email change (4.7), consent record (4.8), deletion (4.9) |
 | Processor agreement | Cognito, SES, KMS and WAF are AWS, covered by the AWS GDPR data processing addendum. Google, for Google sign-in |
 
@@ -751,13 +889,12 @@ and the deferred findings in 14.4.
 
 | Phase | Work | Done when |
 |---|---|---|
-| 0. Decide | [Section 13](#13-decisions) | Done 2026-12-21, except the open decisions in 13.1: MFA, the database layout (2.3) and the password policy |
-| 1. Infrastructure | `modules/cognito`; `infra-live-identity` (stg, prod) and `cognito.tf` (dev, sbx); KMS, SES (production access in stg and prod), WAF, domains, Google client, replication and failover (stg, prod), CloudTrail, SSM, Moto pools; an apply-only workflow for `infra-live-identity` | `terraform plan` clean in dev; six pools per environment, each with its domain, WAF, KMS key and Pre sign-up trigger; in stg, each pool replicated and a failover test passed |
-| 2. App | Delete `backend/auth`, the permission cache and the admin role (7); move the country tables to `users`; Cognito token checks in `common/authz.py` and Lambda@Edge; `users` routes (first-run step, export, email change, sign out everywhere, deletion); `{location, sub}` keys in every service; the web token handler (5.1); location picker in both apps, Amplify in the mobile app | Unit and e2e tests pass on Moto; dev sign-up, sign-in, export and deletion work in every location |
-| 3. MFA, passkeys, Google | MFA and passkeys on in every pool; Google and the Pre sign-up trigger on in dev and sbx (stg and prod at opening); app settings screens | Playwright and Maestro flows for each in dev, including Google linking to an existing account (4.11) |
+| 0. Decide | [Section 13](#13-decisions) | Done 2026-12-27, except the open decisions in 13.1: MFA, the database layout (2.3) and the password policy |
+| 1. Infrastructure | `modules/cognito`; `infra-live-identity` for local, dev, sbx, stg and prod (`local` in dev's account); KMS, SES (production access in stg and prod), WAF, domains, Google client, replication and failover (stg, prod), SSM, Moto pools; the `infra-live-identity` workflow and the identity check in `terraform-live-all.yml` (6.5); the `<domain>` A record requirement confirmed (6.5) | `terraform plan` clean in every environment; six pools in dev, sbx, stg and prod and three in `local`, each with its domain, KMS key and Pre sign-up trigger (and WAF in stg and prod); in stg, each pool replicated and a failover test passed |
+| 2. App | Delete `backend/auth`, the permission cache and the admin role (7); move the country tables to `users`; Cognito token checks in `common/authz.py` and Lambda@Edge; `users` routes (first-run step, export, email change, sign out everywhere, deletion); `{location, sub}` keys in every service; the web token handler (5.1); location picker in both apps, Amplify in the mobile app | Unit and e2e tests pass on Moto; dev invitation, sign-in, export and deletion work in every location |
+| 3. MFA, passkeys, Google | MFA and passkeys on in every pool; Google sign-in in every pool, for invited users only, with the Pre sign-up trigger in place since phase 1 (4.2, 4.11); app settings screens | Playwright and Maestro flows for each in dev, including Google linking to an invited account and refusing an uninvited one (4.11) |
 | 4. Compliance evidence | Security Hub, AWS Config, Audit Manager, runbooks ([section 14](#14-compliance-ownership)) | Security Hub shows no unexplained failures; prod threat protection in full-function mode; each runbook exists |
 | 5. Per-location storage | The Global Cluster (option A) or the eu-west-1 and us-east-1 clusters with the moved `eu`, `us` and `br` data (option B, 2.3); remove stg and prod from `served_from`; the edge routes each location to its region | Every location's API calls are handled, and its data stored, in its own region |
-| 6. Open per location | After phase 4, per location, `self_signup = true` and Google on, once decision 6's opening conditions are met (for `eu`, after phase 5) | Self sign-up and Google sign-up work in that location; the others stay invite-only |
 
 ---
 
@@ -766,12 +903,12 @@ and the deferred findings in 14.4.
 | Risk | Mitigation |
 |---|---|
 | **Lock-in:** credentials can't be exported | Accepted. Leaving Cognito would mean every user sets a new password or passkey |
-| Destroying a pool or its KMS key deletes its users | stg and prod: `infra-live-identity`, never destroyed by the workflows; deletion protection, `prevent_destroy` and a key policy that denies key deletion (6.2) |
+| Destroying a pool or its KMS key deletes its users | Every environment: `infra-live-identity`, never destroyed by the workflows; deletion protection, `prevent_destroy` and a key policy that denies key deletion (6.2) |
 | Users pick the wrong location | The country picker maps to a location; "Signed up in another region?" on the sign-in screen; the country is validated in the first-run step |
 | Same email in two locations | Two separate accounts by design (decision 3); the screens in 4.1 keep people in their location; the administrator deletes an unwanted second account (4.9) |
-| Cognito API and managed login rate limits | Check Service Quotas in each region before the first invitation; raise them for the expected sign-up rate before a location opens (decision 6) |
+| Cognito API and managed login rate limits | Check Service Quotas in each region before the first invitation; raise them for the expected invitation and sign-in rate as the user count grows |
 | Cost grows with users | A billing alarm on Cognito in each account; volume pricing from AWS before 1M MAU; alternatives in 11.4 |
-| Moto doesn't cover managed login, passkeys or Plus features | Tested in dev against real pools (6.3) |
+| Moto doesn't cover managed login, passkeys or Plus features | Managed login and passkeys tested in dev and by hand in mode 2 (6.3); Plus features first seen in prod's audit-only period (14.3) |
 | Access stays valid up to 5 minutes after revocation | Accepted. That's the shortest access-token lifetime Cognito allows |
 | Refresh-token reuse goes undetected | Today's `auth` service revokes a token's whole family and alarms when an old refresh token is reused (production-readiness-review.md, AUTH-02). Cognito's documentation describes its rotation invalidating the old token (after a grace period), but not revoking the whole family when an old token is reused, so whoever refreshes first with a stolen refresh token gets a new, valid chain that lasts until it expires or a global sign-out, and the other party (often the real owner) is the one signed out. Mitigated by `HttpOnly` cookies scoped to `/auth/` (web), the Keychain or Keystore (mobile), and on Plus, adaptive authentication and activity logs. Confirm Cognito's behaviour in dev |
 | Session theft on the web | Tokens only in `HttpOnly` cookies (5.1), `SameSite=Strict`, `Origin` check, strict Content Security Policy |
@@ -823,26 +960,50 @@ tasks at 2 vCPU / 4 GB ($224) and an auth worker ($19), **$243 a month**. This p
 
 Formulas: Essentials = (MAU − 10,000) × $0.015; Plus = MAU × $0.02; replica on Plus = MAU × $0.006
 per replica region. **Prod's bill is the "Total with Plus and a replica" row** (decisions 1 and 5).
+These rows leave out identity's fixed costs, about $63 a month in prod (11.3).
 
-- **Up to about 10,000 users the bill goes down or stays level,** even on Plus with a replica,
-  because there's no auth service.
+- **Up to about 10,000 users the bill goes down, or rises by about 5% at 10,000 users with
+  identity's fixed costs,** even on Plus with a replica, because there's no auth service.
 - **Above about 100,000 users Cognito is the largest line.** At 1M MAU, Cognito Plus with a replica
   ($26,000) is about 9 times the rest of the infrastructure ($2,980). Ask AWS for volume pricing
   before that scale.
-- dev, sbx and stg on Essentials stay inside the free tier; stg's replica adds a few dollars (11.3).
+- local, dev, sbx and stg on Essentials stay inside the free tier; stg's replica adds a few
+  dollars (11.3).
 
 ### 11.3 Other costs
 
 | Item | Cost | Notes |
 |---|---|---|
 | Amazon SES | $0.10 per 1,000 emails | Verification, reset, email codes. ~2 emails per MAU a month: 100K MAU ≈ $20 |
-| AWS WAF on the pools | $5 per web ACL + $1 per rule a month, + $0.60 per million requests | One web ACL per region: 3 × (~$5 + ~$3) ≈ $24 a month in prod, plus requests |
-| KMS keys for the pools | $1 per key a month, plus requests | 3 regions = ~$3 per environment; stg and prod add 3 replica keys, ~$3 more |
+| AWS WAF on the pools | $5 per web ACL + $1 per rule a month, + $0.60 per million requests | stg and prod only (`enable_waf`, 6.1). One web ACL per region: 3 × (~$5 + ~$3) ≈ $24 a month in stg and in prod (the primary regions), plus requests |
+| KMS keys for the pools | $1 per key a month, plus requests | 3 regions = ~$3 per environment (`local`: ~$1); stg and prod add 3 replica keys, ~$3 more |
 | Replica regions (stg and prod) | WAF and SES as above | A second set of 3 web ACLs, ~$24 a month; Route 53 health checks, $0.50 a month each for an AWS endpoint, 6 per environment: $3 |
 | Replication on stg (Essentials) | $0.0045 per MAU | stg's MAU is small: a few dollars a month |
-| Custom domains | ACM certificates free; Route 53 alias records free | Six per environment |
+| Custom domains | No new certificate (the wildcard); Route 53 alias records free | Six per environment, three for `local` |
 | SMS | Off | Not used |
-| Pre sign-up trigger | Under $1 a month | Runs once per sign-up or first Google sign-in; inside the Lambda free tier at small scale |
+| Pre sign-up trigger | Under $1 a month | Runs once per invitation or first Google sign-in; inside the Lambda free tier at small scale |
+| Secrets Manager | $0.40 per secret a month | The Google client's secret in each region, and in every environment but `local` the six web clients' secrets in us-east-1 (6.1, 6.4) |
+
+**Fixed identity cost per environment** (list prices, before per-MAU charges; every identity stack
+stays up all month, 6.2):
+
+| Environment | Pools and regions | KMS | WAF | Route 53 health checks | Secrets | Logs, Lambda | **About a month** |
+|---|---|---|---|---|---|---|---|
+| local | 3, ap-south-1 | $1 | — | — | $0.40 | <$1 | **$2** |
+| dev | 6, three regions | $3 | — | — | $3.60 | <$2 | **$7–9** |
+| sbx | 6, three regions | $3 | — | — | $3.60 | <$2 | **$7–9** |
+| stg | 6, three regions + replicas | $6 | $48 | $3 | $3.60 | ~$2 | **$63** |
+| prod | 6, three regions + replicas | $6 | $48 | $3 | $3.60 | ~$2 | **$63** |
+| **All five** | | | | | | | **About $145** |
+
+- **WAF:** 6 web ACLs in stg and prod (3 regions and 3 replica regions) at about $8 each (one web
+  ACL and three rules), plus $0.60 per million requests.
+- **Secrets:** three Google client secrets ($1.20) and six web client secrets ($2.40); `local` has
+  one Google secret and no web clients.
+- **Per-MAU charges come on top:** Essentials is free under 10,000 MAU, so local, dev, sbx and stg
+  pay none at test volumes, apart from stg's replication ($0.0045 per MAU, a few dollars). prod's
+  Plus and replica charges are the rows in 11.2, which leave out these fixed costs; add about $63.
+- prod's Plus user activity logs add CloudWatch Logs ingestion and storage, which grow with sign-ins.
 
 ### 11.4 Compared with other providers (checked 2026-12-21)
 
@@ -896,19 +1057,20 @@ self-hosted Keycloak keep each location's accounts in its region without an ente
 Of the three, only Cognito has risk-based sign-in and AWS's SOC 1/2/3, ISO 27001 and PCI DSS reports,
 and it runs in buddy-app's own AWS accounts. At 1M MAU, Cognito Plus with a replica ($26,000) costs
 about 6 times Firebase, 9 times Supabase and more than 10 times self-hosted Keycloak; before that
-scale, ask AWS for volume pricing.
+scale, ask AWS for volume pricing. The comparison with keeping today's `auth` service, beyond price,
+is in 13.2.
 
 ---
 
 ## 12. Environments
 
+- **local** is an identity environment only: the `local` pools in dev's AWS account, ap-south-1,
+  for the local stack's mode 2 (6.3). Essentials, no WAF, no replicas.
 - **dev and sbx** run the backend in any subset of the three regions (the `backend_regions` input,
-  [environments.md](environments.md)), each applied region with its own pools, on Essentials, with
-  self sign-up and no replicas. Their pools are destroyed with the environment (6.2). Open point:
-  `cognito.tf` is in the per-region backend stack, so pools exist only in the regions applied; a
-  location whose region isn't applied has no pool, and the "six pools" check in phase 1 holds only
-  when all three regions are applied.
-- **stg** mirrors prod's setup, replicas and invite-only included, on Essentials. The Plus-only
+  [ci-cd.md](ci-cd.md)), but their identity stacks are applied in all three regions
+  and stay up, so all six pools always exist (6.1). Essentials, invite-only like stg and prod (test
+  users are invited, 4.2), no WAF and no replicas.
+- **stg** mirrors prod's setup, replicas, WAF and invite-only included, on Essentials. The Plus-only
   checks (compromised credentials, adaptive authentication, activity logs) are first seen in prod,
   during its two-week audit-only period (14.3).
 
@@ -916,12 +1078,12 @@ scale, ask AWS for volume pricing.
 
 ## 13. Decisions
 
-1. **Feature plan — decided 2026-12-20: Plus in prod, Essentials in dev, sbx and stg.** Plus is the
-   most Cognito can do for compliance: compromised-credential detection, risk-based sign-in, sign-in
-   event logs, and Security Hub's Cognito.1 check passes in prod. The non-production pools stay
-   inside the free tier, with Cognito.1 suppressed there (14.3). Prod cost: the "Total with Plus and
-   a replica" row in 11.2. The tier is the `user_pool_tier` variable of `modules/cognito`, set per
-   environment.
+1. **Feature plan — decided 2026-12-20: Plus in prod, Essentials in local, dev, sbx and stg.** Plus
+   is the most Cognito can do for compliance: compromised-credential detection, risk-based sign-in,
+   sign-in event logs, and Security Hub's Cognito.1 check passes in prod. The non-production pools
+   stay inside the free tier, with Cognito.1 suppressed there (14.3). Prod cost: the "Total with
+   Plus and a replica" row in 11.2. The tier is the `user_pool_tier` variable of `modules/cognito`,
+   set per environment.
 2. **Web tokens — decided 2026-12-20: `HttpOnly` cookies set by a token handler at the edge** (5.1),
    following AWS's `cloudfront-authorization-at-edge` pattern. No script on the page can read a
    token. Mobile uses the Keychain or Keystore.
@@ -932,33 +1094,30 @@ scale, ask AWS for volume pricing.
    account either store account data outside the user's region (Atlassian excludes user account data
    from its data residency) or rely on transfer mechanisms instead of residency. The cost is the
    wrong-country case, handled by the screens in 4.1.
-4. **Destroy policy — decided 2026-12-20: stg and prod pools are excluded from destroy**, with their
-   app clients, KMS keys, domains, SES, WAF, Google provider, Pre sign-up trigger, activity logs and
-   replicas, in the `infra-live-identity` stack (6.2). dev and sbx pools are destroyed with their
-   environment.
+4. **Destroy policy — decided 2026-12-27: every environment's pools are excluded from destroy**,
+   with their app clients, KMS keys, domains, SES, WAF, Google provider, Pre sign-up trigger,
+   activity logs and replicas, in a per-environment `infra-live-identity` stack (6.1, 6.2): local
+   (in dev's account), dev, sbx, stg and prod. Destroying an environment for good also destroys its
+   identity stack, as a separate step.
 5. **Disaster recovery — decided 2026-12-20: a same-jurisdiction replica for every stg and prod
-   pool** (2.1, rule 6): ap-south-1 to ap-south-2, eu-west-1 to eu-central-1, us-east-1 to us-west-2.
-   No data leaves its jurisdiction. Managed login fails over through a Route 53 health check. The
-   replica is read-only and doesn't support TOTP MFA (section 10). The pools' keys are multi-Region
-   KMS keys. dev and sbx have no replicas. Prod cost: the "Total with Plus and a replica" row in
-   11.2.
-6. **Sign-up at launch — decided 2026-12-20: invite-only, opened per location.** Every stg and prod
-   pool starts invite-only (4.2); dev and sbx allow self sign-up. The administrator invites each
-   user with `AdminCreateUser`; there's no allow-list collection and no sign-up code in buddy-app.
+   pool** (2.1, rule 6): ap-south-1 to ap-south-2, eu-west-1 to eu-central-1, us-east-1 to
+   us-west-2. No data leaves its jurisdiction. Managed login fails over through a Route 53 health
+   check. The replica is read-only and doesn't support TOTP MFA (section 10). The pools' keys are
+   multi-Region KMS keys. local, dev and sbx have no replicas. Prod cost: the "Total with Plus and a
+   replica" row in 11.2.
+6. **Sign-up — decided 2026-12-27: invite-only in every environment.** Every pool in local, dev,
+   sbx, stg and prod is invite-only (4.2), with no self sign-up; Google works only for an invited
+   user (4.11). The administrator invites each user with `AdminCreateUser`; there's no allow-list
+   collection and no sign-up code in buddy-app.
    - **Before the first invitation in prod:** invitees are real users, so GDPR applies in full. The
      privacy notice, processor agreements and records of processing (PRIV-03), the DPIA and the
      breach runbook exist (section 15). For `eu`, the EU representative is appointed (Article 27),
      with a UK representative too if UK users are invited (UK GDPR Article 27; Switzerland's revised
-     FADP can also require one), and,
-     while `served_from` is in force, Standard Contractual Clauses and a transfer risk assessment
-     cover EU data in ap-south-1 (Articles 44–49).
-   - **Before a location opens to self sign-up and Google:** prod threat protection is in
-     full-function mode and Security Hub shows no unexplained failures (phase 4, 14.3); Cognito's
-     Service Quotas in that region are raised for the expected sign-up rate (section 10). For `eu`,
-     phase 5 has moved EU data to eu-west-1, so the transfers stay small.
+     FADP can also require one), and, while `served_from` is in force, Standard Contractual Clauses
+     and a transfer risk assessment cover EU data in ap-south-1 (Articles 44–49).
 7. **Google and password accounts with the same email — decided 2026-12-21: linked by a Pre sign-up
-   trigger** (4.11). A first Google sign-in joins the existing account with the same verified email;
-   a password sign-up with an email that already uses Google is refused. One account, one `sub` and
+   trigger** (4.11). A first Google sign-in joins the invited account with the same verified email,
+   and a Google sign-in with no invited account is refused (decision 6). One account, one `sub` and
    one set of data per email in each pool. The cost is one small function per region, the only
    Lambda trigger in the design.
 
@@ -967,9 +1126,10 @@ scale, ask AWS for volume pricing.
 1. **MFA: optional or required.** The pools have MFA optional (6.1): users may add TOTP, email codes
    or a passkey. That's usual for consumer apps, and in prod adaptive authentication (Plus) asks for
    MFA when a sign-in looks risky. But the accounts hold children's data, so decide on purpose:
-   - **Optional** (as now), with a strong prompt to add a passkey after the first sign-in;
+   - **Optional** (the pools' setting in 6.1), with a strong prompt to add a passkey after the first
+     sign-in;
    - **Required for every user** (`mfa_configuration = ON`), at the cost of a harder first sign-in;
-   - **Passkey or MFA required** once a location opens to self sign-up.
+   - **Passkey or MFA required** for every user after the first sign-in.
 
    Before choosing, check in dev how Cognito combines required MFA with passwordless sign-in
    (passkeys and email codes): which sign-in methods a pool still offers, and whether a passkey
@@ -977,12 +1137,97 @@ scale, ask AWS for volume pricing.
 
    Whatever is chosen, every user who sets up TOTP is also offered email codes, since the replica
    region doesn't support TOTP (section 10).
-2. **Database layout: Global Cluster (option A, decided today) or one cluster per region (option
-   B).** Needed before phase 5; see 2.3 and production-readiness-review.md DB-01. Under B, also decide
-   whether `us` and `br` stay invite-only until phase 5 (2.3, item 3).
+2. **Database layout: keep option A (Global Cluster, the current decision) or switch to option B
+   (one cluster per region).** Needed before phase 5; see 2.3 and production-readiness-review.md DB-01.
 3. **Password policy.** 3.1 asks for 12+ characters with character classes; NIST SP 800-63B-4
    asks for 15+ with no class rules while a password can be the only factor (8.2). Pick one before
    phase 1 builds `modules/cognito`.
+
+### 13.2 Why not keep today's `auth` service (reviewed 2026-12-27)
+
+The choice isn't bcrypt against Cognito: bcrypt only stores passwords. It's the whole `auth`
+service (`backend/auth`: bcrypt at about 250 ms a hash with a 72-byte guard, the JWT signing keys,
+refresh rotation with reuse detection, the login throttle, Google sign-in, the allow-list, locking
+and deletion) against an identity service AWS runs. Today's service is sound
+(production-readiness-review.md, AUTH-01 to AUTH-07 are done or moot); the case for Cognito is what it
+would cost to keep extending it.
+
+| Perspective | Today's `auth` service | Cognito (this plan) | Better |
+|---|---|---|---|
+| Password storage | bcrypt, sound. OWASP ranks Argon2id first and bcrypt as acceptable | AWS stores them; no password hash in buddy-app's database | Cognito |
+| Stronger sign-in | Password and Google only; passkeys, TOTP or email codes are new code to build and secure | Passkeys, TOTP and email codes built in; on Plus, breached-password checks and adaptive authentication (3.1) | Cognito |
+| Session security | Refresh-token reuse revokes the whole family and alarms (AUTH-02) | Rotation, but no documented family revocation (section 10) | Today's service |
+| Security fixes | buddy-app's: every auth flaw, key rotation, edge case | AWS's, for the identity layer | Cognito |
+| Compliance evidence | buddy-app proves every control | AWS's SOC, ISO 27001 and PCI DSS reports, CloudTrail on admin actions; the rest is still buddy-app's (section 14) | Cognito |
+| Data residency | One global set of collections, which needs a Global Cluster or keeps everything in ap-south-1 | A pool per location keeps credentials in their jurisdiction and makes option B possible (2.3) | Cognito |
+| Running it | Collections, a worker, the signing-key pipeline, alarms | Terraform and pool settings | Cognito |
+| Cost up to 10,000 MAU | The ECS tasks it already uses | Essentials is free; Plus costs extra (11.2) | Even |
+| Cost at 100,000+ MAU | Grows slowly | Per-MAU price; see 11.2 and 11.4 | Today's service |
+| Sign-in screens | Fully buddy-app's own | Managed login, branding only (3.1); custom screens would mean building on Cognito's APIs | Today's service |
+| Local development | All of it runs in Docker Compose | Moto has no managed login; a dev-only form stands in, the real screens are checked by hand against the `local` pools (mode 2) and the rest in dev (6.3) | Today's service |
+| Lock-in | None | High: password verifiers and passkeys can't be exported (2.1, rule 2), so leaving means every user resets; some pool settings are fixed at creation | Today's service |
+| Availability | buddy-app's | Regional, under AWS's SLA; the replica covers managed login in stg and prod (decision 5) | Cognito |
+
+**Result:** for one operator and children's data, Cognito wins on security, compliance, residency
+and the operator's workload; today's service wins on reuse detection, cost at scale, screen control,
+local tests and lock-in. If the `auth` service were kept, the next steps would be Argon2id for new
+hashes and passkeys, both more code to own.
+
+**Other providers** (prices and residency in 11.4):
+
+| Option | Better than Cognito at | Worse for buddy-app |
+|---|---|---|
+| Auth0 (Okta) | Developer experience, flexible login flows, stolen-credential and token-reuse detection, user export | Much dearer at B2C scale (11.4); no public India region; a new processor for children's data |
+| Keycloak or Zitadel, self-hosted | No licence, full control, exportable users | buddy-app runs, patches, backs up and scales an identity server: more work than today's `auth` service |
+| Supabase, Clerk, Stytch, FusionAuth, Ory | Modern APIs and screens; Supabase is cheap at scale | Residency options vary, no risk-based sign-in on most, a third-party processor outside buddy-app's AWS accounts |
+| Firebase / Google Identity Platform | Mobile SDKs, low price | Auth data location can't be chosen; identity in Google Cloud next to an AWS stack |
+
+None is better for buddy-app as a whole: Cognito runs in buddy-app's own AWS accounts with IAM,
+CloudTrail and Terraform, maps a pool to each location in `shared/routing.json`, is free under
+10,000 MAU and adds no vendor. Auth0 is the choice only if reuse detection, exportable passwords or
+custom flows become worth several times the price. Revisit near 100,000 MAU (11.2, 11.4).
+
+**Recommendation:** build this plan on Cognito, and handle its three weak spots on purpose:
+
+1. **Refresh-token reuse:** confirm Cognito's behaviour in dev (section 10); keep access tokens at 5
+   minutes and the web refresh cookie scoped to `/auth/`.
+2. **Lock-in:** accept it knowingly, and keep the exit cheap with the rules in 13.3.
+3. **Cost at scale:** compare Essentials, Plus and the other providers again near 100,000 MAU, and
+   ask AWS for volume pricing before 1M (11.2, 11.4).
+
+### 13.3 Leaving Cognito later
+
+Cognito can't export password verifiers, passkeys or TOTP secrets (2.1, rule 2), so a move to another
+provider can't copy credentials. It can still be done without losing accounts or data.
+
+**Rules now that keep the exit cheap:**
+
+- The services check tokens as plain OIDC: the issuer's JWKS, `iss`, `client_id` and `exp`
+  (section 5), with no Cognito-only API on the request path. A new provider is then another issuer
+  in the services' config and at the edge (`aws-jwt-verify` also has a generic verifier for any
+  OIDC issuer), not new code.
+- Every service keys data on `{sub, location}` and treats `sub` as an opaque ID. The `users`
+  service keeps each user's email and profile, so buddy-app can rebuild the user list without
+  Cognito.
+- Roles, if any, come from a token claim (4.12), which any provider can issue.
+
+**The move itself, per location:**
+
+1. **Import** each pool's users into the new provider (`ListUsers`: email, `email_verified`,
+   names), setting each user's ID to their Cognito `sub` if the new provider allows it. If it
+   doesn't, the `users` service keeps a map from the new ID to the old `sub` for a while.
+2. **Move passwords as people sign in (lazy migration).** For a few months, the new provider checks
+   a password it doesn't yet know against Cognito (`AdminInitiateAuth` with
+   `ADMIN_USER_PASSWORD_AUTH`, on a migration app client) and, if it's right, stores its own hash.
+   Most providers support this (Auth0's custom database, Keycloak's user storage SPI); check the
+   chosen one.
+3. **Google users** sign in with Google at the new provider and are linked by email, as in 4.11.
+4. **After the window,** the users left get a password-reset email. Everyone sets up passkeys and
+   TOTP again.
+5. The edge and services accept both issuers during the move, then drop Cognito's.
+
+The cost is a few months of running both, and one reset or re-enrolment for some users; no data in
+MongoDB or S3 moves.
 
 ---
 
@@ -1018,13 +1263,13 @@ controls AWS assumes each customer runs. Map each one to a row in 14.2; any with
 | Cognito configuration | Password policy, MFA, passkeys, token lifetimes, rotation, revocation, enumeration protection, threat protection mode, the Pre sign-up trigger | `modules/cognito`, reviewed in Terraform plans |
 | Token checks | Edge and service verification of issuer, client, token use, expiry and signature; the web token handler and its cookies | Section 5, 5.1 |
 | Access control | Admin actions through IAM with MFA only; no person has standing access to app databases; least-privilege roles | `iam.tf`, 4.10 |
-| Residency | Pool per location, regional SES, KMS and WAF, replicas only within the jurisdiction | 2.1 |
-| Resilience | A replica per pool, failover tested in stg | 6.1, section 10 |
+| Residency | Pool per location, regional SES and KMS, WAF in stg and prod, replicas only within the jurisdiction | 2.1 |
+| Resilience | stg and prod: a replica per pool, failover tested in stg | 6.1, section 10 |
 | Data subject rights | Export, email change, consent record, deletion, inactive accounts | 4.6–4.9, section 15 |
-| Logging | CloudTrail in every account and region; Plus activity logs; retention set | CloudTrail design is deferred (SEC-09) |
+| Logging | CloudTrail event history in every account, a trail in stg and prod; Plus activity logs; retention set | CloudTrail design is deferred (SEC-09) |
 | Change management | Every change through Terraform and CI with plans and tests | `.github/workflows`, `check.sh` |
 | Vulnerability management | Dependency and image scanning (SBOMs, Trivy, CodeQL); patching the token-check libraries | Existing CI |
-| Backup and teardown | Pools and their replicas excluded from destroy in stg and prod; Atlas backups in-region | 6.2, `infra-operations.md` |
+| Backup and teardown | Every environment's pools, and stg's and prod's replicas, excluded from destroy (`infra-live-identity`); Atlas backups in-region | 6.2, `infra-operations.md` |
 | Incident response | Breach runbook with the GDPR 72-hour clock (section 15, Article 33) | Runbook |
 | Access reviews | Quarterly review of IAM users and roles and the GitHub admin | Runbook |
 | Vendor management | AWS, MongoDB Atlas, Google, the AI providers: agreements and reports on file | Owner (PRIV-03) |
@@ -1047,7 +1292,7 @@ before enabling them in prod. Artifact is free.
 - **prod (Plus):** run threat protection in audit-only mode for two weeks from the first invitation,
   as AWS advises, then switch to full function. Cognito.1 passes from then on; until the switch,
   record the audit-only period as a dated exception.
-- **dev, sbx and stg (Essentials):** suppress Cognito.1 with the note "non-production, Essentials
+- **local, dev, sbx and stg (Essentials):** suppress Cognito.1 with the note "non-production, Essentials
   by design".
 
 ### 14.4 Your own audit
@@ -1163,6 +1408,7 @@ of this is legal advice.
 - [RFC 8252: OAuth 2.0 for Native Apps](https://www.rfc-editor.org/rfc/rfc8252)
 - [OAuth 2.0 for Browser-Based Applications (IETF draft)](https://datatracker.ietf.org/doc/draft-ietf-oauth-browser-based-apps/)
 - [OWASP Application Security Verification Standard](https://owasp.org/www-project-application-security-verification-standard/)
+- [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
 - [Cognito user pool groups](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-user-groups.html)
 - [Pre token generation Lambda trigger](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-pre-token-generation.html)
 - [Amazon Verified Permissions](https://docs.aws.amazon.com/verifiedpermissions/latest/userguide/what-is-avp.html)
