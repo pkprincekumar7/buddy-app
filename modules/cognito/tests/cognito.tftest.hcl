@@ -1,0 +1,229 @@
+# terraform test — mock AWS provider: no credentials, nothing is created.
+# Run from modules/cognito: terraform init && terraform test
+#
+# Plans only: the pool has prevent_destroy, which the test's clean-up would trip.
+
+mock_provider "aws" {
+  mock_resource "aws_cognito_user_pool" {
+    defaults = {
+      id       = "ap-south-1_Example"
+      arn      = "arn:aws:cognito-idp:ap-south-1:111111111111:userpool/ap-south-1_Example"
+      endpoint = "cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Example"
+    }
+  }
+  mock_resource "aws_cognito_user_pool_domain" {
+    defaults = {
+      cloudfront_distribution         = "d111111abcdef8.cloudfront.net"
+      cloudfront_distribution_zone_id = "Z2FDTNDATAQYW2"
+    }
+  }
+}
+
+variables {
+  name_prefix           = "superpower-dev"
+  location              = "in"
+  user_pool_tier        = "ESSENTIALS"
+  domain                = "dev-auth-in.learning-dev.com"
+  certificate_arn       = "arn:aws:acm:us-east-1:111111111111:certificate/00000000-0000-0000-0000-000000000000"
+  hosted_zone_id        = "Z0000000000000"
+  ses_source_arn        = "arn:aws:ses:ap-south-1:111111111111:identity/learning-dev.com"
+  from_email_address    = "Superpower <no-reply@learning-dev.com>"
+  ses_configuration_set = "superpower-dev"
+  pre_signup_lambda_arn = "arn:aws:lambda:ap-south-1:111111111111:function:superpower-dev-cognito-pre-signup"
+  pre_token_lambda_arn  = "arn:aws:lambda:ap-south-1:111111111111:function:superpower-dev-cognito-pre-token"
+  invite_sign_in_url    = "https://superpower-dev.learning-dev.com/"
+  app_clients = {
+    web    = { generate_secret = true, callback_urls = ["https://superpower-dev.learning-dev.com/auth/callback"], logout_urls = ["https://superpower-dev.learning-dev.com/"] }
+    mobile = { generate_secret = false, callback_urls = ["com.superpowerapp://auth/callback"], logout_urls = ["com.superpowerapp://auth/signout"] }
+  }
+}
+
+# Invite-only, the uid attribute, the password policy and both triggers, in every pool.
+run "pool_is_invite_only_with_the_uid_and_both_triggers" {
+  command = plan
+
+  assert {
+    condition     = aws_cognito_user_pool.this.name == "superpower-dev-in" && aws_cognito_user_pool.this.user_pool_tier == "ESSENTIALS" && aws_cognito_user_pool.this.deletion_protection == "ACTIVE"
+    error_message = "One pool per location, <name_prefix>-<location>, with deletion protection on (6.2)."
+  }
+  assert {
+    condition     = aws_cognito_user_pool.this.admin_create_user_config[0].allow_admin_create_user_only
+    error_message = "Every pool is invite-only (4.2, decision 6)."
+  }
+  assert {
+    condition     = strcontains(aws_cognito_user_pool.this.admin_create_user_config[0].invite_message_template[0].email_message, "{####}") && strcontains(aws_cognito_user_pool.this.admin_create_user_config[0].invite_message_template[0].email_message, "{username}") && strcontains(aws_cognito_user_pool.this.admin_create_user_config[0].invite_message_template[0].email_message, var.invite_sign_in_url)
+    error_message = "The invitation carries the email, the temporary password and the sign-in link."
+  }
+  assert {
+    condition     = one([for s in aws_cognito_user_pool.this.schema : s if s.name == "uid"]).attribute_data_type == "String" && one([for s in aws_cognito_user_pool.this.schema : s if s.name == "uid"]).mutable == false && one(one([for s in aws_cognito_user_pool.this.schema : s if s.name == "uid"]).string_attribute_constraints).min_length == "36"
+    error_message = "custom:uid is an immutable 36-character string (5.3)."
+  }
+
+  assert {
+    condition     = one([for s in aws_cognito_user_pool.this.schema : s if s.name == "onboarded"]).attribute_data_type == "String" && one([for s in aws_cognito_user_pool.this.schema : s if s.name == "onboarded"]).mutable == true
+    error_message = "custom:onboarded is a mutable string, set by users after the first-run step (4.8)."
+  }
+  assert {
+    condition     = aws_cognito_user_pool.this.password_policy[0].minimum_length == 15 && !aws_cognito_user_pool.this.password_policy[0].require_lowercase && !aws_cognito_user_pool.this.password_policy[0].require_uppercase && !aws_cognito_user_pool.this.password_policy[0].require_numbers && !aws_cognito_user_pool.this.password_policy[0].require_symbols && aws_cognito_user_pool.this.password_policy[0].temporary_password_validity_days == 7
+    error_message = "15+ characters with no class rules (NIST SP 800-63B-4, 13.1), and invitations valid 7 days."
+  }
+  assert {
+    condition     = aws_cognito_user_pool.this.lambda_config[0].pre_sign_up == var.pre_signup_lambda_arn && aws_cognito_user_pool.this.lambda_config[0].pre_token_generation_config[0].lambda_arn == var.pre_token_lambda_arn && aws_cognito_user_pool.this.lambda_config[0].pre_token_generation_config[0].lambda_version == "V2_0"
+    error_message = "Pre sign-up links Google (4.11); Pre token generation, with the v2 event, adds the uid claim to the access token (5.3)."
+  }
+  assert {
+    condition     = aws_cognito_user_pool.this.email_configuration[0].email_sending_account == "DEVELOPER" && aws_cognito_user_pool.this.email_configuration[0].source_arn == var.ses_source_arn && aws_cognito_user_pool.this.email_configuration[0].configuration_set == var.ses_configuration_set
+    error_message = "Email goes through the region's SES (2.1, rule 4)."
+  }
+  assert {
+    condition     = aws_cognito_user_pool.this.user_attribute_update_settings[0].attributes_require_verification_before_update == toset(["email"]) && aws_cognito_user_pool.this.username_attributes == toset(["email"])
+    error_message = "Email is the username, and a new email is used only once verified (4.7)."
+  }
+  assert {
+    condition     = aws_cognito_user_pool.this.mfa_configuration == "OFF" && length(aws_cognito_user_pool.this.software_token_mfa_configuration) == 0 && length(aws_cognito_user_pool.this.web_authn_configuration) == 0 && aws_cognito_user_pool.this.sign_in_policy[0].allowed_first_auth_factors == toset(["PASSWORD"])
+    error_message = "Phase 1a: passwords only; MFA and passkeys come in phase 3."
+  }
+  assert {
+    condition     = length(aws_cognito_user_pool.this.user_pool_add_ons) == 0
+    error_message = "Threat protection is a Plus feature: none on Essentials."
+  }
+}
+
+run "domain_dns_and_clients" {
+  command = plan
+
+  assert {
+    condition     = aws_cognito_user_pool_domain.this.domain == var.domain && aws_cognito_user_pool_domain.this.certificate_arn == var.certificate_arn && aws_cognito_user_pool_domain.this.managed_login_version == 2
+    error_message = "Managed login v2 on the custom domain, on the us-east-1 certificate (section 2)."
+  }
+  assert {
+    condition     = aws_route53_record.domain.name == var.domain && aws_route53_record.domain.type == "A" && aws_route53_record.domain.zone_id == var.hosted_zone_id
+    error_message = "The domain's alias record is in the environment's zone."
+  }
+  assert {
+    condition     = join(",", keys(aws_cognito_user_pool_client.this)) == "mobile,web" && aws_cognito_user_pool_client.this["web"].generate_secret && !aws_cognito_user_pool_client.this["mobile"].generate_secret
+    error_message = "web is confidential (the edge token handler, 5.1); mobile is public."
+  }
+  assert {
+    condition = alltrue([for c in aws_cognito_user_pool_client.this :
+      c.allowed_oauth_flows == toset(["code"]) && c.allowed_oauth_flows_user_pool_client
+      && c.allowed_oauth_scopes == toset(["openid", "email", "aws.cognito.signin.user.admin"])
+      && c.access_token_validity == 5 && c.id_token_validity == 5 && c.refresh_token_validity == 30
+      && c.token_validity_units[0].access_token == "minutes" && c.token_validity_units[0].refresh_token == "days"
+      && c.refresh_token_rotation[0].feature == "ENABLED" && c.enable_token_revocation && c.prevent_user_existence_errors == "ENABLED"
+    ])
+    error_message = "Every client: code + PKCE only, 5-minute access and ID tokens, 30-day rotated refresh tokens, revocation, no user-existence errors (6.1)."
+  }
+  assert {
+    condition     = alltrue([for c in aws_cognito_user_pool_client.this : join(",", sort(tolist(c.explicit_auth_flows))) == "ALLOW_USER_SRP_AUTH"])
+    error_message = "With passwords only, every client lists only SRP: refresh token rotation refuses ALLOW_REFRESH_TOKEN_AUTH, and Cognito adds it when the list is unset."
+  }
+  assert {
+    condition     = alltrue([for c in aws_cognito_user_pool_client.this : contains(c.read_attributes, "custom:uid") && !contains(c.write_attributes, "custom:uid") && !contains(c.read_attributes, "custom:onboarded") && !contains(c.write_attributes, "custom:onboarded") && c.supported_identity_providers == toset(["COGNITO"])])
+    error_message = "Clients read custom:uid but can't write it (5.3), never see custom:onboarded (4.8); no Google until google_client_id is set."
+  }
+  assert {
+    condition     = length(aws_cognito_identity_provider.google) == 0 && join(",", keys(aws_cognito_managed_login_branding.this)) == "mobile,web"
+    error_message = "No Google provider by default; each client has a managed login style."
+  }
+}
+
+run "google_maps_only_email" {
+  command = plan
+
+  variables {
+    google_client_id     = "1234.apps.googleusercontent.com"
+    google_client_secret = "test-secret"
+  }
+
+  assert {
+    condition     = aws_cognito_identity_provider.google["Google"].attribute_mapping == tomap({ username = "sub", email = "email", email_verified = "email_verified" })
+    error_message = "Google maps only email and email_verified (and the username), never custom:uid (4.11)."
+  }
+  assert {
+    condition     = alltrue([for c in aws_cognito_user_pool_client.this : c.supported_identity_providers == toset(["COGNITO", "Google"])])
+    error_message = "With Google configured, every client offers it."
+  }
+}
+
+run "phase_3_settings" {
+  command = plan
+
+  variables {
+    user_pool_tier         = "PLUS"
+    threat_protection_mode = "AUDIT"
+    mfa_configuration      = "OPTIONAL"
+    first_auth_factors     = ["PASSWORD", "WEB_AUTHN", "EMAIL_OTP"]
+  }
+
+  assert {
+    condition     = aws_cognito_user_pool.this.user_pool_add_ons[0].advanced_security_mode == "AUDIT"
+    error_message = "Plus pools get threat protection in the chosen mode."
+  }
+  assert {
+    condition     = aws_cognito_user_pool.this.web_authn_configuration[0].relying_party_id == var.domain && aws_cognito_user_pool.this.software_token_mfa_configuration[0].enabled && length(aws_cognito_user_pool.this.email_mfa_configuration) == 1
+    error_message = "Passkeys are bound to the managed login domain; MFA offers TOTP and email codes."
+  }
+  assert {
+    condition     = aws_cognito_user_pool.this.mfa_configuration == "OPTIONAL" && aws_cognito_user_pool.this.sign_in_policy[0].allowed_first_auth_factors == toset(["PASSWORD", "WEB_AUTHN", "EMAIL_OTP"])
+    error_message = "MFA is each user's choice; a password, a passkey or an emailed code signs in."
+  }
+  assert {
+    condition     = alltrue([for c in aws_cognito_user_pool_client.this : join(",", sort(tolist(c.explicit_auth_flows))) == "ALLOW_USER_AUTH,ALLOW_USER_SRP_AUTH"])
+    error_message = "With passkeys or emailed codes, every client allows choice-based sign-in (USER_AUTH) next to SRP, and still never ALLOW_REFRESH_TOKEN_AUTH."
+  }
+}
+
+run "threat_protection_needs_plus" {
+  command = plan
+
+  variables {
+    threat_protection_mode = "ENFORCED"
+  }
+
+  expect_failures = [var.threat_protection_mode]
+}
+
+run "only_web_has_a_secret" {
+  command = plan
+
+  variables {
+    app_clients = {
+      mobile = { generate_secret = true, callback_urls = ["com.superpowerapp://auth/callback"], logout_urls = ["com.superpowerapp://auth/signout"] }
+    }
+  }
+
+  expect_failures = [var.app_clients]
+}
+
+run "only_local_uses_http" {
+  command = plan
+
+  variables {
+    app_clients = {
+      web = { generate_secret = true, callback_urls = ["http://localhost:5173/auth/callback"], logout_urls = ["http://localhost:5173/"] }
+    }
+  }
+
+  expect_failures = [var.app_clients]
+}
+
+run "passwords_are_always_allowed" {
+  command = plan
+
+  variables {
+    first_auth_factors = ["WEB_AUTHN"]
+  }
+
+  expect_failures = [var.first_auth_factors]
+}
+
+run "google_needs_its_secret" {
+  command = plan
+
+  variables {
+    google_client_id = "1234.apps.googleusercontent.com"
+  }
+
+  expect_failures = [var.google_client_secret]
+}

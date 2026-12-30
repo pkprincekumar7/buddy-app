@@ -3,7 +3,7 @@
 // Inputs come from the runScript's env:
 //   ACTION=reset    SCENARIO=<name> WITH=a,b         a fresh scenario (subflows/start.yaml),
 //                                                    with the server's BEHAVIOURS named
-//   ACTION=fail     ROUTE="POST /auth/login" STATUS=401 ONCE=true
+//   ACTION=fail     ROUTE="POST /auth/signin" STATUS=401 ONCE=true
 //                   TIMES=2                          fails twice, then answers as before
 //                   DETAIL='{"code":"…","msg":"…"}'  the error's detail, JSON or plain text
 //   ACTION=slow     ROUTE=… MS=2000

@@ -246,18 +246,22 @@ def test_main_refuses_an_unsafe_http_runtime_in_stg_and_prod(monkeypatch, capsys
 
 
 def test_a_service_without_a_database_needs_its_own_variable_instead(monkeypatch, capsys):
-    # shared has no database: JWT_PUBLIC_KEYS is what configures it (its CONFIGURED_BY).
+    # shared has no database: COGNITO_POOLS is what configures it (its CONFIGURED_BY).
     _fake_service(
-        monkeypatch, "svc_nodb", app=_asgi, internal_app=_internal, CONFIGURED_BY="JWT_PUBLIC_KEYS"
+        monkeypatch, "svc_nodb", app=_asgi, internal_app=_internal, CONFIGURED_BY="COGNITO_POOLS"
     )
     _fake_service(monkeypatch, "svc_db", app=_asgi, internal_app=_internal)
-    assert serve_mod.configured_by("svc_nodb") == "JWT_PUBLIC_KEYS"
+    assert serve_mod.configured_by("svc_nodb") == "COGNITO_POOLS"
     assert serve_mod.configured_by("svc_db") == "MONGODB_URI"
-    no_db = {"APP_ENV": "prod", "BEHIND_PROXY": "true", "JWT_PUBLIC_KEYS": '{"k": "pem"}'}
-    assert serve_mod.unsafe_http_environment(no_db, "JWT_PUBLIC_KEYS") == []
+    no_db = {
+        "APP_ENV": "prod",
+        "BEHIND_PROXY": "true",
+        "COGNITO_POOLS": '{"in": "https://example.invalid"}',
+    }
+    assert serve_mod.unsafe_http_environment(no_db, "COGNITO_POOLS") == []
     monkeypatch.setattr(serve_mod, "build_servers", lambda service: pytest.fail("served"))
-    assert serve_mod.main(["svc_nodb"], environ={**no_db, "JWT_PUBLIC_KEYS": ""}) == 1
-    assert "JWT_PUBLIC_KEYS is unset" in capsys.readouterr().err
+    assert serve_mod.main(["svc_nodb"], environ={**no_db, "COGNITO_POOLS": ""}) == 1
+    assert "COGNITO_POOLS is unset" in capsys.readouterr().err
 
 
 def test_only_stg_and_prod_need_the_http_settings():

@@ -54,7 +54,7 @@ Status legend: ✅ in place · ⚠️ partial · ❌ missing
 | Containers | Hadolint (the backend and frontend Dockerfiles; not `local/moto`'s), Trivy image scan, Dockle and an SBOM for every service image; base images pinned by digest | `check.yml` → `security-scan`, `image-scan` |
 | DAST / API contract | committed `backend/openapi/<service>.json` drift check per service, Spectral lint, Nuclei against the compose stack's gateway | `check.yml` → `backend-service`, `dast` |
 | Pre-commit | Husky: lint-staged (`frontend/src`) + ruff on staged backend files; `pre-commit` framework: file hygiene + ruff | `frontend/.husky/`, `.pre-commit-config.yaml` |
-| Auth | RS256 JWT (`kid`; only auth holds the private key, the other services verify with `JWT_PUBLIC_KEYS`), refresh tokens rotated within a `family_id` (reuse revokes the family), token revocation, Valkey-backed rate limits, signed service-to-service calls | `backend/auth/app/` (`tokens.py`, `sessions.py`), `backend/common/authz.py`, `backend/common/limiter.py`, `backend/common/internal_client.py` |
+| Auth | Amazon Cognito user pools, one per location: Cognito signs and rotates the tokens, 5-minute access tokens, refresh-token rotation, revocation; every service checks the access token against the pools' JWKS; deny-by-default access policies; Valkey-backed rate limits, signed service-to-service calls | `infra-live-identity/`, `modules/cognito/`, `backend/common/cognito.py`, `backend/common/authz.py`, `backend/common/limiter.py`, `backend/common/internal_client.py` |
 | Transport | CloudFront `redirect-to-https`, HTTPS-only origin, ALB HTTPS-only (443), HSTS 2 years + `includeSubDomains` (no `preload`: it takes only an apex domain) | `infra-live-edge`, `infra-live-backend` |
 | Deploy safety | ECS circuit breaker with automatic rollback; deploy waits for steady state, then smoke-tests the public path through CloudFront | `modules/ecs-service`, `deploy-live-*`, `promote-live-*`, `restart-live-backend`, `rollback-live-frontend`, `scripts/smoke.sh` |
 | prod gates | prod gets backend and frontend releases only by promote from stg; a prod apply needs a successful stg apply of the same commit; a prod `destroy` runs only with `confirm: destroy prod` | `scripts/workflow-inputs.sh` (`check_deploy_environment`, `check_stg_first`, `check_destroy_confirmation`), called by the `terraform-live-*` and deploy workflows |
@@ -90,8 +90,9 @@ Create `.github/CODEOWNERS`:
 
 ```
 # Auth is security-sensitive
-/backend/auth/                        @prince-els
 /backend/common/authz.py              @prince-els
+/backend/common/cognito.py            @prince-els
+/modules/cognito/                     @prince-els
 /backend/common/internal_client.py    @prince-els
 /infra-live-edge/functions/           @prince-els
 
@@ -121,7 +122,7 @@ Configure on GitHub → Settings → Branches (or a ruleset) for `main`:
 
 `.github/dependabot.yml` opens one minor/patch pull request per ecosystem and each major on its
 own, every update waiting out a 7-day cooldown (security updates don't wait):
-- **Weekly:** GitHub Actions (their SHA pins and version comments), pip (every backend requirements file together, since `requirements-dev.txt` must stay their exact union; a major is one PR per package across all ten folders), npm for `frontend/` and `frontend-app/`, the Dockerfiles' base images and `docker-compose.yml`'s images.
+- **Weekly:** GitHub Actions (their SHA pins and version comments), pip (every backend requirements file together, since `requirements-dev.txt` must stay their exact union; a major is one PR per package across all nine folders), npm for `frontend/` and `frontend-app/`, the Dockerfiles' base images and `docker-compose.yml`'s images.
 - **Monthly:** the Terraform providers (the committed `.terraform.lock.hcl` files), for every stack and module.
 
 `frontend-app/`'s React Native and Expo packages move as one platform: their patches come in
@@ -168,7 +169,7 @@ Types: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `revert
 - Release → main: merge commit
 
 Keep PRs under **400 lines** of non-generated code (generated: `backend/openapi/*.json`, the
-apps' `src/api/generated/`, `backend/common/regions_data.py`, `backend/auth/countries_data.py`,
+apps' `src/api/generated/`, `backend/common/regions_data.py`, `backend/users/app/countries_data.py`,
 the frontends' `countries.ts` / `locationHint.ts`, `local/gateway/nginx.conf`, lock files).
 
 ### Release tagging ❌
@@ -335,16 +336,15 @@ Valkey, if one is configured. Return 200 only when both respond, or 503 otherwis
 target-group health check at it, keep `/health` for liveness, and use it for the post-deploy smoke
 test (Section 15).
 
-### JWT ✅ / ⚠️
+### Tokens ✅
 
-Already in place: RS256 signing with a `kid` (only auth holds `JWT_PRIVATE_KEY`; every other
-service verifies with `JWT_PUBLIC_KEYS`), refresh tokens rotated within a `family_id` (a rotated
-token reused after the 30 s grace revokes the whole family), `tokens_revoked_at` revocation via the
-account's authz entry, and location-scoped sessions (`backend/auth/app/sessions.py`, `tokens.py`).
-
-Remaining (optional): defaults are `jwt_access_expire_minutes = 30` and
-`jwt_refresh_expire_hours = 24`. Consider a 15-minute access token. Lengthening the refresh window
-is a product decision, since it trades re-login frequency against session lifetime.
+Amazon Cognito signs the tokens and rotates its keys; buddy-app holds no signing keys
+(`docs/cognito-auth-plan.md` 5). Access tokens last 5 minutes, refresh tokens 30 days with
+rotation (`modules/cognito/main.tf`). Every service checks the access token's pool, signature,
+`token_use`, `client_id` and the `uid` claim (`backend/common/cognito.py`), and nothing caches
+account state: a locked or deleted user loses access when their access token expires. The old
+`auth` service's refresh-token family revocation has no Cognito equivalent; the plan records
+that risk (section 10).
 
 ### MongoDB-specific standards ✅
 
@@ -353,8 +353,8 @@ The current code follows these; enforce them in review:
 - **No raw string interpolation in queries.** Use dict literals only.
 - Every query is scoped by `location` (multi-region data residency).
 - Every query has a supporting index. Each service creates its collections, validators and
-  indexes in `ensure_*()` functions in its `app/` modules (`ensure_collections()` in auth's
-  `store.py`, `ensure_users()`, `ensure_children()` and so on elsewhere; one database per service),
+  indexes in `ensure_*()` functions in its `app/` modules (`ensure_accounts()` and
+  `ensure_users()` in users' `store.py`, `ensure_children()` and so on elsewhere; one database per service),
   never inline in route handlers.
 - Every DB call is `await`ed — PyMongo's async client (`AsyncMongoClient`), no synchronous calls in
   async routes.
@@ -743,11 +743,11 @@ Operating an environment:
 
 | Skill | For | Wraps |
 |---|---|---|
-| `/new-environment` | Add an environment name, or set one up in a new AWS account | `docs/environments.md`, `docs/stg-first-deploy.md` |
+| `/new-environment` | Add an environment name, or set one up in a new AWS account | `docs/environments.md`, `docs/stg-first-deploy.md`, `docs/cognito-auth-plan.md` 6.5 (the identity stack) |
 | `/restart-environment` | Restart a running environment's services, or bring back one the schedule or a destroy stopped | `docs/infra-operations.md` ("Which workflow to run", "After every apply") |
 | `/destroy-environment` | Tear an environment down for now or for good, or drop one backend region | `docs/infra-operations.md` (SSM hand-off, secrets, destroy order) |
 | `/scale-service` | Change a service's task range, CPU or memory | `docs/infra-operations.md` ("Scaling"), `docs/environments.md` §3.3 and §5 |
-| `/rotate-secret` | Rotate a secret or key in one environment, without handling its value | `docs/infra-operations.md` (secrets, origin-verify, service tokens), `docs/jwt-keys.md` |
+| `/rotate-secret` | Rotate a secret or key in one environment, without handling its value | `docs/infra-operations.md` (secrets, origin-verify, service tokens), `docs/cognito-auth-plan.md` (the Cognito app clients) |
 | `/diagnose-incident` | Go from a symptom or alarm to its cause, then to the skill that fixes it | the alarm definitions, `docs/infra-operations.md` (logs, kill switch) |
 | `/rollback-release` | Undo a bad frontend or backend release, prod via stg | `docs/infra-operations.md` (deploy, frontend rollback) |
 
@@ -755,7 +755,7 @@ Development:
 
 | Skill | For | Wraps |
 |---|---|---|
-| `/add-backend-service` | Add a FastAPI service, with every list, test and rollout step it needs | `backend/CLAUDE.md`, `docs/infra-operations.md` ("Adding a backend service") |
+| `/add-backend-service` | Add a FastAPI service, with every list, test and rollout step it needs | `backend/CLAUDE.md`, `docs/backend-design.md`, `docs/infra-operations.md` ("Adding a backend service") |
 | `/standards-review` | Audit backend, frontend, frontend-app or infra code (report only) | the `CLAUDE.md` checklists and `references/*-checklist.md` (backend, frontend, frontend-app, infra) |
 
 Rules for them:

@@ -1,0 +1,46 @@
+# AUTH-06: a refresh the sign-in can't make (503) keeps the session: the page says its load
+# failed (Release loads its observations itself, with no retry of its own), not Login, and Try
+# again loads it with the same session.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: GET /children/{id}/observations
+      STATUS: '401'
+      DETAIL: 'Token expired'
+      ONCE: 'true'
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: fail
+      ROUTE: POST /auth/refresh
+      STATUS: '503'
+      DETAIL: '{"code":"identity_unavailable","msg":"Try again"}'
+      ONCE: 'true'
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible: Try again
+    timeout: 30000
+- assertNotVisible:
+    id: login-email
+- tapOn: Try again
+- extendedWaitUntil:
+    visible: Settles better outdoors than indoors
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /auth/refresh
+      FIELD: path
+      EXPECTED: '["/auth/refresh"]'
+- runFlow: ../../subflows/finish.yaml

@@ -1,7 +1,7 @@
 # terraform test for the whole backend stack — mock AWS provider: no
 # credentials, nothing is created. Checks that the modules (../../modules,
 # TF-01) are wired together for the split's runtimes (services.tf,
-# docs/auth-users-split.md 15). The service-token public keys are mocked SSM reads:
+# docs/backend-design.md 15). The service-token public keys are mocked SSM reads:
 # scripts/service-token-keys.sh makes the pairs outside Terraform (SEC-01).
 # Run from infra-live-backend/terraform:
 #   terraform init -backend=false && terraform test
@@ -73,7 +73,8 @@ mock_provider "aws" {
 }
 
 mock_provider "aws" {
-  alias = "ssm"
+  alias  = "ssm"
+  source = "./tests/mocks-ssm"
 }
 
 # The Atlas side of the PrivateLink endpoint (atlas.tf, DEC-02).
@@ -110,14 +111,13 @@ variables {
   regional_logging_bucket_name = "superpower-logs-ap-south-1"
   runtime_sizes = {
     "http"              = { cpu = 1024, memory = 2048, desired_count = 2, min_capacity = 2, max_capacity = 25 }
-    "auth"              = { cpu = 2048, memory = 4096, desired_count = 3, min_capacity = 3, max_capacity = 30 }
     "worker"            = { cpu = 512, memory = 1024, desired_count = 1, min_capacity = 1, max_capacity = 5 }
     "generating-worker" = { cpu = 1024, memory = 2048, desired_count = 1, min_capacity = 1, max_capacity = 10 }
     "collector"         = { cpu = 512, memory = 1024, desired_count = 2, min_capacity = 2, max_capacity = 4 }
   }
   enable_execute_command = false
-  # These sizes peak at 290 Mongo tasks x (5 + 6) = 3190 connections (TF-03).
-  mongodb_connection_budget = 3190
+  # These sizes peak at 255 Mongo tasks x (5 + 6) = 2805 connections (TF-03).
+  mongodb_connection_budget = 2805
   openai_model              = "gpt-test"
   anthropic_model           = "claude-test"
   gemini_model              = "gemini-test"
@@ -127,7 +127,6 @@ variables {
   enable_all_alarms         = true
   enable_basic_alarms       = true
   enable_api_canary         = true
-  jwt_public_keys           = { "key-v1" = "-----BEGIN PUBLIC KEY-----\ntest\n-----END PUBLIC KEY-----\n" }
 }
 
 # Assertions use module outputs (a test can't see inside a child module);
@@ -139,8 +138,8 @@ run "prod_stack_wiring" {
   # -- the runtimes -------------------------------------------------------------
   assert {
     condition = toset(keys(local.services)) == toset([
-      "auth", "users", "children", "onboarding", "discover", "grow", "transform", "release", "shared",
-      "auth-worker", "users-worker", "children-worker", "onboarding-worker", "discover-worker", "grow-worker", "transform-worker", "release-worker",
+      "users", "children", "onboarding", "discover", "grow", "transform", "release", "shared",
+      "users-worker", "children-worker", "onboarding-worker", "discover-worker", "grow-worker", "transform-worker", "release-worker",
       "otel-collector",
     ])
     error_message = "9 HTTP services, 8 workers (none for shared) and the collector."
@@ -171,7 +170,7 @@ run "prod_stack_wiring" {
 
   # -- ALB --------------------------------------------------------------------
   assert {
-    condition     = toset(keys(module.alb.target_group_arns)) == toset(["auth", "users", "children", "onboarding", "discover", "grow", "transform", "release", "shared"])
+    condition     = toset(keys(module.alb.target_group_arns)) == toset(["users", "children", "onboarding", "discover", "grow", "transform", "release", "shared"])
     error_message = "One ALB target group per HTTP service; none for workers or the collector."
   }
   assert {
@@ -203,7 +202,7 @@ run "prod_stack_wiring" {
     error_message = "Platform (no internal API) and the workers don't register."
   }
   assert {
-    condition     = toset(keys(aws_vpc_security_group_ingress_rule.internal_from_callers)) == toset(["auth", "users", "children", "onboarding", "discover", "grow", "transform", "release", "otel-collector"]) && alltrue([for r in aws_vpc_security_group_ingress_rule.internal_from_callers : r.referenced_security_group_id == aws_security_group.internal_callers.id])
+    condition     = toset(keys(aws_vpc_security_group_ingress_rule.internal_from_callers)) == toset(["users", "children", "onboarding", "discover", "grow", "transform", "release", "otel-collector"]) && alltrue([for r in aws_vpc_security_group_ingress_rule.internal_from_callers : r.referenced_security_group_id == aws_security_group.internal_callers.id])
     error_message = "Registered runtimes admit their internal port from the internal-callers group only."
   }
   assert {
@@ -217,60 +216,130 @@ run "prod_stack_wiring" {
     error_message = "Valkey reachable from every service runtime but not the collector; primary + 1 replica in prod."
   }
   assert {
-    condition     = toset(keys(module.redis.rbac_user_names)) == toset(["auth", "users", "children", "onboarding", "discover", "grow", "transform", "release", "shared"])
+    condition     = toset(keys(module.redis.rbac_user_names)) == toset(["users", "children", "onboarding", "discover", "grow", "transform", "release", "shared"])
     error_message = "One Valkey RBAC user per service."
   }
 
-  # -- auth --------------------------------------------------------------------
+  # -- users ---------------------------------------------------------------------
   assert {
     # Exactly these env var names, in order.
-    condition = [for e in jsondecode(module.service["auth"].container_definitions)[0].environment : e.name] == [
+    condition = [for e in jsondecode(module.service["users"].container_definitions)[0].environment : e.name] == [
       "SERVICE_NAME", "APP_NAME", "APP_ENV", "AWS_REGION", "MONGODB_DB_NAME", "MONGODB_MAX_POOL_SIZE", "REDIS_URL", "REDIS_USERNAME", "REDIS_REPLICATION_GROUP_ID",
       "INTERNAL_DNS_SUFFIX", "INTERNAL_SIGNING_KID", "INTERNAL_PUBLIC_KEYS", "OTEL_EXPORTER_OTLP_ENDPOINT", "LOG_LEVEL", "PUBLIC_ORIGINS",
-      "JWT_KEY_ID", "JWT_PUBLIC_KEYS", "JWT_ISSUER", "JWT_AUDIENCE", "BEHIND_PROXY", "HTTP_KEEP_ALIVE_SECONDS", "COOKIE_SECURE", "COOKIE_SAMESITE",
-      "DELETION_PARTICIPANTS",
+      "COGNITO_POOLS", "COGNITO_CLIENT_IDS", "BEHIND_PROXY", "HTTP_KEEP_ALIVE_SECONDS",
+      "DELETION_PARTICIPANTS", "MAIL_FROM", "USER_POOL_IDS", "DELETION_LEDGER_BUCKETS",
     ]
-    error_message = "Auth's HTTP container has exactly its env vars."
+    error_message = "users' HTTP container has exactly its env vars."
   }
   assert {
-    condition     = [for x in jsondecode(module.service["auth"].container_definitions)[0].secrets : x.name] == ["MONGODB_URI", "JWT_PRIVATE_KEY", "GOOGLE_CLIENT_ID", "EMAIL_HMAC_PEPPER", "INTERNAL_SIGNING_KEY"]
-    error_message = "Auth is the only service with JWT_PRIVATE_KEY; no LLM keys."
+    condition     = [for x in jsondecode(module.service["users"].container_definitions)[0].secrets : x.name] == ["MONGODB_URI", "INTERNAL_SIGNING_KEY"]
+    error_message = "users' secrets: its database and its signing key, no LLM keys."
   }
   assert {
-    condition     = jsondecode(module.service["auth"].container_definitions)[0].secrets[0] == { name = "MONGODB_URI", valueFrom = "${aws_secretsmanager_secret.service["auth"].arn}:MONGODB_URI::" } && jsondecode(module.service["auth"].container_definitions)[0].secrets[4].valueFrom == "arn:aws:ssm:ap-south-1:111111111111:parameter/superpower/prod/backend/ap-south-1/auth/service_token/auth-v1/private"
+    condition     = jsondecode(module.service["users"].container_definitions)[0].secrets[0] == { name = "MONGODB_URI", valueFrom = "${aws_secretsmanager_secret.service["users"].arn}:MONGODB_URI::" } && jsondecode(module.service["users"].container_definitions)[0].secrets[1].valueFrom == "arn:aws:ssm:ap-south-1:111111111111:parameter/superpower/prod/backend/ap-south-1/users/service_token/users-v1/private"
     error_message = "Secrets reference <secret ARN>:<key>::; the signing key comes from SSM."
   }
   assert {
-    condition = { for e in jsondecode(module.service["auth"].container_definitions)[0].environment : e.name => e.value }["REDIS_URL"] == "rediss://${module.redis.primary_endpoint_address}:6379" && { for e in jsondecode(module.service["auth"].container_definitions)[0].environment : e.name => e.value }["REDIS_USERNAME"] == module.redis.rbac_user_names["auth"] && {
-      for e in jsondecode(module.service["auth"].container_definitions)[0].environment : e.name => e.value
-    }["MONGODB_DB_NAME"] == "auth"
+    condition = { for e in jsondecode(module.service["users"].container_definitions)[0].environment : e.name => e.value }["REDIS_URL"] == "rediss://${module.redis.primary_endpoint_address}:6379" && { for e in jsondecode(module.service["users"].container_definitions)[0].environment : e.name => e.value }["REDIS_USERNAME"] == module.redis.rbac_user_names["users"] && {
+      for e in jsondecode(module.service["users"].container_definitions)[0].environment : e.name => e.value
+    }["MONGODB_DB_NAME"] == "users"
     error_message = "Each service connects to Valkey as its own user and to its own database."
   }
   assert {
-    condition     = module.service["auth"].scaling_policy_names == { cpu = "superpower-auth-cpu-prod", memory = "superpower-auth-memory-prod", alb-requests = "superpower-auth-alb-requests-prod" }
+    condition     = module.service["users"].scaling_policy_names == { cpu = "superpower-users-cpu-prod", memory = "superpower-users-memory-prod", alb-requests = "superpower-users-alb-requests-prod" }
     error_message = "HTTP services scale on CPU, memory and requests per target."
   }
   assert {
-    condition = module.service["auth"].alarm_names == {
-      "sustained:cpu"    = "superpower-auth-cpu-sustained-prod"
-      "sustained:memory" = "superpower-auth-memory-sustained-prod"
-      "immediate:cpu"    = "superpower-auth-cpu-high-prod"
-      "immediate:memory" = "superpower-auth-memory-high-prod"
+    condition = module.service["users"].alarm_names == {
+      "sustained:cpu"    = "superpower-users-cpu-sustained-prod"
+      "sustained:memory" = "superpower-users-memory-sustained-prod"
+      "immediate:cpu"    = "superpower-users-cpu-high-prod"
+      "immediate:memory" = "superpower-users-memory-high-prod"
     }
     error_message = "Sustained and immediate CPU/memory alarms (enable_all_alarms)."
   }
 
+  # -- Amazon Cognito (identity.tf) --------------------------------------------------
   assert {
-    condition     = { for e in jsondecode(module.service["auth-worker"].container_definitions)[0].environment : e.name => e.value }["DELETION_PARTICIPANTS"] == "users,children,onboarding,discover,grow,transform,release"
-    error_message = "auth and its worker wait for the participants deployed so far (users), not all seven."
+    # prod is served from ap-south-1 (routing.json served_from): every location's pool.
+    condition = alltrue([
+      for k, s in local.services : s.kind == "collector" || (
+        jsondecode({ for e in jsondecode(module.service[k].container_definitions)[0].environment : e.name => e.value }["COGNITO_POOLS"]) == {
+          for l in ["apac", "br", "eu", "in", "me", "us"] : l => "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_TestPool"
+        } &&
+        jsondecode({ for e in jsondecode(module.service[k].container_definitions)[0].environment : e.name => e.value }["COGNITO_CLIENT_IDS"]) == ["mobileclientid", "webclientid"]
+      )
+    ])
+    error_message = "Every runtime but the collector verifies tokens from every location's pool and their app clients, each client once (common.cognito)."
   }
   assert {
-    condition     = aws_cloudwatch_log_metric_filter.deletion_stuck[0].log_group_name == aws_cloudwatch_log_group.service["auth-worker"].name && aws_cloudwatch_metric_alarm.deletion_stuck[0].namespace == "Superpower/auth"
-    error_message = "A deletion stuck over 24 h alarms, from the auth-worker's log line."
+    condition = alltrue([
+      for k, s in local.services : s.kind == "collector" || length(setintersection(
+        [for e in jsondecode(module.service[k].container_definitions)[0].environment : e.name],
+        ["JWT_KEY_ID", "JWT_PUBLIC_KEYS", "JWT_ISSUER", "JWT_AUDIENCE", "COOKIE_SECURE", "COOKIE_SAMESITE"],
+      )) == 0
+    ]) && !contains(keys(local.secret_keys), "auth")
+    error_message = "No service has the old JWT settings or auth's secret (phase 2a)."
   }
   assert {
-    condition     = aws_cloudwatch_log_metric_filter.authz_change_skipped[0].log_group_name == aws_cloudwatch_log_group.service["auth-worker"].name && aws_cloudwatch_metric_alarm.authz_change_skipped[0].namespace == "Superpower/auth"
-    error_message = "A change the authz stream skipped alarms, from the auth-worker's log line."
+    condition = alltrue([
+      for name in ["users", "users-worker"] :
+      jsondecode({ for e in jsondecode(module.service[name].container_definitions)[0].environment : e.name => e.value }["USER_POOL_IDS"]) == { for l in ["apac", "br", "eu", "in", "me", "us"] : l => "ap-south-1_TestPool" } &&
+      jsondecode({ for e in jsondecode(module.service[name].container_definitions)[0].environment : e.name => e.value }["DELETION_LEDGER_BUCKETS"]) == { for r in ["ap-south-1", "eu-west-1", "us-east-1"] : r => "superpower-test-deletion-ledger" }
+    ])
+    error_message = "users reaches every served location's pool and each pool region's deletion ledger (4.9)."
+  }
+  assert {
+    condition = (
+      toset([for k, _ in aws_iam_role_policy.task : split("/", k)[1] if split("/", k)[0] == "users"]) == toset(["valkey", "metrics", "cognito", "deletion-ledger", "ses"]) &&
+      toset([for k, _ in aws_iam_role_policy.task : split("/", k)[1] if split("/", k)[0] == "users-worker"]) == toset(["valkey", "metrics", "events", "cognito", "deletion-ledger", "ses"]) &&
+      toset([for k, _ in aws_iam_role_policy.task : split("/", k)[0] if contains(["cognito", "deletion-ledger", "ses"], split("/", k)[1])]) == toset(["users", "users-worker"])
+    )
+    error_message = "Only users' runtimes get the Cognito, ledger and SES policies."
+  }
+  assert {
+    condition = (
+      jsondecode(aws_iam_role_policy.task["users/cognito"].policy).Statement[0].Resource == ["arn:aws:cognito-idp:ap-south-1:111111111111:userpool/ap-south-1_TestPool"] &&
+      !contains(jsondecode(aws_iam_role_policy.task["users/cognito"].policy).Statement[0].Action, "cognito-idp:AdminSetUserPassword") &&
+      contains(jsondecode(aws_iam_role_policy.task["users/cognito"].policy).Statement[0].Action, "cognito-idp:AdminGetUser") &&
+      contains(jsondecode(aws_iam_role_policy.task["users/cognito"].policy).Statement[0].Action, "cognito-idp:AdminSetUserMFAPreference")
+    )
+    error_message = "The admin calls on the pools identity lists, AdminGetUser (the export) and AdminSetUserMFAPreference (the email-code switch) included; never AdminSetUserPassword (the local seed's)."
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.task["users-worker/deletion-ledger"].policy).Statement == [
+      { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::superpower-test-deletion-ledger/*"] },
+      { Effect = "Allow", Action = ["s3:ListBucket"], Resource = ["arn:aws:s3:::superpower-test-deletion-ledger"] },
+    ]
+    error_message = "users writes and lists the ledgers, never deletes from them (Object Lock keeps every entry)."
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.task["users-worker/ses"].policy).Statement[0] == {
+      Effect    = "Allow"
+      Action    = ["ses:SendEmail"]
+      Resource  = [for r in ["ap-south-1", "eu-west-1", "us-east-1"] : "arn:aws:ses:${r}:111111111111:identity/example.com"]
+      Condition = { StringEquals = { "ses:FromAddress" = "no-reply@example.com" } }
+    }
+    error_message = "users sends mail only from MAIL_FROM, through each pool region's SES identity."
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["users", "users-worker"] :
+      { for e in jsondecode(module.service[name].container_definitions)[0].environment : e.name => e.value }["DELETION_PARTICIPANTS"] == "children,onboarding,discover,grow,transform,release"
+    ]) && length([for k, s in local.services : k if !startswith(k, "users") && s.kind != "collector" && contains([for e in jsondecode(module.service[k].container_definitions)[0].environment : e.name], "DELETION_PARTICIPANTS")]) == 0
+    error_message = "users starts and finishes account deletion, waiting for all six participants (4.9); no other service gets the list."
+  }
+  assert {
+    condition = alltrue([
+      for name in ["users", "users-worker"] :
+      { for e in jsondecode(module.service[name].container_definitions)[0].environment : e.name => e.value }["MAIL_FROM"] == "Superpower <no-reply@example.com>"
+    ])
+    error_message = "users sends the inactive-account warning from the domain the identity stack verifies in SES (section 15)."
+  }
+  assert {
+    condition     = aws_cloudwatch_log_metric_filter.deletion_stuck[0].log_group_name == aws_cloudwatch_log_group.service["users-worker"].name && aws_cloudwatch_metric_alarm.deletion_stuck[0].namespace == "Superpower/users"
+    error_message = "A deletion stuck over 24 h alarms, from the users-worker's log line."
   }
 
   # -- the generating circles -------------------------------------------------------
@@ -317,7 +386,7 @@ run "prod_stack_wiring" {
     error_message = "Each producing worker gets its own topic's ARN."
   }
   assert {
-    condition     = toset([for k, _ in aws_iam_role_policy.task : split("/", k)[0] if endswith(k, "/events")]) == toset([for s in ["auth", "users", "children", "onboarding", "discover", "grow", "transform", "release"] : "${s}-worker"])
+    condition     = toset([for k, _ in aws_iam_role_policy.task : split("/", k)[0] if endswith(k, "/events")]) == toset([for s in ["users", "children", "onboarding", "discover", "grow", "transform", "release"] : "${s}-worker"])
     error_message = "Only the workers get an events policy."
   }
 
@@ -361,7 +430,7 @@ run "prod_stack_wiring" {
     error_message = "No ECS Exec policy when exec is off; per-runtime role names."
   }
   assert {
-    condition     = toset(keys(aws_secretsmanager_secret.service)) == toset(keys(aws_ecr_repository.service)) && length(aws_secretsmanager_secret.service) == 9 && aws_secretsmanager_secret.service["grow"].name == "superpower/prod/grow-secrets"
+    condition     = toset(keys(aws_secretsmanager_secret.service)) == toset(keys(aws_ecr_repository.service)) && length(aws_secretsmanager_secret.service) == 8 && aws_secretsmanager_secret.service["grow"].name == "superpower/prod/grow-secrets"
     error_message = "One secret and one ECR repository per service."
   }
   assert {
@@ -375,7 +444,7 @@ run "prod_stack_wiring" {
 
   # -- service tokens (13.2) --------------------------------------------------------
   assert {
-    condition     = local.signing_kid["auth"] == "auth-v1" && toset(keys(local.internal_public_keys)) == toset(keys(aws_ecr_repository.service)) && keys(local.internal_public_keys["users"]) == ["users-v1"]
+    condition     = local.signing_kid["children"] == "children-v1" && toset(keys(local.internal_public_keys)) == toset(keys(aws_ecr_repository.service)) && keys(local.internal_public_keys["users"]) == ["users-v1"]
     error_message = "Each service signs with kid <service>-v1 by default; every runtime gets every public key."
   }
   assert {
@@ -389,16 +458,16 @@ run "prod_stack_wiring" {
 
   # -- SSM hand-off -----------------------------------------------------------
   assert {
-    condition     = [for e in jsondecode(aws_ssm_parameter.ecs_services.value) : e.name] == ["otel-collector", "auth", "auth-worker", "users", "users-worker", "children", "children-worker", "onboarding", "onboarding-worker", "discover", "discover-worker", "grow", "grow-worker", "transform", "transform-worker", "release", "release-worker", "shared"]
+    condition     = [for e in jsondecode(aws_ssm_parameter.ecs_services.value) : e.name] == ["otel-collector", "users", "users-worker", "children", "children-worker", "onboarding", "onboarding-worker", "discover", "discover-worker", "grow", "grow-worker", "transform", "transform-worker", "release", "release-worker", "shared"]
     error_message = "ecs_services lists every runtime in deploy_order (the collector first) — what the deploy/restart/promote workflows read."
   }
   assert {
     condition     = aws_ssm_parameter.ecs_services.tier == "Advanced"
-    error_message = "ecs_services is over Standard's 4 KB limit with every runtime listed, so it is an Advanced parameter (8 KB)."
+    error_message = "ecs_services is an Advanced parameter (8 KB): every runtime listed comes close to Standard's 4 KB limit."
   }
   assert {
     condition = jsondecode(aws_ssm_parameter.ecs_services.value)[2] == {
-      name = "auth-worker", service = "superpower-auth-worker-prod", family = "superpower-auth-worker-prod", container = "auth-worker", image_service = "auth", ecr_repository_url = aws_ecr_repository.service["auth"].repository_url
+      name = "users-worker", service = "superpower-users-worker-prod", family = "superpower-users-worker-prod", container = "users-worker", image_service = "users", ecr_repository_url = aws_ecr_repository.service["users"].repository_url
     } && jsondecode(aws_ssm_parameter.ecs_services.value)[0].image_service == "" && jsondecode(aws_ssm_parameter.ecs_services.value)[0].ecr_repository_url == ""
     error_message = "A worker's entry names its service's image; the collector's names none."
   }
@@ -420,8 +489,8 @@ run "prod_stack_wiring" {
   assert {
     condition = (
       toset(keys(aws_secretsmanager_secret_version.placeholder)) == toset(keys(aws_secretsmanager_secret.service)) &&
-      aws_secretsmanager_secret_version.placeholder["auth"].secret_id == aws_secretsmanager_secret.service["auth"].id &&
-      nonsensitive(jsondecode(aws_secretsmanager_secret_version.placeholder["auth"].secret_string)) == { MONGODB_URI = "REPLACE_ME", JWT_PRIVATE_KEY = "REPLACE_ME", GOOGLE_CLIENT_ID = "REPLACE_ME", EMAIL_HMAC_PEPPER = "REPLACE_ME" } &&
+      aws_secretsmanager_secret_version.placeholder["users"].secret_id == aws_secretsmanager_secret.service["users"].id &&
+      nonsensitive(jsondecode(aws_secretsmanager_secret_version.placeholder["users"].secret_string)) == { MONGODB_URI = "REPLACE_ME" } &&
       nonsensitive(jsondecode(aws_secretsmanager_secret_version.placeholder["shared"].secret_string)) == { OPENAI_API_KEY = "REPLACE_ME" }
     )
     error_message = "Each service's secret starts with a REPLACE_ME placeholder for every one of its keys, and nothing else."
@@ -489,10 +558,9 @@ run "prod_stack_wiring" {
   }
   assert {
     condition = (
-      aws_cloudwatch_metric_alarm.alb_healthy_hosts["auth"].threshold == 2 &&
       aws_cloudwatch_metric_alarm.alb_healthy_hosts["users"].threshold == 1
     )
-    error_message = "Healthy hosts alarm under half the service's minimum, at least 1: auth (min 3) under 2, an http-tier service (min 2) under 1 (OBS-01 fix 4)."
+    error_message = "Healthy hosts alarm under half the service's minimum, at least 1: an http-tier service (min 2) under 1 (OBS-01 fix 4)."
   }
 
   # -- dependency signal (OBS-01 fix 9) -------------------------------------------
@@ -712,15 +780,6 @@ run "prod_stack_wiring" {
     error_message = "Every runtime gets the web app's origin, for the cross-site cookie check (AUTH-05)."
   }
   assert {
-    condition = (
-      aws_cloudwatch_log_metric_filter.security_events.log_group_name == aws_cloudwatch_log_group.service["auth"].name &&
-      aws_cloudwatch_log_metric_filter.security_events.pattern == "{ $.security_event = * }" &&
-      aws_cloudwatch_metric_alarm.security_events[0].metric_name == "SecurityEvents" &&
-      aws_cloudwatch_metric_alarm.security_events[0].namespace == "Superpower/auth"
-    )
-    error_message = "auth's security events (a reused refresh token) are counted, with an alarm (AUTH-02)."
-  }
-  assert {
     condition     = toset(one(aws_s3_bucket_cors_configuration.uploads.cors_rule).allowed_methods) == toset(["POST", "GET"])
     error_message = "Uploads are form POSTs (their policy limits the size), not PUTs (APP-07)."
   }
@@ -755,7 +814,6 @@ run "dev_has_no_interface_endpoints_or_sustained_alarms" {
     atlas_project_id          = "" # dev: Atlas M0, the public endpoint
     runtime_sizes = {
       "http"              = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
-      "auth"              = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
       "worker"            = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
       "generating-worker" = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
       "collector"         = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 1 }
@@ -775,7 +833,7 @@ run "dev_has_no_interface_endpoints_or_sustained_alarms" {
     error_message = "Dev: no sustained alarms."
   }
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.outbox_stale) == 0 && length(aws_cloudwatch_metric_alarm.pending_jobs_high) == 0 && length(aws_cloudwatch_metric_alarm.deletion_stuck) == 0 && length(aws_cloudwatch_metric_alarm.authz_change_skipped) == 0
+    condition     = length(aws_cloudwatch_metric_alarm.outbox_stale) == 0 && length(aws_cloudwatch_metric_alarm.pending_jobs_high) == 0 && length(aws_cloudwatch_metric_alarm.deletion_stuck) == 0
     error_message = "Dev: no job or outbox alarms (enable_all_alarms)."
   }
   assert {
@@ -799,7 +857,7 @@ run "dev_has_no_interface_endpoints_or_sustained_alarms" {
     error_message = "Dev: the alerts topic still exists, with no email subscription or dashboard (both off by default)."
   }
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.pending_age) + length(aws_cloudwatch_metric_alarm.failed_jobs) + length(aws_cloudwatch_metric_alarm.llm_tokens) + length(aws_cloudwatch_metric_alarm.no_tasks) + length(aws_cloudwatch_metric_alarm.valkey_degraded) + length(aws_cloudwatch_metric_alarm.index_problems) + length(aws_cloudwatch_metric_alarm.security_events) == 0
+    condition     = length(aws_cloudwatch_metric_alarm.pending_age) + length(aws_cloudwatch_metric_alarm.failed_jobs) + length(aws_cloudwatch_metric_alarm.llm_tokens) + length(aws_cloudwatch_metric_alarm.no_tasks) + length(aws_cloudwatch_metric_alarm.valkey_degraded) + length(aws_cloudwatch_metric_alarm.index_problems) == 0
     error_message = "Dev: no generation, runtime, Valkey-fallback or index alarms."
   }
   assert {
@@ -827,11 +885,11 @@ run "tf03_deploys_spot_and_the_connection_budget" {
   command = plan
 
   assert {
-    condition     = local.mongo_peak_connections == 3190 && !contains(keys(local.mongo_peak_tasks), "otel-collector")
+    condition     = local.mongo_peak_connections == 2805 && !contains(keys(local.mongo_peak_tasks), "otel-collector")
     error_message = "Peak Mongo connections: every runtime but the collector at max_capacity, times pool 5 + 6 monitoring (TF-03)."
   }
   assert {
-    condition     = local.services["users"].deployment_maximum_percent == 150 && local.services["auth"].deployment_maximum_percent == 150 && local.services["users-worker"].deployment_maximum_percent == 200
+    condition     = local.services["users"].deployment_maximum_percent == 150 && local.services["users-worker"].deployment_maximum_percent == 200
     error_message = "A deploy surges 150% where the desired count is 2+, else 200% (one extra task)."
   }
   assert {
@@ -855,10 +913,77 @@ run "connections_over_the_budget_fail_the_plan" {
   command = plan
 
   variables {
-    mongodb_connection_budget = 3189
+    mongodb_connection_budget = 2804
   }
 
   expect_failures = [aws_ecs_cluster.backend]
+}
+
+# Option B (docs/cognito-auth-plan.md 2.3): a region with its own Atlas cluster takes its own
+# budget, pool size and max task counts from region_capacity; any other region keeps the
+# environment's.
+run "region_capacity_sets_this_regions_values" {
+  command = plan
+
+  variables {
+    region_capacity = {
+      "ap-south-1" = { mongodb_connection_budget = 3000, mongodb_max_pool_size = 4, max_capacity = { http = 30 } }
+      "us-east-1"  = { mongodb_connection_budget = 1 }
+    }
+  }
+
+  assert {
+    condition     = local.mongodb_connection_budget == 3000 && local.mongodb_max_pool_size == 4
+    error_message = "ap-south-1 takes its own budget and pool size from region_capacity."
+  }
+  assert {
+    condition     = local.services["users"].max_capacity == 30 && local.services["users-worker"].max_capacity == 5 && local.services["users"].desired_count == 2
+    error_message = "Only the tiers named take their max_capacity from region_capacity; desired counts stay the environment's."
+  }
+  assert {
+    condition     = contains(local.base_environment["grow"], { name = "MONGODB_MAX_POOL_SIZE", value = "4" })
+    error_message = "The tasks are given the region's pool size."
+  }
+  assert {
+    condition     = local.mongo_peak_connections == (30 * 8 + 5 * 3 + 10 * 4) * (4 + 6)
+    error_message = "The peak is counted with the region's max counts and pool size."
+  }
+}
+
+run "a_region_without_an_entry_keeps_the_environments_values" {
+  command = plan
+
+  variables {
+    region_capacity = { "us-east-1" = { mongodb_connection_budget = 1 } }
+  }
+
+  assert {
+    condition     = local.mongodb_connection_budget == 2805 && local.mongodb_max_pool_size == 5 && local.services["users"].max_capacity == 25
+    error_message = "ap-south-1 has no entry: the environment's values."
+  }
+}
+
+run "a_regions_own_budget_is_checked" {
+  command = plan
+
+  variables {
+    region_capacity = { "ap-south-1" = { mongodb_connection_budget = 2804 } }
+  }
+
+  expect_failures = [aws_ecs_cluster.backend]
+}
+
+run "region_capacity_refuses_an_unknown_region_or_tier" {
+  command = plan
+
+  variables {
+    region_capacity = {
+      "us-west-2"  = {}
+      "ap-south-1" = { mongodb_connection_budget = 0, max_capacity = { web = 3, http = 1 } }
+    }
+  }
+
+  expect_failures = [var.region_capacity]
 }
 
 run "spot_off_runs_workers_on_demand" {
@@ -872,18 +997,6 @@ run "spot_off_runs_workers_on_demand" {
     condition     = length(local.services["grow-worker"].capacity_provider_strategy) == 0
     error_message = "spot_weight 0: workers on demand only, with the FARGATE launch type."
   }
-}
-
-run "jwt_public_keys_must_hold_the_signing_key" {
-  # Services verify with JWT_PUBLIC_KEYS only — without the current kid's key
-  # they would reject every token auth issues.
-  command = plan
-
-  variables {
-    jwt_public_keys = { "key-v0" = "-----BEGIN PUBLIC KEY-----\nold\n-----END PUBLIC KEY-----\n" }
-  }
-
-  expect_failures = [var.jwt_public_keys]
 }
 
 run "runtime_sizes_needs_every_tier" {
@@ -1023,7 +1136,7 @@ run "signatures_have_their_own_lifecycle_rule" {
   command = plan
 
   assert {
-    condition     = [for r in jsondecode(aws_ecr_lifecycle_policy.service["auth"].policy).rules : r.selection.countNumber] == [7, 60, 30] && jsondecode(aws_ecr_lifecycle_policy.service["auth"].policy).rules[1].selection.tagPrefixList == ["sha256-"]
+    condition     = [for r in jsondecode(aws_ecr_lifecycle_policy.service["users"].policy).rules : r.selection.countNumber] == [7, 60, 30] && jsondecode(aws_ecr_lifecycle_policy.service["users"].policy).rules[1].selection.tagPrefixList == ["sha256-"]
     error_message = "Untagged after 7 days, then the newest 60 sha256-* signature items, then the newest 30 releases."
   }
 }
@@ -1033,13 +1146,13 @@ run "execution_roles_uploads_and_the_atlas_endpoint" {
   command = apply
 
   assert {
-    condition     = aws_iam_role.execution["auth"].assume_role_policy == jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ecs-tasks.amazonaws.com" } }] }) && aws_iam_role.execution["shared"].assume_role_policy == jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ecs-tasks.amazonaws.com" } }] }) && aws_iam_role.execution["discover-worker"].assume_role_policy == jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ecs-tasks.amazonaws.com" } }] })
+    condition     = aws_iam_role.execution["users"].assume_role_policy == jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ecs-tasks.amazonaws.com" } }] }) && aws_iam_role.execution["shared"].assume_role_policy == jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ecs-tasks.amazonaws.com" } }] }) && aws_iam_role.execution["discover-worker"].assume_role_policy == jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ecs-tasks.amazonaws.com" } }] })
     error_message = "Each service's execution role can be assumed by ECS tasks only."
   }
   # Checked on a few runtimes by name: a for over this map makes terraform test panic
   # while it prints a failure (a marked value), which would hide the message.
   assert {
-    condition     = aws_iam_role_policy_attachment.execution_managed["auth"].policy_arn == "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy" && aws_iam_role_policy_attachment.execution_managed["shared"].policy_arn == "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy" && aws_iam_role_policy_attachment.execution_managed["discover-worker"].policy_arn == "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+    condition     = aws_iam_role_policy_attachment.execution_managed["users"].policy_arn == "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy" && aws_iam_role_policy_attachment.execution_managed["shared"].policy_arn == "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy" && aws_iam_role_policy_attachment.execution_managed["discover-worker"].policy_arn == "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
     error_message = "Each execution role gets only AWS's task execution policy (image pull, logs)."
   }
   assert {
@@ -1100,6 +1213,36 @@ run "no_guardduty_in_us_east_1" {
   assert {
     condition     = length(aws_guardduty_detector.main) == 0 && length(aws_guardduty_detector_feature.ecs_runtime) == 0
     error_message = "No GuardDuty detector or Runtime Monitoring feature in us-east-1 (infra-live-edge's)."
+  }
+}
+
+# A region that serves only its own locations (not in served_from) still trusts every
+# location's pool, so common.cognito answers a token from another region's location with
+# 403 location_not_served instead of a 401 for an unknown issuer. users' admin calls and
+# ledgers stay on the served locations.
+run "a_region_trusts_every_pool_but_administers_only_its_own" {
+  command = plan
+
+  variables {
+    environment      = "dev"
+    aws_region       = "eu-west-1"
+    atlas_project_id = ""
+  }
+
+  assert {
+    condition = alltrue([
+      for k, s in local.services : s.kind == "collector" ||
+      keys(jsondecode({ for e in jsondecode(module.service[k].container_definitions)[0].environment : e.name => e.value }["COGNITO_POOLS"])) == ["apac", "br", "eu", "in", "me", "us"]
+    ])
+    error_message = "Every runtime but the collector trusts every location's pool, served or not."
+  }
+  assert {
+    condition = alltrue([
+      for name in ["users", "users-worker"] :
+      keys(jsondecode({ for e in jsondecode(module.service[name].container_definitions)[0].environment : e.name => e.value }["USER_POOL_IDS"])) == ["eu"] &&
+      keys(jsondecode({ for e in jsondecode(module.service[name].container_definitions)[0].environment : e.name => e.value }["DELETION_LEDGER_BUCKETS"])) == ["eu-west-1"]
+    ])
+    error_message = "users administers only the served locations' pools and their region's ledger."
   }
 }
 
@@ -1275,7 +1418,6 @@ run "runtime_sizes_needs_min_desired_max_in_order" {
   variables {
     runtime_sizes = {
       "http"              = { cpu = 1024, memory = 2048, desired_count = 2, min_capacity = 3, max_capacity = 25 }
-      "auth"              = { cpu = 2048, memory = 4096, desired_count = 3, min_capacity = 3, max_capacity = 30 }
       "worker"            = { cpu = 512, memory = 1024, desired_count = 1, min_capacity = 1, max_capacity = 5 }
       "generating-worker" = { cpu = 1024, memory = 2048, desired_count = 1, min_capacity = 1, max_capacity = 10 }
       "collector"         = { cpu = 512, memory = 1024, desired_count = 2, min_capacity = 2, max_capacity = 4 }

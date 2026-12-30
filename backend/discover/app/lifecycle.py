@@ -1,4 +1,4 @@
-"""What the discover worker does with others' events (docs/auth-users-split.md, 7.4, 7.7, 10, 12.1).
+"""What the discover worker does with others' events (docs/backend-design.md, 7.4, 7.7, 10, 12.1).
 
 - **`child.changed`:** the `child_access` copy, as a version-checked upsert.
 - **`onboarding.conversation_completed`:** the `onboarding_inputs` copy, then the

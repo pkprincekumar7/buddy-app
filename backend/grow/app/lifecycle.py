@@ -1,4 +1,4 @@
-"""What the grow worker does with others' events (docs/auth-users-split.md, 7.4, 7.7, 10).
+"""What the grow worker does with others' events (docs/backend-design.md, 7.4, 7.7, 10).
 
 - **`child.changed`:** the `child_access` copy.
 - **`onboarding.conversation_completed` / `onboarding.answers_updated`:** the

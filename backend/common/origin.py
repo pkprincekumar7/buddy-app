@@ -5,12 +5,10 @@ The web app signs in with HttpOnly cookies, the mobile app with tokens in the bo
 script can't remove or forge: `Sec-Fetch-*` on all of them, and `Origin` on every POST,
 PUT, PATCH and DELETE. React Native's networking sends neither.
 
-- `is_browser_request`: auth leaves the tokens out of the body for a browser (the cookies
-  carry them), so a script injected into a page can't read the refresh token.
 - `OriginCheckMiddleware`: a state-changing request carrying a session cookie is refused
   when its `Origin` isn't one of PUBLIC_ORIGINS, or, without `Origin`, when `Sec-Fetch-Site`
   says another site sent it. `SameSite=lax` cookies still go with a POST from a sibling
-  subdomain (same site), and a body-less POST such as `/auth/refresh` needs no CORS
+  subdomain (same site), and a body-less POST (`/users/me/signout-everywhere`) needs no CORS
   preflight, so this is what stops those. A request with neither header isn't from a
   browser page, so it can't be a cross-site forgery, and passes (the mobile app, which
   may hold the cookies too: React Native keeps a cookie jar).
@@ -60,11 +58,6 @@ def parse_origins(value: str | None) -> frozenset[str] | None:
         o.strip().rstrip("/").lower() for o in (value or "").split(",") if o.strip()
     )
     return origins or None
-
-
-def is_browser_request(headers: Mapping[str, str]) -> bool:
-    """Sent by a browser: it has an `Origin` or any `Sec-Fetch-*` header."""
-    return any(name == "origin" or name.startswith("sec-fetch-") for name in headers)
 
 
 def _headers(scope: Scope) -> dict[str, str]:

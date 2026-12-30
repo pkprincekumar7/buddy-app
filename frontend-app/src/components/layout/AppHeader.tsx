@@ -91,8 +91,8 @@ export default function AppHeader({
   const [profileOpen, setProfileOpen] = useState(false);
   // The menu's Modal stays up while its panel fades out (lib/useModalExit).
   const profileShown = useModalExit(profileOpen);
-  // The Children group is for parents; admins have no children.
-  const isParent = isAuthenticated && user?.role === 'parent';
+  // Every signed-in account is a parent (docs/cognito-auth-plan.md 4.10): no roles.
+  const isParent = isAuthenticated;
   const kids = useChildren(isParent);
   const currentChild = kids.list.find(c => c.id === childId);
   const { deleteChild, deletingId } = useDeleteChild();
@@ -349,7 +349,7 @@ export default function AppHeader({
                             {profileName}
                           </Text>
                           <Text numberOfLines={1} style={DESC}>
-                            {isParent ? 'Parent · sees everything' : 'Admin'}
+                            Parent · sees everything
                           </Text>
                         </View>
                       </View>
@@ -397,7 +397,7 @@ export default function AppHeader({
                         label="Sign out"
                         onPress={() => {
                           setProfileOpen(false);
-                          void logout(true);
+                          void logout();
                         }}
                       />
                     </>

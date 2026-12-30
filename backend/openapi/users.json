@@ -42,66 +42,13 @@
         }
       }
     },
-    "/api/v1/users/profiles": {
-      "get": {
-        "tags": [
-          "profiles"
-        ],
-        "summary": "List Profile Names",
-        "description": "Names for a page of accounts, for the admin account list. Ids with no profile are left out. Admins only (`profiles:read:any`); audited with the ids.",
-        "operationId": "list_profile_names_api_v1_users_profiles_get",
-        "security": [
-          {
-            "APIKeyCookie": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "ids",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "1\u2013100 comma-separated user ids",
-              "title": "Ids"
-            },
-            "description": "1\u2013100 comma-separated user ids"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileNames"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/users/{user_id}/profile": {
       "get": {
         "tags": [
           "profiles"
         ],
         "summary": "Get Profile",
-        "description": "A user's names and address: your own (`me`), or anyone's with `profiles:read:any` and `?location=`.",
+        "description": "Your names and address (`{user_id}` = your id or `me`).",
         "operationId": "get_profile_api_v1_users__user_id__profile_get",
         "security": [
           {
@@ -122,25 +69,6 @@
               "title": "User Id"
             },
             "description": "The user's id, or `me` for your own"
-          },
-          {
-            "name": "location",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "pattern": "^[a-z0-9_-]{1,16}$"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own.",
-              "title": "Location"
-            },
-            "description": "The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own."
           }
         ],
         "responses": {
@@ -171,7 +99,7 @@
           "profiles"
         ],
         "summary": "Update Profile",
-        "description": "Change names and address. Each field sent is replaced; `null` clears an optional one. Admins (`profiles:write:any`) are audited with the changed field names.",
+        "description": "Change names and address. Each field sent is replaced; `null` clears an optional one.",
         "operationId": "update_profile_api_v1_users__user_id__profile_patch",
         "security": [
           {
@@ -192,25 +120,6 @@
               "title": "User Id"
             },
             "description": "The user's id, or `me` for your own"
-          },
-          {
-            "name": "location",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "pattern": "^[a-z0-9_-]{1,16}$"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own.",
-              "title": "Location"
-            },
-            "description": "The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own."
           }
         ],
         "requestBody": {
@@ -253,7 +162,7 @@
           "preferences"
         ],
         "summary": "Get Preferences",
-        "description": "App preferences: your own (`me`), or anyone's with `profiles:read:any` and `?location=`.",
+        "description": "Your app preferences (`{user_id}` = your id or `me`).",
         "operationId": "get_preferences_api_v1_users__user_id__preferences_get",
         "security": [
           {
@@ -274,25 +183,6 @@
               "title": "User Id"
             },
             "description": "The user's id, or `me` for your own"
-          },
-          {
-            "name": "location",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "pattern": "^[a-z0-9_-]{1,16}$"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own.",
-              "title": "Location"
-            },
-            "description": "The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own."
           }
         ],
         "responses": {
@@ -344,25 +234,6 @@
               "title": "User Id"
             },
             "description": "The user's id, or `me` for your own"
-          },
-          {
-            "name": "location",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "pattern": "^[a-z0-9_-]{1,16}$"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own.",
-              "title": "Location"
-            },
-            "description": "The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own."
           }
         ],
         "requestBody": {
@@ -398,10 +269,671 @@
           }
         }
       }
+    },
+    "/api/v1/users/me": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Get Me",
+        "description": "Your account: whether the first-run step is done, the consents you accepted and the versions now in force, your profile and preferences once you have them. Allowed before the first-run step.",
+        "operationId": "get_me_api_v1_users_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Delete Me",
+        "description": "Delete your account and all your data (4.9). The body repeats your sign-in email. You're signed out on every device at once; every service then deletes your data, and the account goes last. Safe to repeat. Allowed before the first-run step.",
+        "operationId": "delete_me_api_v1_users_me_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteMeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/onboarding": {
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Put Onboarding",
+        "description": "The first-run step (4.8): your country (in your sign-in location), name, address, that you're an adult and the children's parent or guardian, and the consents in force. Safe to repeat. Afterwards refresh your tokens: the new access token carries `onboarded`, which every other route needs.",
+        "operationId": "put_onboarding_api_v1_users_me_onboarding_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/email": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Change Email",
+        "description": "Change your sign-in email: Cognito sends a code to the new address, and the old one stays in use until it's verified (4.7).",
+        "operationId": "change_email_api_v1_users_me_email_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/email/verify": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Verify Email",
+        "description": "Verify the new email with the code Cognito sent; it becomes your sign-in email.",
+        "operationId": "verify_email_api_v1_users_me_email_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/signout-everywhere": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Signout Everywhere",
+        "description": "Sign out on every device: every refresh token is revoked (4.4). Access tokens already issued last until they expire.",
+        "operationId": "signout_everywhere_api_v1_users_me_signout_everywhere_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/mfa": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Get Mfa",
+        "description": "Your MFA: whether sign-in asks for a code sent to your email (phase 3). Passkeys are added on managed login's own page.",
+        "operationId": "get_mfa_api_v1_users_me_mfa_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaOut"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Set Mfa",
+        "description": "Turn the email code at sign-in on or off (AdminSetUserMFAPreference). On, it's your preferred second step.",
+        "operationId": "set_mfa_api_v1_users_me_mfa_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/export": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Export Me",
+        "description": "A copy of all your data, as one JSON file (4.6): your account, profile and consents, your sign-in record (never your password or passkeys), and every service's data about you and your children, with links to download their photos (valid for a short time). Allowed before the first-run step.",
+        "operationId": "export_me_api_v1_users_me_export_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountExport"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/consents/child_data": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Withdraw Child Data",
+        "description": "Withdraw your consent to the processing of your children's data (4.8). Your account stays; every child and all their data are deleted. You're back at the first-run step within 5 minutes, at your next token refresh; consenting again is that step again. Safe to repeat. Allowed before the first-run step.",
+        "operationId": "withdraw_child_data_api_v1_users_me_consents_child_data_delete",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
+      "AcceptedConsent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Accepted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "version",
+          "accepted_at"
+        ],
+        "title": "AcceptedConsent"
+      },
+      "Account": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "onboarded": {
+            "type": "boolean",
+            "title": "Onboarded"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "consents": {
+            "items": {
+              "$ref": "#/components/schemas/AcceptedConsent"
+            },
+            "type": "array",
+            "title": "Consents"
+          },
+          "consent_versions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Consent Versions"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preferences": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Preferences"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "location",
+          "email",
+          "onboarded",
+          "country_code",
+          "consents",
+          "consent_versions",
+          "profile",
+          "preferences"
+        ],
+        "title": "Account",
+        "description": "Your account: what the apps need at start-up to choose the first-run step or home."
+      },
+      "AccountExport": {
+        "properties": {
+          "exported_at": {
+            "type": "string",
+            "title": "Exported At"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "account": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Account"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "cognito": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Cognito"
+          },
+          "services": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ServiceExport"
+            },
+            "type": "object",
+            "title": "Services"
+          }
+        },
+        "type": "object",
+        "required": [
+          "exported_at",
+          "location",
+          "account",
+          "profile",
+          "cognito",
+          "services"
+        ],
+        "title": "AccountExport",
+        "description": "`GET /users/me/export`: everything Superpower holds about you, as one JSON document."
+      },
+      "CodeIn": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "CodeIn"
+      },
+      "Consent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "terms",
+              "privacy",
+              "child_data"
+            ],
+            "title": "Type"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "version"
+        ],
+        "title": "Consent"
+      },
+      "DeleteMeIn": {
+        "properties": {
+          "confirm_email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Confirm Email"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirm_email"
+        ],
+        "title": "DeleteMeIn",
+        "description": "`DELETE /users/me`: the account's sign-in email, typed again."
+      },
+      "EmailIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "EmailIn"
+      },
+      "EmailOut": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "EmailOut"
+      },
+      "ExportFile": {
+        "properties": {
+          "collection": {
+            "type": "string",
+            "title": "Collection"
+          },
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "collection",
+          "document_id",
+          "key",
+          "url"
+        ],
+        "title": "ExportFile",
+        "description": "A photo one of the exported documents names, with a link to download it."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -414,6 +946,134 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "MfaIn": {
+        "properties": {
+          "email": {
+            "type": "boolean",
+            "title": "Email"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "MfaIn",
+        "description": "`PUT /users/me/mfa`: whether sign-in asks for a code sent to your email."
+      },
+      "MfaOut": {
+        "properties": {
+          "email": {
+            "type": "boolean",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "MfaOut",
+        "description": "Your MFA (phase 3): `email`, whether sign-in asks for a code sent to your email."
+      },
+      "OnboardingIn": {
+        "properties": {
+          "country_code": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "title": "Country Code"
+          },
+          "first_name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "First Name"
+          },
+          "middle_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Middle Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "address_line_one": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Line One"
+          },
+          "address_line_two": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Line Two"
+          },
+          "address_line_three": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Line Three"
+          },
+          "adult_and_guardian": {
+            "type": "boolean",
+            "const": true,
+            "title": "Adult And Guardian"
+          },
+          "consents": {
+            "items": {
+              "$ref": "#/components/schemas/Consent"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Consents"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "country_code",
+          "first_name",
+          "adult_and_guardian",
+          "consents"
+        ],
+        "title": "OnboardingIn",
+        "description": "The first-run step (4.8): where you live, your name and address, and the consents."
       },
       "Preferences": {
         "properties": {
@@ -537,64 +1197,6 @@
         ],
         "title": "Profile"
       },
-      "ProfileName": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "first_name": {
-            "type": "string",
-            "title": "First Name"
-          },
-          "middle_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Middle Name"
-          },
-          "last_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Name"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "first_name",
-          "middle_name",
-          "last_name"
-        ],
-        "title": "ProfileName"
-      },
-      "ProfileNames": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ProfileName"
-            },
-            "type": "array",
-            "title": "Items"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "ProfileNames"
-      },
       "ProfilePatch": {
         "properties": {
           "first_name": {
@@ -676,6 +1278,40 @@
         "title": "ProfilePatch",
         "description": "Any subset of the fields: each one sent is replaced; `null` clears an optional one."
       },
+      "ServiceExport": {
+        "properties": {
+          "service": {
+            "type": "string",
+            "title": "Service"
+          },
+          "collections": {
+            "additionalProperties": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Collections"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ExportFile"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "service",
+          "collections",
+          "files"
+        ],
+        "title": "ServiceExport",
+        "description": "One service's part of an account export."
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -721,7 +1357,7 @@
       "APIKeyCookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "__Host-access_token"
+        "name": "__Host-access"
       },
       "HTTPBearer": {
         "type": "http",
@@ -733,6 +1369,10 @@
     {
       "name": "health",
       "description": "Service health"
+    },
+    {
+      "name": "account",
+      "description": "Your account, its first-run step and sign-in email"
     },
     {
       "name": "profiles",

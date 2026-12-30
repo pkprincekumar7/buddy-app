@@ -13,16 +13,16 @@ describe('afterSignIn', () => {
     ['another site', { from: '//evil.example/x' }],
     ['a full address', { from: 'https://evil.example/' }],
     ['a backslash trick', { from: '/\\evil.example' }],
-    ['a sign-in page', { from: '/Register' }],
+    ['the sign-in page', { from: '/Login' }],
   ])('falls back to Home for %s', (_, state) => {
     expect(afterSignIn(state, '/Home')).toBe('/Home');
   });
 });
 
 describe('isPublicAuthPath', () => {
-  it('is true only for the sign-in pages', () => {
+  it('is true only for the sign-in page', () => {
     expect(isPublicAuthPath('/Login')).toBe(true);
-    expect(isPublicAuthPath('/Register')).toBe(true);
+    expect(isPublicAuthPath('/Register')).toBe(false);
     expect(isPublicAuthPath('/Home')).toBe(false);
   });
 });

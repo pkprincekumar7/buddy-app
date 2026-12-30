@@ -1,0 +1,58 @@
+# AUTH-03: a first sign-in opens the first-run step (the account not onboarded). Its country
+# list holds only the signed-in location's countries; Continue asks for each statement, then
+# sends the step as entered, refreshes the session once (the token's onboarded claim) and opens
+# Home, ready for a first child.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: firstRun
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Welcome to Superpower
+    timeout: 30000
+# Signed in from Afghanistan, but the account's location is India's: the sign-in's country
+# isn't offered, so the picker starts empty, with India its only country.
+- runFlow:
+    file: ../../subflows/choose-country.yaml
+    env:
+      FIELD: firstrun-country
+      COUNTRY: India
+- tapOn:
+    id: firstrun-first_name
+- inputText: Test
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Welcome to Superpower
+- scrollUntilVisible:
+    element: Continue
+    direction: DOWN
+    timeout: 60000
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: Please confirm each statement to continue\.
+    timeout: 30000
+- tapOn: I am an adult, and the parent or guardian of the children I add\.
+- tapOn: I accept the terms of use\.
+- tapOn: I have read the privacy notice\.
+- tapOn: I agree to Superpower processing my child's details to give me its guidance\.
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: Start Your Journey
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PUT /users/me/onboarding
+      EXPECTED: '[{"country_code":"IN","first_name":"Test","middle_name":null,"last_name":null,"address_line_one":null,"address_line_two":null,"address_line_three":null,"adult_and_guardian":true,"consents":[{"type":"terms","version":"2026-12-28"},{"type":"privacy","version":"2026-12-28"},{"type":"child_data","version":"2026-12-28"}]}]'
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /auth/refresh
+      FIELD: path
+      EXPECTED: '["/auth/refresh"]'
+- runFlow: ../../subflows/finish.yaml

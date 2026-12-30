@@ -57,12 +57,70 @@ jobs:
             exit 1
           fi
 
+  # -------------------------------------------------------------------------
+  # The user pools built into the app (docs/cognito-auth-plan.md, decision 13.1
+  # item 3: built in), read from the identity stack's SSM parameters by
+  # scripts/mobile-pools.sh. A job of its own, so the AWS credentials it needs
+  # are never in a job that runs package code (the build job's yarn install and
+  # xcodebuild). None of the values is a secret.
+  # -------------------------------------------------------------------------
+  pools:
+    permissions:
+      contents: read
+      id-token: write
+    name: Read User Pools
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    outputs:
+      user_pools: ${{ steps.pools.outputs.user_pools }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate required variables
+        env:
+          APP_NAME: ${{ vars.APP_NAME }}
+          ROLE_ARN: ${{ vars.ROLE_ARN }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          missing=()
+          [[ -z "$APP_NAME" ]] && missing+=("APP_NAME (variable)")
+          [[ -z "$ROLE_ARN" ]] && missing+=("ROLE_ARN (variable)")
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "ERROR: Required GitHub environment variables are not set: ${missing[*]}"
+            echo "Add them to the '${ENVIRONMENT}' GitHub environment and re-run."
+            exit 1
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.ROLE_ARN }}
+          role-session-name: build-ios-ipa-pools-${{ inputs.environment }}
+          aws-region: us-east-1
+
+      - name: Read each location's user pool
+        id: pools
+        env:
+          APP_NAME: ${{ vars.APP_NAME }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          source scripts/mobile-pools.sh
+          user_pools=$(mobile_pools "$APP_NAME" "$ENVIRONMENT")
+          echo "user_pools=${user_pools}" >> "$GITHUB_OUTPUT"
+          echo "Pools built in: $(tr ';' '\n' <<<"$user_pools" | cut -d, -f1 | paste -sd' ' -)"
+
   build:
     permissions:
       contents: read
       id-token: write
     name: Build iOS IPA
-    needs: validate
+    needs: [validate, pools]
     # iOS builds MUST run on macOS — xcodebuild and codesign are Apple-only tools.
     # A fixed image, not macos-latest, and a pinned Xcode (DEVELOPER_DIR), not the
     # image's default: an image update can't change the build unannounced. Xcode
@@ -91,8 +149,6 @@ jobs:
         env:
           SUBDOMAIN:                       ${{ vars.SUBDOMAIN }}
           DOMAIN_NAME:                     ${{ vars.DOMAIN_NAME }}
-          GOOGLE_CLIENT_ID:                ${{ vars.GOOGLE_CLIENT_ID }}
-          IOS_CLIENT_ID:                   ${{ vars.IOS_CLIENT_ID }}
           ROLE_ARN:                        ${{ vars.ROLE_ARN }}
           ASSETS_BUCKET_NAME:             ${{ vars.ASSETS_BUCKET_NAME }}
           IOS_CERTIFICATE_P12_BASE64:      ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
@@ -103,8 +159,6 @@ jobs:
           missing=()
           [[ -z "$SUBDOMAIN"                       ]] && missing+=("SUBDOMAIN (variable)")
           [[ -z "$DOMAIN_NAME"                     ]] && missing+=("DOMAIN_NAME (variable)")
-          [[ -z "$GOOGLE_CLIENT_ID"                ]] && missing+=("GOOGLE_CLIENT_ID (variable)")
-          [[ -z "$IOS_CLIENT_ID"                   ]] && missing+=("IOS_CLIENT_ID (variable)")
           [[ -z "$ROLE_ARN"                        ]] && missing+=("ROLE_ARN (variable)")
           [[ -z "$ASSETS_BUCKET_NAME"             ]] && missing+=("ASSETS_BUCKET_NAME (variable)")
           [[ -z "$IOS_CERTIFICATE_P12_BASE64"      ]] && missing+=("IOS_CERTIFICATE_P12_BASE64")
@@ -163,17 +217,20 @@ jobs:
       - name: Write .env for react-native-config
         working-directory: frontend-app
         env:
-          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
-          IOS_CLIENT_ID:    ${{ vars.IOS_CLIENT_ID }}
+          USER_POOLS: ${{ needs.pools.outputs.user_pools }}
         run: |
           {
             echo "API_URL=https://${FQDN}"
             echo "CDN_BASE_URL=https://${FQDN}"
-            echo "GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}"
-            echo "IOS_CLIENT_ID=${IOS_CLIENT_ID}"
+            # Managed login: never LOCAL_SIGNIN, the dev-only password form.
+            echo "USER_POOLS=${USER_POOLS}"
           } > .env
-          echo "Written .env (secrets masked):"
+          echo "Written .env (values masked):"
           sed 's/=.*/=***/' .env
+          if grep -q '^LOCAL_SIGNIN=' .env; then
+            echo "::error::A release build never signs in with the dev-only password form."
+            exit 1
+          fi
 
       # -------------------------------------------------------------------------
       # CocoaPods — the cache saves pod install its downloads. Cache key covers

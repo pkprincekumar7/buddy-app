@@ -1,4 +1,4 @@
-"""The shared collections every event-using service keeps (docs/auth-users-split.md, 4.1, 7.3, 7.4).
+"""The shared collections every event-using service keeps (docs/backend-design.md, 4.1, 7.3, 7.4).
 
 - `outbox`: written in the same transaction as the change; the relay publishes it.
 - `tombstones`: a deleted child or user, so a late event or read-through can't recreate it.
@@ -194,7 +194,7 @@ async def delete_user_events(
         raise RuntimeError("delete_user_events must run inside the deletion's transaction")
     selector: Doc = {
         "location": location,
-        # Confirmations stay: ids only, and auth needs each one (a repeat confirms again).
+        # Confirmations stay: ids only, and users needs each one (a repeat confirms again).
         "event_type": {"$ne": "user.data_deleted"},
         "$or": [
             {"aggregate_id": {"$in": [user_id, *child_ids]}},

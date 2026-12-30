@@ -1,5 +1,8 @@
+/** The sign-in screen: the country picker that starts the managed login (lib/signIn.ts). */
+export const SIGN_IN_PATH = '/Login';
+
 /** Routes that are publicly accessible without authentication. */
-export const PUBLIC_AUTH_PATHS = ['/Login', '/Register'] as const;
+export const PUBLIC_AUTH_PATHS = [SIGN_IN_PATH] as const;
 
 export const isPublicAuthPath = (path: string): boolean =>
   (PUBLIC_AUTH_PATHS as readonly string[]).includes(path);

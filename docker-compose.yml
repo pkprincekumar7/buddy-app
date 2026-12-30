@@ -1,6 +1,7 @@
-# Stack: MongoDB + Valkey + the gateway + the services (auth, users, children, the circles and
-# shared, each with its worker) + static UI served by nginx (frontend image). MongoDB and Valkey
-# are the local stand-ins for Atlas and ElastiCache; automated tests use them too, never Atlas.
+# Stack: MongoDB + Valkey + the gateway + the services (users, children, the circles and
+# shared, each with its worker) + the dev-only sign-in + static UI served by nginx (frontend
+# image). MongoDB and Valkey are the local stand-ins for Atlas and ElastiCache; automated
+# tests use them too, never Atlas.
 #
 # Two modes, by env file (docs/getting-started.md, "Manual and test modes"):
 #   docker compose up -d                                       manual: .env's Atlas URIs and
@@ -10,12 +11,14 @@
 # Every default below is the test value, so a variable .env leaves out falls back to local,
 # never to Atlas or AWS.
 #
-# SNS, SQS and S3 come from Moto, the `moto` service (built from local/moto/Dockerfile:
-# Docker Desktop's org policy blocks the motoserver/moto image here). The services reach it
-# at http://moto:5000, the browser (presigned photo URLs) at http://localhost:5050. Moto
-# keeps everything in memory: `moto-setup` creates the topics, queues and buckets on every
-# `up`, and the services start only after it, so no event is published before the queues
-# exist.
+# SNS, SQS, S3, SES and Cognito come from Moto, the `moto` service (built from
+# local/moto/Dockerfile: Docker Desktop's org policy blocks the motoserver/moto image here).
+# The services reach it at http://moto:5000, the browser (presigned photo URLs) at
+# http://localhost:5050. Moto keeps everything in memory: `moto-setup` creates the topics,
+# queues, buckets and user pools on every `up`, and the services start only after it, so no
+# event is published before the queues exist. Signing in is the dev-only form
+# (`local-signin`, docs/cognito-auth-plan.md 6.3 mode 1), as a user made with
+# `python -m users.seed`; Moto's access tokens carry the uid claim the services need.
 # There is no separate "nginx" service: nginx runs inside the frontend container on port 80.
 #
 # UI:  http://localhost:${FRONTEND_PORT:-5173} → nginx proxies /api/* to the gateway
@@ -31,7 +34,6 @@ x-service-env: &service-env
   APP_NAME: superpower
   AWS_REGION: ap-south-1
   REDIS_URL: redis://valkey:6379
-  JWT_KEY_ID: ${JWT_KEY_ID:-key-v1}
   # The moto service (see the top of this file) for SNS, SQS and the rest.
   AWS_ENDPOINT_URL: ${LOCAL_MOTO_URL:-http://moto:5000}
   # S3 alone (common.uploads.s3_endpoint_url): Moto by default; set empty in .env, AWS's S3.
@@ -67,6 +69,9 @@ x-service: &service
   restart: unless-stopped
   volumes:
     - local_keys:/keys:ro
+    # The Moto pools' settings moto-setup writes (COGNITO_POOLS and the rest), sourced by
+    # each command (docs/cognito-auth-plan.md 6.3).
+    - local_cognito:/cognito:ro
     # The AWS profile's config: by default local/aws-test (an empty [default] profile, so
     # AWS_PROFILE resolves); in manual mode your ~/.aws, whose credentials file holds the
     # profile's access key. Read-only: nothing in a container writes to it.
@@ -159,25 +164,65 @@ services:
       - "${MOTO_PORT:-5050}:5000"
 
   # One-shot, on every `up`: the topics, queues (with their DLQs), filtered subscriptions
-  # and buckets in Moto (scripts/local-aws-setup.py). auth's image has boto3 and the event
-  # catalogue the script reads. Every service waits for it (x-service's depends_on). Moto
-  # forgets everything when it restarts: `docker compose up -d` runs this again.
+  # and buckets in Moto, and each location's user pool with its `local` app client, the
+  # deletion ledgers and SES (scripts/local-aws-setup.py). It writes the services' Cognito
+  # settings to /cognito/cognito.env (the local_cognito volume), which every command sources.
+  # users' image has boto3 and the event catalogue the script reads. Every service waits for
+  # it (x-service's depends_on). Moto forgets everything when it restarts: `docker compose
+  # up -d` runs this again, and Moto gives the pools the same ids (local/moto/Dockerfile).
   moto-setup:
-    image: superpower-auth:local  # built by `auth`
+    image: superpower-users:local  # built by `users`
     pull_policy: never
+    user: "0"  # writes into the fresh volume
     command: ["python", "/tools/local-aws-setup.py"]
     environment:
       LOCAL_MOTO_URL: http://moto:5000
+      COGNITO_JWKS_BASE_URL: http://moto:5000
+      COGNITO_ENV_FILE: /cognito/cognito.env
+      MAIL_DOMAIN: superpower.localhost
       UPLOADS_BUCKET_NAME: ${UPLOADS_BUCKET_NAME:-person-local-uploads-bucket-ap-south-1}
       ASSETS_BUCKET_NAME: ${ASSETS_BUCKET_NAME:-person-local-assets-bucket}
     volumes:
       - ./scripts/local-aws-setup.py:/tools/local-aws-setup.py:ro
+      - local_cognito:/cognito
     depends_on:
       moto:
         condition: service_healthy
     healthcheck:
       disable: true
     restart: "no"
+    networks:
+      - superpower_net
+
+  # The dev-only sign-in on Moto's pools (docs/cognito-auth-plan.md 6.3, mode 1): the
+  # gateway sends /auth/* here, where deployed it is the edge's token handler (5.1). Sign in
+  # at http://localhost:${GATEWAY_PORT:-8088}/auth/signin as a user made with users.seed
+  # (the command in docs/getting-started.md, which sources /cognito/cognito.env first); the
+  # cookies are the host's, so the app on ${FRONTEND_PORT:-5173} sends them too.
+  local-signin:
+    image: superpower-users:local  # built by `users`
+    pull_policy: never
+    command: ["/bin/sh", "-c", ". /cognito/cognito.env; exec python /tools/local_signin.py"]
+    environment:
+      APP_ENV: local
+      AWS_ENDPOINT_URL: http://moto:5000
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      LOCAL_SIGNIN_REDIRECT_URL: http://localhost:${FRONTEND_PORT:-5173}/
+      LOCAL_SIGNIN_GATEWAY_PORT: ${GATEWAY_PORT:-8088}
+    volumes:
+      - ./backend/tools/local_signin.py:/tools/local_signin.py:ro
+      - local_cognito:/cognito:ro
+    depends_on:
+      moto-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
     networks:
       - superpower_net
 
@@ -207,7 +252,6 @@ services:
       context: ./frontend
       args:
         VITE_API_URL: ${VITE_API_URL:-}
-        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     environment:
       # The local assets bucket (public app-assets/*): /app-assets/* is proxied to it, for
       # the web app and the phone app's CDN_BASE_URL. Empty: /app-assets/* is a 404.
@@ -234,23 +278,19 @@ services:
       start_period: 5s
 
   # ── The services ─────────────────────────────────────────────────────────────────────
-  # The gateway (port ${GATEWAY_PORT:-8088}) routes /api/v1/auth, /users, /children, the
-  # circles' paths (onboarding, personality, growth-areas, transform, observations) and
-  # shared's to them, as the ALB does.
-  # Before the first start: Moto running and `scripts/local-aws-setup.py` run (topics, queues,
-  # buckets), and EMAIL_HMAC_PEPPER set in .env. Each service has its own database and its own
-  # service-token key, made by local-keys into the local_keys volume (never the repository).
+  # The gateway (port ${GATEWAY_PORT:-8088}) routes /api/v1/users, /children, the circles'
+  # paths (onboarding, personality, growth-areas, transform, observations) and shared's to
+  # them, as the ALB does, and /auth/* to local-signin. Each service has its own database and
+  # its own service-token key, made by local-keys into the local_keys volume (never the
+  # repository).
 
-  # One-shot: the service-token keys and JWT_PUBLIC_KEYS (scripts/local-keys.py).
+  # One-shot: the service-token keys (scripts/local-keys.py).
   local-keys:
-    # auth's image (built by `auth`): it has the cryptography package the script needs.
-    image: superpower-auth:local
+    # users' image (built by `users`): it has the cryptography package the script needs.
+    image: superpower-users:local
     pull_policy: never
     user: "0"
     command: ["python", "/tools/local-keys.py"]
-    environment:
-      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?JWT_PRIVATE_KEY is required - see .env.example for how to generate it}
-      JWT_KEY_ID: ${JWT_KEY_ID:-key-v1}
     volumes:
       - ./scripts/local-keys.py:/tools/local-keys.py:ro
       - local_keys:/keys
@@ -260,41 +300,6 @@ services:
     networks:
       - superpower_net
 
-  auth:
-    image: superpower-auth:local
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
-      args:
-        SERVICE: auth
-    command: &serve-auth ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/auth.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m common.serve auth"]
-    environment: &auth-env
-      <<: *service-env
-      SERVICE_NAME: auth
-      MONGODB_DB_NAME: auth
-      MONGODB_URI: ${AUTH_MONGODB_URI:-mongodb://mongo:27017/?directConnection=true}
-      INTERNAL_SIGNING_KID: auth-local
-      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?JWT_PRIVATE_KEY is required - see .env.example for how to generate it}
-      EMAIL_HMAC_PEPPER: ${EMAIL_HMAC_PEPPER:-}
-      # For `python -m auth.seed` (the local allow-list), run in this container.
-      LOCAL_ALLOWED_EMAIL: ${LOCAL_ALLOWED_EMAIL:-}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      COOKIE_SECURE: "false"
-      COOKIE_SAMESITE: lax
-      # Every service that holds user data (common.deletion.PARTICIPANTS).
-      DELETION_PARTICIPANTS: users,children,onboarding,discover,grow,transform,release
-      EVENTS_TOPIC_ARN: arn:aws:sns:ap-south-1:123456789012:superpower-local-auth-events
-      EVENTS_QUEUE_URL: ${LOCAL_MOTO_URL:-http://moto:5000}/123456789012/superpower-local-auth-events
-    <<: *service
-
-  auth-worker:
-    image: superpower-auth:local  # built by `auth`
-    pull_policy: never
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/auth.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m auth.worker"]
-    environment: *auth-env
-    healthcheck: *worker-healthcheck
-    <<: *service
-
   users:
     image: superpower-users:local
     build:
@@ -302,21 +307,27 @@ services:
       dockerfile: backend/Dockerfile
       args:
         SERVICE: users
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/users.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m common.serve users"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/users.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m common.serve users"]
     environment: &users-env
       <<: *service-env
       SERVICE_NAME: users
       MONGODB_DB_NAME: users
       MONGODB_URI: ${USERS_MONGODB_URI:-mongodb://mongo:27017/?directConnection=true}
       INTERNAL_SIGNING_KID: users-local
+      # Every service that holds user data (common.deletion.PARTICIPANTS): users runs account
+      # deletion (docs/cognito-auth-plan.md 4.9).
+      DELETION_PARTICIPANTS: children,onboarding,discover,grow,transform,release
       EVENTS_TOPIC_ARN: arn:aws:sns:ap-south-1:123456789012:superpower-local-users-events
       EVENTS_QUEUE_URL: ${LOCAL_MOTO_URL:-http://moto:5000}/123456789012/superpower-local-users-events
+      # The inactivity warning (users/app/mailer.py), through Moto's SES: moto-setup verifies
+      # the domain. USER_POOL_IDS and DELETION_LEDGER_BUCKETS come from /cognito/cognito.env.
+      MAIL_FROM: Superpower <no-reply@superpower.localhost>
     <<: *service
 
   users-worker:
     image: superpower-users:local  # built by `users`
     pull_policy: never
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/users.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m users.worker"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/users.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m users.worker"]
     environment: *users-env
     healthcheck: *worker-healthcheck
     <<: *service
@@ -328,7 +339,7 @@ services:
       dockerfile: backend/Dockerfile
       args:
         SERVICE: children
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/children.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m common.serve children"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/children.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m common.serve children"]
     environment: &children-env
       <<: *service-env
       SERVICE_NAME: children
@@ -347,7 +358,7 @@ services:
   children-worker:
     image: superpower-children:local  # built by `children`
     pull_policy: never
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/children.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m children.worker"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/children.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m children.worker"]
     environment: *children-env
     healthcheck: *worker-healthcheck
     <<: *service
@@ -359,7 +370,7 @@ services:
       dockerfile: backend/Dockerfile
       args:
         SERVICE: onboarding
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/onboarding.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m common.serve onboarding"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/onboarding.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m common.serve onboarding"]
     environment: &onboarding-env
       <<: *service-env
       SERVICE_NAME: onboarding
@@ -373,7 +384,7 @@ services:
   onboarding-worker:
     image: superpower-onboarding:local  # built by `onboarding`
     pull_policy: never
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/onboarding.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m onboarding.worker"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/onboarding.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m onboarding.worker"]
     environment: *onboarding-env
     healthcheck: *worker-healthcheck
     <<: *service
@@ -385,7 +396,7 @@ services:
       dockerfile: backend/Dockerfile
       args:
         SERVICE: discover
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/discover.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m common.serve discover"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/discover.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m common.serve discover"]
     # Starts jobs; never calls an LLM, so no keys (as in AWS).
     environment: &discover-env
       <<: *service-env
@@ -401,7 +412,7 @@ services:
   discover-worker:
     image: superpower-discover:local  # built by `discover`
     pull_policy: never
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/discover.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m discover.worker"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/discover.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m discover.worker"]
     # The only discover runtime with LLM keys (8); from .env.
     environment:
       <<: *discover-env
@@ -422,7 +433,7 @@ services:
       dockerfile: backend/Dockerfile
       args:
         SERVICE: grow
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/grow.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m common.serve grow"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/grow.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m common.serve grow"]
     # Starts jobs; never calls an LLM, so no keys (as in AWS).
     environment: &grow-env
       <<: *service-env
@@ -438,7 +449,7 @@ services:
   grow-worker:
     image: superpower-grow:local  # built by `grow`
     pull_policy: never
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/grow.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m grow.worker"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/grow.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m grow.worker"]
     # The only grow runtime with LLM keys (8); from .env.
     environment:
       <<: *grow-env
@@ -459,7 +470,7 @@ services:
       dockerfile: backend/Dockerfile
       args:
         SERVICE: transform
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/transform.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m common.serve transform"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/transform.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m common.serve transform"]
     # Starts jobs; never calls an LLM, so no keys (as in AWS).
     environment: &transform-env
       <<: *service-env
@@ -480,7 +491,7 @@ services:
   transform-worker:
     image: superpower-transform:local  # built by `transform`
     pull_policy: never
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/transform.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m transform.worker"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/transform.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m transform.worker"]
     # The only transform runtime with LLM keys (8); from .env.
     environment:
       <<: *transform-env
@@ -501,7 +512,7 @@ services:
       dockerfile: backend/Dockerfile
       args:
         SERVICE: release
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/release.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m common.serve release"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/release.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m common.serve release"]
     # Starts jobs; never calls an LLM, so no keys (as in AWS).
     environment: &release-env
       <<: *service-env
@@ -517,7 +528,7 @@ services:
   release-worker:
     image: superpower-release:local  # built by `release`
     pull_policy: never
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/release.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m release.worker"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/release.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m release.worker"]
     # The only release runtime with LLM keys (8); from .env.
     environment:
       <<: *release-env
@@ -538,7 +549,7 @@ services:
       dockerfile: backend/Dockerfile
       args:
         SERVICE: shared
-    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/shared.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\" JWT_PUBLIC_KEYS=\"$$(cat /keys/jwt_public_keys.json)\"; exec python -m common.serve shared"]
+    command: ["/bin/sh", "-c", "export INTERNAL_SIGNING_KEY=\"$$(cat /keys/shared.pem)\" INTERNAL_PUBLIC_KEYS=\"$$(cat /keys/internal_public_keys.json)\"; . /cognito/cognito.env; exec python -m common.serve shared"]
     # Speech-to-text, the APK link and the build's health; no database of its own.
     environment:
       <<: *service-env
@@ -553,6 +564,8 @@ volumes:
     name: superpower_mongo_data
   local_keys:
     name: superpower_local_keys
+  local_cognito:
+    name: superpower_local_cognito
   valkey_data:
     name: superpower_valkey_data
 

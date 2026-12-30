@@ -1,4 +1,4 @@
-"""Test harnesses for services that publish or consume events (docs/auth-users-split.md, 7.4, 7.8).
+"""Test harnesses for services that publish or consume events (docs/backend-design.md, 7.4, 7.8).
 
 - `example_event(...)`: a valid event built from its schema's example.
 - `sns_envelope(...)`: the SQS message body SNS would deliver for an event and topic.

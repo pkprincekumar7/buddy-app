@@ -7,8 +7,9 @@ variable "aws_region" {
     error_message = "aws_region must be one of shared/routing.json's regions: ${join(", ", keys(jsondecode(file("${path.module}/../../shared/routing.json")).regions))}."
   }
 
-  # An environment in routing.json's served_from runs in that region only (prod until the
-  # Atlas Global Cluster: production-readiness review, DEC-01 A); nothing routes elsewhere.
+  # An environment in routing.json's served_from runs in that region only (stg and prod
+  # until their other regions' Atlas clusters are made: production-readiness review,
+  # DEC-01); nothing routes elsewhere.
   validation {
     condition     = lookup(lookup(jsondecode(file("${path.module}/../../shared/routing.json")), "served_from", {}), var.environment, var.aws_region) == var.aws_region
     error_message = "${var.environment} is served from one region only (shared/routing.json served_from, DEC-01): its backend can't be applied in ${var.aws_region}."
@@ -82,7 +83,7 @@ variable "nat_gateway_count" {
 }
 
 variable "origin_verify_secret" {
-  description = "Shared secret CloudFront attaches as the X-Origin-Verify header on every request to this ALB (see infra-live-edge's alb-backend origin custom_header). The listener rule in alb.tf rejects any request missing or mismatching it with a fixed 403, so traffic that reaches this ALB via the shared AWS CloudFront IP range but did not pass through this app's own CloudFront distribution — and therefore never hit the Lambda@Edge JWT check — is rejected before reaching ECS. Must equal infra-live-edge's origin_verify_secret; both are set from the same ORIGIN_VERIFY_SECRET GitHub Environment Secret. Rotate with origin_verify_secret_next below — see docs/infra-operations.md \"Rotating the origin-verify secret\"."
+  description = "Shared secret CloudFront attaches as the X-Origin-Verify header on every request to this ALB (see infra-live-edge's alb-backend origin custom_header). The listener rule in alb.tf rejects any request missing or mismatching it with a fixed 403, so traffic that reaches this ALB via the shared AWS CloudFront IP range but did not pass through this app's own CloudFront distribution — and therefore never hit the Lambda@Edge token check — is rejected before reaching ECS. Must equal infra-live-edge's origin_verify_secret; both are set from the same ORIGIN_VERIFY_SECRET GitHub Environment Secret. Rotate with origin_verify_secret_next below — see docs/infra-operations.md \"Rotating the origin-verify secret\"."
   type        = string
   sensitive   = true
 }
@@ -163,11 +164,10 @@ variable "elasticache_node_type" {
 
 variable "runtime_sizes" {
   description = <<-EOT
-    Task size and count per runtime tier (docs/auth-users-split.md, 15.3). Every
+    Task size and count per runtime tier (docs/backend-design.md, 15.3). Every
     runtime in services.tf uses one tier:
-      http              — the HTTP services except auth (users, children, the circles, shared)
-      auth              — auth's HTTP service (bcrypt makes it CPU-bound)
-      worker            — auth, users, children and onboarding workers
+      http              — the HTTP services (users, children, the circles, shared)
+      worker            — the users, children and onboarding workers
       generating-worker — discover, grow, transform and release workers (LLM jobs)
       collector         — the OpenTelemetry collector
     desired_count is the initial count (deploys and autoscaling own it after);
@@ -182,8 +182,8 @@ variable "runtime_sizes" {
   }))
 
   validation {
-    condition     = length(setsubtract(["http", "auth", "worker", "generating-worker", "collector"], keys(var.runtime_sizes))) == 0
-    error_message = "runtime_sizes needs every tier: http, auth, worker, generating-worker, collector."
+    condition     = length(setsubtract(["http", "worker", "generating-worker", "collector"], keys(var.runtime_sizes))) == 0
+    error_message = "runtime_sizes needs every tier: http, worker, generating-worker, collector."
   }
   validation {
     condition = alltrue([
@@ -214,7 +214,7 @@ variable "worker_spot" {
 }
 
 variable "mongodb_connection_budget" {
-  description = "MongoDB connections this region's tasks may open at most (TF-03, DB-02): the Atlas cluster's connection limit (M0: 500, M10: 1500, M20/M30: 3000), or 70% of it for headroom as prod does (DB-01), divided between the regions that share the cluster. Every Mongo runtime's peak task count (its max_capacity, or a deploy's surge if larger) times (mongodb_max_pool_size + 6 monitoring connections, 2 per replica-set member) must fit; the plan fails otherwise."
+  description = "MongoDB connections this region's tasks may open at most (TF-03, DB-02): the Atlas cluster's connection limit (M0: 500, M10: 1500, M20/M30: 3000), or 70% of it for headroom as prod does (DB-01), divided between the regions that share the cluster; a region with its own cluster can have its own in region_capacity. Every Mongo runtime's peak task count (its max_capacity, or a deploy's surge if larger) times (mongodb_max_pool_size + 6 monitoring connections, 2 per replica-set member) must fit; the plan fails otherwise."
   type        = number
 
   validation {
@@ -227,6 +227,45 @@ variable "mongodb_max_pool_size" {
   description = "MongoDB connections per task (MONGODB_MAX_POOL_SIZE). Every task's pool, plus its monitoring connections, counts toward the Atlas cluster's limit: mongodb_connection_budget checks the total (15.3, TF-03)."
   type        = number
   default     = 5
+}
+
+variable "region_capacity" {
+  description = <<-EOT
+    Per-region values in place of the environment's, keyed by AWS region (docs/cognito-auth-plan.md
+    2.3, option B: each region has its own Atlas cluster, so its connection budget follows its
+    own cluster's tier). A region listed here takes mongodb_connection_budget,
+    mongodb_max_pool_size and any tier's max_capacity from its entry; whatever the entry leaves
+    out, and every region not listed, uses the environment's values. Empty by default: an M10
+    per region fits the environment's budget as it stands.
+  EOT
+  type = map(object({
+    mongodb_connection_budget = optional(number)
+    mongodb_max_pool_size     = optional(number)
+    max_capacity              = optional(map(number), {})
+  }))
+  default = {}
+
+  validation {
+    condition     = length(setsubtract(keys(var.region_capacity), keys(jsondecode(file("${path.module}/../../shared/routing.json")).regions))) == 0
+    error_message = "region_capacity's keys must be shared/routing.json's regions."
+  }
+  validation {
+    condition = alltrue([
+      for r in values(var.region_capacity) : (
+        (r.mongodb_connection_budget == null ? true : r.mongodb_connection_budget >= 1)
+        && (r.mongodb_max_pool_size == null ? true : r.mongodb_max_pool_size >= 1)
+      )
+    ])
+    error_message = "region_capacity: mongodb_connection_budget and mongodb_max_pool_size must be positive."
+  }
+  validation {
+    condition = alltrue(flatten([
+      for r in values(var.region_capacity) : [
+        for tier, n in r.max_capacity : contains(keys(var.runtime_sizes), tier) && n >= var.runtime_sizes[tier].desired_count
+      ]
+    ]))
+    error_message = "region_capacity: each max_capacity names a runtime_sizes tier and is at least that tier's desired_count."
+  }
 }
 
 variable "enable_execute_command" {
@@ -262,22 +301,6 @@ variable "llm_timeout_seconds" {
 
 variable "llm_hourly_limit" {
   type = number
-}
-
-variable "jwt_key_id" {
-  description = "JWT key ID (kid header claim) the backend signs with — must be a key in the JWT_PUBLIC_KEYS map that both the Lambda@Edge validator and the backend verify against. Update during key rotation."
-  type        = string
-  default     = "key-v1"
-}
-
-variable "jwt_public_keys" {
-  description = "Map of JWT key ID → RSA public key PEM, from the same JWT_PUBLIC_KEYS GitHub Environment Variable the edge uses (APP-02). Every service but auth has no private key and verifies tokens with these keys only, so it must include jwt_key_id's key; outgoing keys stay listed during a rotation. Public keys only — not a secret."
-  type        = map(string)
-
-  validation {
-    condition     = contains(keys(var.jwt_public_keys), var.jwt_key_id)
-    error_message = "jwt_public_keys (the JWT_PUBLIC_KEYS variable) must contain the current signing key, jwt_key_id — every service but auth verifies with these keys only. See docs/jwt-keys.md."
-  }
 }
 
 # -- Photo URLs (EDGE-05) -------------------------------------------------------

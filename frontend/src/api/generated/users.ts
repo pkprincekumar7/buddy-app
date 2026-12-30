@@ -22,26 +22,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/profiles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Profile Names
-         * @description Names for a page of accounts, for the admin account list. Ids with no profile are left out. Admins only (`profiles:read:any`); audited with the ids.
-         */
-        get: operations["list_profile_names_api_v1_users_profiles_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/users/{user_id}/profile": {
         parameters: {
             query?: never;
@@ -51,7 +31,7 @@ export interface paths {
         };
         /**
          * Get Profile
-         * @description A user's names and address: your own (`me`), or anyone's with `profiles:read:any` and `?location=`.
+         * @description Your names and address (`{user_id}` = your id or `me`).
          */
         get: operations["get_profile_api_v1_users__user_id__profile_get"];
         put?: never;
@@ -61,7 +41,7 @@ export interface paths {
         head?: never;
         /**
          * Update Profile
-         * @description Change names and address. Each field sent is replaced; `null` clears an optional one. Admins (`profiles:write:any`) are audited with the changed field names.
+         * @description Change names and address. Each field sent is replaced; `null` clears an optional one.
          */
         patch: operations["update_profile_api_v1_users__user_id__profile_patch"];
         trace?: never;
@@ -75,7 +55,7 @@ export interface paths {
         };
         /**
          * Get Preferences
-         * @description App preferences: your own (`me`), or anyone's with `profiles:read:any` and `?location=`.
+         * @description Your app preferences (`{user_id}` = your id or `me`).
          */
         get: operations["get_preferences_api_v1_users__user_id__preferences_get"];
         put?: never;
@@ -90,14 +70,334 @@ export interface paths {
         patch: operations["update_preferences_api_v1_users__user_id__preferences_patch"];
         trace?: never;
     };
+    "/api/v1/users/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Me
+         * @description Your account: whether the first-run step is done, the consents you accepted and the versions now in force, your profile and preferences once you have them. Allowed before the first-run step.
+         */
+        get: operations["get_me_api_v1_users_me_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Me
+         * @description Delete your account and all your data (4.9). The body repeats your sign-in email. You're signed out on every device at once; every service then deletes your data, and the account goes last. Safe to repeat. Allowed before the first-run step.
+         */
+        delete: operations["delete_me_api_v1_users_me_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Onboarding
+         * @description The first-run step (4.8): your country (in your sign-in location), name, address, that you're an adult and the children's parent or guardian, and the consents in force. Safe to repeat. Afterwards refresh your tokens: the new access token carries `onboarded`, which every other route needs.
+         */
+        put: operations["put_onboarding_api_v1_users_me_onboarding_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Email
+         * @description Change your sign-in email: Cognito sends a code to the new address, and the old one stays in use until it's verified (4.7).
+         */
+        post: operations["change_email_api_v1_users_me_email_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify Email
+         * @description Verify the new email with the code Cognito sent; it becomes your sign-in email.
+         */
+        post: operations["verify_email_api_v1_users_me_email_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/signout-everywhere": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signout Everywhere
+         * @description Sign out on every device: every refresh token is revoked (4.4). Access tokens already issued last until they expire.
+         */
+        post: operations["signout_everywhere_api_v1_users_me_signout_everywhere_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Mfa
+         * @description Your MFA: whether sign-in asks for a code sent to your email (phase 3). Passkeys are added on managed login's own page.
+         */
+        get: operations["get_mfa_api_v1_users_me_mfa_get"];
+        /**
+         * Set Mfa
+         * @description Turn the email code at sign-in on or off (AdminSetUserMFAPreference). On, it's your preferred second step.
+         */
+        put: operations["set_mfa_api_v1_users_me_mfa_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Me
+         * @description A copy of all your data, as one JSON file (4.6): your account, profile and consents, your sign-in record (never your password or passkeys), and every service's data about you and your children, with links to download their photos (valid for a short time). Allowed before the first-run step.
+         */
+        get: operations["export_me_api_v1_users_me_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/consents/child_data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw Child Data
+         * @description Withdraw your consent to the processing of your children's data (4.8). Your account stays; every child and all their data are deleted. You're back at the first-run step within 5 minutes, at your next token refresh; consenting again is that step again. Safe to repeat. Allowed before the first-run step.
+         */
+        delete: operations["withdraw_child_data_api_v1_users_me_consents_child_data_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptedConsent */
+        AcceptedConsent: {
+            /** Type */
+            type: string;
+            /** Version */
+            version: string;
+            /**
+             * Accepted At
+             * Format: date-time
+             */
+            accepted_at: string;
+        };
+        /**
+         * Account
+         * @description Your account: what the apps need at start-up to choose the first-run step or home.
+         */
+        Account: {
+            /** Id */
+            id: string;
+            /** Location */
+            location: string;
+            /** Email */
+            email: string;
+            /** Onboarded */
+            onboarded: boolean;
+            /** Country Code */
+            country_code: string | null;
+            /** Consents */
+            consents: components["schemas"]["AcceptedConsent"][];
+            /** Consent Versions */
+            consent_versions: {
+                [key: string]: string;
+            };
+            profile: components["schemas"]["Profile"] | null;
+            preferences: components["schemas"]["Preferences"] | null;
+        };
+        /**
+         * AccountExport
+         * @description `GET /users/me/export`: everything Superpower holds about you, as one JSON document.
+         */
+        AccountExport: {
+            /** Exported At */
+            exported_at: string;
+            /** Location */
+            location: string;
+            /** Account */
+            account: {
+                [key: string]: unknown;
+            };
+            /** Profile */
+            profile: {
+                [key: string]: unknown;
+            } | null;
+            /** Cognito */
+            cognito: {
+                [key: string]: unknown;
+            };
+            /** Services */
+            services: {
+                [key: string]: components["schemas"]["ServiceExport"];
+            };
+        };
+        /** CodeIn */
+        CodeIn: {
+            /** Code */
+            code: string;
+        };
+        /** Consent */
+        Consent: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "terms" | "privacy" | "child_data";
+            /** Version */
+            version: string;
+        };
+        /**
+         * DeleteMeIn
+         * @description `DELETE /users/me`: the account's sign-in email, typed again.
+         */
+        DeleteMeIn: {
+            /** Confirm Email */
+            confirm_email: string;
+        };
+        /** EmailIn */
+        EmailIn: {
+            /** Email */
+            email: string;
+        };
+        /** EmailOut */
+        EmailOut: {
+            /** Email */
+            email: string;
+        };
+        /**
+         * ExportFile
+         * @description A photo one of the exported documents names, with a link to download it.
+         */
+        ExportFile: {
+            /** Collection */
+            collection: string;
+            /** Document Id */
+            document_id: string;
+            /** Key */
+            key: string;
+            /** Url */
+            url: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * MfaIn
+         * @description `PUT /users/me/mfa`: whether sign-in asks for a code sent to your email.
+         */
+        MfaIn: {
+            /** Email */
+            email: boolean;
+        };
+        /**
+         * MfaOut
+         * @description Your MFA (phase 3): `email`, whether sign-in asks for a code sent to your email.
+         */
+        MfaOut: {
+            /** Email */
+            email: boolean;
+        };
+        /**
+         * OnboardingIn
+         * @description The first-run step (4.8): where you live, your name and address, and the consents.
+         */
+        OnboardingIn: {
+            /** Country Code */
+            country_code: string;
+            /** First Name */
+            first_name: string;
+            /** Middle Name */
+            middle_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            /** Address Line One */
+            address_line_one?: string | null;
+            /** Address Line Two */
+            address_line_two?: string | null;
+            /** Address Line Three */
+            address_line_three?: string | null;
+            /**
+             * Adult And Guardian
+             * @constant
+             */
+            adult_and_guardian: true;
+            /** Consents */
+            consents: components["schemas"]["Consent"][];
         };
         /** Preferences */
         Preferences: {
@@ -138,22 +438,6 @@ export interface components {
              */
             updated_at: string;
         };
-        /** ProfileName */
-        ProfileName: {
-            /** Id */
-            id: string;
-            /** First Name */
-            first_name: string;
-            /** Middle Name */
-            middle_name: string | null;
-            /** Last Name */
-            last_name: string | null;
-        };
-        /** ProfileNames */
-        ProfileNames: {
-            /** Items */
-            items: components["schemas"]["ProfileName"][];
-        };
         /**
          * ProfilePatch
          * @description Any subset of the fields: each one sent is replaced; `null` clears an optional one.
@@ -171,6 +455,22 @@ export interface components {
             address_line_two?: string | null;
             /** Address Line Three */
             address_line_three?: string | null;
+        };
+        /**
+         * ServiceExport
+         * @description One service's part of an account export.
+         */
+        ServiceExport: {
+            /** Service */
+            service: string;
+            /** Collections */
+            collections: {
+                [key: string]: {
+                    [key: string]: unknown;
+                }[];
+            };
+            /** Files */
+            files: components["schemas"]["ExportFile"][];
         };
         /** ValidationError */
         ValidationError: {
@@ -216,44 +516,9 @@ export interface operations {
             };
         };
     };
-    list_profile_names_api_v1_users_profiles_get: {
-        parameters: {
-            query: {
-                /** @description 1–100 comma-separated user ids */
-                ids: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProfileNames"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_profile_api_v1_users__user_id__profile_get: {
         parameters: {
-            query?: {
-                /** @description The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own. */
-                location?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The user's id, or `me` for your own */
@@ -285,10 +550,7 @@ export interface operations {
     };
     update_profile_api_v1_users__user_id__profile_patch: {
         parameters: {
-            query?: {
-                /** @description The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own. */
-                location?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The user's id, or `me` for your own */
@@ -324,10 +586,7 @@ export interface operations {
     };
     get_preferences_api_v1_users__user_id__preferences_get: {
         parameters: {
-            query?: {
-                /** @description The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own. */
-                location?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The user's id, or `me` for your own */
@@ -359,10 +618,7 @@ export interface operations {
     };
     update_preferences_api_v1_users__user_id__preferences_patch: {
         parameters: {
-            query?: {
-                /** @description The owner's location, from the account listing. Required when an admin reads or changes someone else's data; ignored for your own. */
-                location?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The user's id, or `me` for your own */
@@ -392,6 +648,269 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_me_api_v1_users_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+        };
+    };
+    delete_me_api_v1_users_me_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteMeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_onboarding_api_v1_users_me_onboarding_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_email_api_v1_users_me_email_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_email_api_v1_users_me_email_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signout_everywhere_api_v1_users_me_signout_everywhere_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_mfa_api_v1_users_me_mfa_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaOut"];
+                };
+            };
+        };
+    };
+    set_mfa_api_v1_users_me_mfa_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_me_api_v1_users_me_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountExport"];
+                };
+            };
+        };
+    };
+    withdraw_child_data_api_v1_users_me_consents_child_data_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

@@ -147,7 +147,7 @@ variable "load_balancer" {
 }
 
 variable "internal_port" {
-  description = "A second container port for internal traffic, reached through Cloud Map rather than the ALB: 8001 for a service's /internal/* API, 4318 for the OpenTelemetry collector (docs/auth-users-split.md, 13.2, 15.5). Null for none."
+  description = "A second container port for internal traffic, reached through Cloud Map rather than the ALB: 8001 for a service's /internal/* API, 4318 for the OpenTelemetry collector (docs/backend-design.md, 13.2, 15.5). Null for none."
   type        = number
   default     = null
 

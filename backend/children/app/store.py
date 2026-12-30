@@ -1,4 +1,4 @@
-"""`children.children`: one document per child (docs/auth-users-split.md, 12.1, 14).
+"""`children.children`: one document per child (docs/backend-design.md, 12.1, 14).
 
 The child's `_id` is its id everywhere; `user_id` is the parent's, and `location` the
 parent's, copied at create and immutable (the future shard key `{location, _id}`). A

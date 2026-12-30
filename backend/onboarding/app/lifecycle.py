@@ -1,4 +1,4 @@
-"""What the onboarding worker does with others' events (docs/auth-users-split.md, 7.4, 7.7, 10).
+"""What the onboarding worker does with others' events (docs/backend-design.md, 7.4, 7.7, 10).
 
 - **`child.changed`:** the `child_access` copy, as a version-checked upsert. A duplicate or
   older event changes nothing, and a tombstone for the child or its user drops it.

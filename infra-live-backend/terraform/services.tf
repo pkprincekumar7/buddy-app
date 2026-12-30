@@ -1,10 +1,10 @@
 # ---------------------------------------------------------------------------
-# ECS runtimes — THE place to add a backend service (docs/auth-users-split.md, 15.2)
+# ECS runtimes — THE place to add a backend service (docs/backend-design.md, 15.2)
 #
 # The split's services: each has an HTTP runtime (public API on 8000, internal
 # API on 8001 through Cloud Map) and, except shared, a worker (outbox relay,
 # event consumer, and for the generating circles the LLM job worker). Plus the
-# shared OpenTelemetry collector (15.5). 17 runtimes + 1 collector.
+# shared OpenTelemetry collector (15.5). 15 runtimes + 1 collector.
 #
 # From local.services, every runtime gets:
 #   - an ECS service + task definition, autoscaling and alarms (ecs.tf →
@@ -33,7 +33,7 @@
 
 locals {
   # Order is deploy order (the ecs_services list and the workflows' help text).
-  split_services      = ["auth", "users", "children", "onboarding", "discover", "grow", "transform", "release", "shared"]
+  split_services      = ["users", "children", "onboarding", "discover", "grow", "transform", "release", "shared"]
   generating_services = ["discover", "grow", "transform", "release"]
   # Services whose /internal/* API others call (13.2); shared has none.
   internal_services = [for s in local.split_services : s if s != "shared"]
@@ -53,7 +53,7 @@ locals {
   runtime_tier = {
     for k, r in local.runtime_kinds : k => (
       r.kind == "collector" ? "collector" :
-      r.kind == "http" ? (r.service == "auth" ? "auth" : "http") :
+      r.kind == "http" ? "http" :
       contains(local.generating_services, r.service) ? "generating-worker" : "worker"
     )
   }
@@ -68,7 +68,7 @@ locals {
       { name = "APP_ENV", value = var.environment },
       { name = "AWS_REGION", value = var.aws_region },
       { name = "MONGODB_DB_NAME", value = s },
-      { name = "MONGODB_MAX_POOL_SIZE", value = tostring(var.mongodb_max_pool_size) },
+      { name = "MONGODB_MAX_POOL_SIZE", value = tostring(local.mongodb_max_pool_size) },
       # IAM authentication (9.3): the client signs in as this user with a token from its task role.
       { name = "REDIS_URL", value = "rediss://${module.redis.primary_endpoint_address}:6379" },
       { name = "REDIS_USERNAME", value = module.redis.rbac_user_names[s] },
@@ -86,13 +86,12 @@ locals {
     ]
   }
 
-  # Token verification (9.2): every HTTP service and worker that checks users.
-  jwt_environment = [
-    { name = "JWT_KEY_ID", value = var.jwt_key_id },
-    { name = "JWT_PUBLIC_KEYS", value = jsonencode(var.jwt_public_keys) },
-    # Must equal what infra-live-edge builds the Lambda@Edge validator with.
-    { name = "JWT_ISSUER", value = "${var.app_name}-${var.environment}" },
-    { name = "JWT_AUDIENCE", value = "${var.app_name}-api" },
+  # Token verification (common.cognito, docs/cognito-auth-plan.md 5): every location's pool
+  # and app clients, from the identity stack (identity.tf); common.cognito refuses a location
+  # this region doesn't serve (403 location_not_served).
+  cognito_environment = [
+    { name = "COGNITO_POOLS", value = jsonencode(local.cognito_issuers) },
+    { name = "COGNITO_CLIENT_IDS", value = jsonencode(local.cognito_client_ids) },
   ]
 
   # The ALB closes idle connections first: uvicorn keeps them 5 s longer, so the ALB never
@@ -119,23 +118,31 @@ locals {
     { name = "UPLOADS_URL_TTL_SECONDS", value = tostring(var.uploads_url_ttl_seconds) },
   ]
 
-  # Who must confirm an account deletion (10.3): all seven of common.deletion.PARTICIPANTS,
-  # now that each is built.
-  deletion_participants = ["users", "children", "onboarding", "discover", "grow", "transform", "release"]
+  # Who must confirm an account deletion, which users runs (docs/cognito-auth-plan.md 4.9):
+  # all six of common.deletion.PARTICIPANTS. users' HTTP runtime starts deletions and its
+  # worker finishes them, so both get it.
+  deletion_participants = ["children", "onboarding", "discover", "grow", "transform", "release"]
   deletion_environment  = [{ name = "DELETION_PARTICIPANTS", value = join(",", local.deletion_participants) }]
+  # The inactive-account warning's sender (users.app.mailer, section 15 of the plan): the
+  # address infra-live-identity verifies in SES for the pools. Both runtimes read it, since
+  # stg and prod refuse to start without it (unsafe_settings).
+  # The admin calls go to each location's pool (users.app.identity) and deletion writes each
+  # pool region's ledger (users.app.ledger), both from the identity stack (identity.tf).
+  users_environment = concat(local.deletion_environment, [
+    { name = "MAIL_FROM", value = "Superpower <${local.mail_from_address}>" },
+    { name = "USER_POOL_IDS", value = jsonencode(local.user_pool_ids) },
+    { name = "DELETION_LEDGER_BUCKETS", value = jsonencode(local.deletion_ledger_buckets) },
+  ])
 
   # Per service, extra environment for its HTTP runtime and its worker.
   service_http_environment = {
-    auth = concat([
-      { name = "COOKIE_SECURE", value = "true" },
-      { name = "COOKIE_SAMESITE", value = "lax" },
-    ], local.deletion_environment)
+    users     = local.users_environment
     children  = local.uploads_environment
     transform = local.uploads_environment
     shared    = [{ name = "ASSETS_BUCKET_NAME", value = var.assets_bucket_name }]
   }
   service_worker_environment = {
-    auth      = local.deletion_environment
+    users     = local.users_environment
     children  = local.uploads_environment
     transform = local.uploads_environment
   }
@@ -145,7 +152,6 @@ locals {
   # Keys of each service's secret JSON. LLM keys are injected only into the
   # generating workers and shared (speech-to-text) (8).
   secret_keys = {
-    auth       = ["MONGODB_URI", "JWT_PRIVATE_KEY", "GOOGLE_CLIENT_ID", "EMAIL_HMAC_PEPPER"]
     users      = ["MONGODB_URI"]
     children   = ["MONGODB_URI"]
     onboarding = ["MONGODB_URI"]
@@ -246,6 +252,10 @@ locals {
       contains(keys(local.uploads_policy), coalesce(r.service, "-")) ? { s3-uploads = local.uploads_policy[r.service] } : {},
       r.kind == "worker" ? { events = local.events_policy[r.service] } : {},
       contains(local.generating_services, coalesce(r.service, "-")) ? { generation-switch = local.generation_switch_policy } : {},
+      # Cognito, the deletion ledgers and SES (identity.tf).
+      r.service == "users" ? { cognito = local.users_cognito_policy } : {},
+      r.service == "users" ? { deletion-ledger = local.users_ledger_policy } : {},
+      r.service == "users" ? { ses = local.users_ses_policy } : {},
       r.service == "shared" ? {
         # The APK download link (13.3): the assets bucket's Android prefix only. It reads
         # latest.json (APP-11 f); ListBucket stays so a missing one is NoSuchKey (no build
@@ -362,7 +372,7 @@ locals {
       memory        = var.runtime_sizes[local.runtime_tier[k]].memory
       desired_count = var.runtime_sizes[local.runtime_tier[k]].desired_count
       min_capacity  = var.runtime_sizes[local.runtime_tier[k]].min_capacity
-      max_capacity  = var.runtime_sizes[local.runtime_tier[k]].max_capacity
+      max_capacity  = local.max_capacity[local.runtime_tier[k]]
 
       # A deploy starts at most half as many tasks again where that is at least one task
       # (desired count 2+), else one more (TF-03). The first apply's desired count is the
@@ -381,7 +391,7 @@ locals {
         { name = "AOT_CONFIG_CONTENT", value = local.otel_collector_config },
         ] : concat(
         local.base_environment[r.service],
-        local.jwt_environment,
+        local.cognito_environment,
         r.kind == "http" ? local.http_environment : [],
         r.kind == "http" ? lookup(local.service_http_environment, r.service, []) : lookup(local.service_worker_environment, r.service, []),
         contains(local.generating_services, r.service) ? local.llm_environment : [],
@@ -442,7 +452,7 @@ locals {
     if s.kind != "collector"
   }
   mongo_peak_connections = sum([
-    for k, n in local.mongo_peak_tasks : n * (var.mongodb_max_pool_size + local.mongo_monitoring_connections_per_task)
+    for k, n in local.mongo_peak_tasks : n * (local.mongodb_max_pool_size + local.mongo_monitoring_connections_per_task)
   ])
 
   # What the deploy / restart / promote workflows read from SSM, in deploy order.

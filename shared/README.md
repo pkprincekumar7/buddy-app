@@ -1,7 +1,7 @@
-# `shared/routing.json` — country → location → region → zone
+# `shared/routing.json` — country → location → region
 
-The **single source of truth** for where every user is served from and (once on an Atlas Global
-Cluster) where their data is stored. Edit only this file; everything else is derived from it.
+The **single source of truth** for where every user is served from and (once each region has its
+own Atlas cluster, `GLOBAL_ROUTING_MONGO.md` 9) where their data is stored. Edit only this file; everything else is derived from it.
 
 ```bash
 node scripts/sync-routing.mjs          # regenerate the code copies after editing
@@ -12,10 +12,10 @@ node scripts/sync-routing.mjs --check  # what CI runs — fails if a copy is sta
 
 | Key | Meaning |
 |---|---|
-| `regions` | AWS region → `atlas_zone` (zone name on the Global Cluster) and the `locations` it serves. Each location belongs to exactly one region |
+| `regions` | AWS region → the `locations` it serves (and whose data its Atlas cluster holds). Each location belongs to exactly one region |
 | `countries` | Every country/territory a user can register from: ISO-3166-1 alpha-2 `code`, display `label`, assigned `location` |
 | `blocked_countries` | Never served — not offered, refused at registration, geo-blocked at the WAF |
-| `served_from` | Environment → the one region that serves **every** location there, e.g. `{"prod": "ap-south-1"}` (DEC-01). The edge routes every location to it, its workers handle every location, and Terraform refuses that environment's backend in any other region. Accounts keep their own `location`, so the data stays ready for the Global Cluster. Environments not listed route by `regions` |
+| `served_from` | Environment → the one region that serves **every** location there, e.g. `{"prod": "ap-south-1"}` (DEC-01). The edge routes every location to it, its workers handle every location, and Terraform refuses that environment's backend in any other region. Accounts keep their own `location`, so their data can move to their own region's cluster later. Environments not listed route by `regions` |
 
 The script validates the file before generating anything: well-formed and unique codes, every
 country's location belongs to a region, every location has at least one country, no country is
@@ -25,12 +25,11 @@ both mapped and blocked, and labels are safe to embed in code.
 
 | Consumer | How | Uses |
 |---|---|---|
-| `backend/common/regions_data.py` | **Generated** (committed) | Region → locations and Atlas zones, for the new services' workers, relays and token checks (`common/regions.py`) |
-| `backend/auth/countries_data.py` | **Generated** (committed) | Country → location and the blocked list, for registration in the auth service (`auth/countries.py`) |
+| `backend/common/regions_data.py` | **Generated** (committed) | Region → locations and `served_from`, for the services' workers, relays and token checks (`common/regions.py`) |
+| `backend/users/app/countries_data.py` | **Generated** (committed) | Country → location and the blocked list, for the first-run step in the users service (`users/app/countries.py`) |
 | `frontend/src/lib/countries.ts`, `frontend-app/src/lib/countries.ts` | **Generated** (committed) | Country selector |
-| `frontend/src/lib/locationHint.ts`, `frontend-app/src/lib/locationHint.ts` | **Generated** (committed) | `X-Client-Location` registration hint |
+| `frontend/src/lib/locationHint.ts`, `frontend-app/src/lib/locationHint.ts` | **Generated** (committed) | The location hint before sign-in |
 | `infra-live-edge/terraform/routing.tf` | **Read directly** (`jsondecode(file(...))`) | Lambda@Edge API routing, WAF geo-block list |
-| `backend/tools/atlas_zone_ranges.py` | Via `common/regions.py` | Atlas zone ranges for the Global Cluster |
 
 Generated files are committed (not built on the fly) because the web frontend's Docker build
 and the mobile app's Metro bundler can only see their own folders. Don't edit them by hand — the
@@ -74,9 +73,9 @@ These groupings are engineering defaults, not legal advice.
 
 | Change | Steps |
 |---|---|
-| Add/move a country | Edit `countries`, run the sync, commit. Deploy backend + frontends together. **Existing accounts keep their location** — moving them is a data migration (on a sharded cluster their documents change zone) |
-| New location on an existing region | Add it to that region's `locations` and assign countries to it; sync; apply the edge Terraform; on a Global Cluster, add its zone ranges (`backend/tools/atlas_zone_ranges.py`) |
-| New AWS region | Add it under `regions` (with its `atlas_zone`); sync, commit; deploy the backend there; add it to the edge's `backend_regions` (the bootstrap region for login is the edge workflow's `bootstrap_region` input; `auto` = first of `backend_regions`, a named region must be in `backend_regions`); on a Global Cluster, add the zone |
+| Add/move a country | Edit `countries`, run the sync, commit. Deploy backend + frontends together. **Existing accounts keep their location** — moving them is a data migration (their documents change region's cluster) |
+| New location on an existing region | Add it to that region's `locations` and assign countries to it; sync; apply the edge Terraform; its data goes in that region's cluster with no Atlas change |
+| New AWS region | Add it under `regions`; sync, commit; make its Atlas cluster and its `MONGODB_URIS` entry (`GLOBAL_ROUTING_MONGO_ATLAS.md`); deploy the backend there; add it to the edge's `backend_regions` (the bootstrap region for login is the edge workflow's `bootstrap_region` input; `auto` = first of `backend_regions`, a named region must be in `backend_regions`) |
 | Block/unblock a country | Edit `blocked_countries` (and remove/add it in `countries`); sync; deploy backend + frontends; apply the edge Terraform (WAF) |
 
 The mobile app's copy only updates when users install a new app release.
@@ -88,7 +87,7 @@ it. `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if `s
 
 # `shared/service-routes.json` — public API path → service
 
-Which service owns each public API path, in ALB priority order (docs/auth-users-split.md, 13.1).
+Which service owns each public API path, in ALB priority order (docs/backend-design.md, 13.1).
 Patterns use the ALB's syntax (`*` matches any characters, including `/`); a rule with
 `"built": false` is listed but not routed yet.
 

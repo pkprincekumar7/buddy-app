@@ -1,4 +1,4 @@
-"""The observation patterns (docs/auth-users-split.md, 8, 12.1).
+"""The observation patterns (docs/backend-design.md, 8, 12.1).
 
 Ported from the web app: `normalizeObservations`, `selectObservations` and
 `observationsLlmSchema` (`lib/observationsData.ts`), and `buildObservationsPrompt`

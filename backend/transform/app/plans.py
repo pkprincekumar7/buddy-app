@@ -1,4 +1,4 @@
-"""The 90-day plan and its event tracker (docs/auth-users-split.md, 8, 12.1).
+"""The 90-day plan and its event tracker (docs/backend-design.md, 8, 12.1).
 
 Ported from the web app's `lib/ninetyDayPlanPrompt.ts`: `ninetyDayPlanSchema` /
 `buildNinetyDayPlanPrompt` and `ninetyDayTrackerSchema` / `buildNinetyDayTrackerPrompt`.

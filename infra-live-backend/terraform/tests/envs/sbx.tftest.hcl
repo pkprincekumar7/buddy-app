@@ -10,7 +10,8 @@ mock_provider "aws" {
 }
 
 mock_provider "aws" {
-  alias = "ssm"
+  alias  = "ssm"
+  source = "./tests/mocks-ssm"
 }
 
 mock_provider "mongodbatlas" {
@@ -25,7 +26,6 @@ variables {
   hosted_zone_id       = "Z0000000000000"
   assets_bucket_name   = "superpower-sbx-assets"
   origin_verify_secret = "test-secret"
-  jwt_public_keys      = { "key-v1" = "-----BEGIN PUBLIC KEY-----\ntest\n-----END PUBLIC KEY-----\n" }
   subdomain_internal   = "superpower-internal"
   cookie_domain        = "superpower-sbx.example.com"
   openai_model         = "gpt-test"
@@ -47,8 +47,8 @@ run "sbx_ap_south_1" {
     error_message = "sbx: no API health canary, so no NAT ingress on the ALB."
   }
   assert {
-    condition     = length(local.services) == 18 && local.alb_internal_fqdn == "superpower-internal-sbx-ap-south-1.example.com"
-    error_message = "Every runtime, and the region's internal ALB name."
+    condition     = length(local.services) == 16 && local.alb_internal_fqdn == "superpower-internal-sbx-ap-south-1.example.com" && keys(local.user_pool_ids) == ["apac", "in", "me"] && keys(local.deletion_ledger_buckets) == ["ap-south-1"]
+    error_message = "sbx: every runtime, the internal ALB name, and the pools of ap-south-1's locations."
   }
   assert {
     condition     = length(aws_vpc_endpoint.atlas) == 0
@@ -74,8 +74,8 @@ run "sbx_eu_west_1" {
   }
 
   assert {
-    condition     = length(local.services) == 18 && local.alb_internal_fqdn == "superpower-internal-sbx-eu-west-1.example.com"
-    error_message = "Every runtime, and the region's internal ALB name."
+    condition     = length(local.services) == 16 && local.alb_internal_fqdn == "superpower-internal-sbx-eu-west-1.example.com" && keys(local.user_pool_ids) == ["eu"] && keys(local.deletion_ledger_buckets) == ["eu-west-1"]
+    error_message = "sbx: every runtime, the internal ALB name, and the pools of eu-west-1's locations."
   }
   assert {
     condition     = length(aws_vpc_endpoint.atlas) == 0
@@ -97,8 +97,8 @@ run "sbx_us_east_1" {
   }
 
   assert {
-    condition     = length(local.services) == 18 && local.alb_internal_fqdn == "superpower-internal-sbx-us-east-1.example.com"
-    error_message = "Every runtime, and the region's internal ALB name."
+    condition     = length(local.services) == 16 && local.alb_internal_fqdn == "superpower-internal-sbx-us-east-1.example.com" && keys(local.user_pool_ids) == ["br", "us"] && keys(local.deletion_ledger_buckets) == ["us-east-1"]
+    error_message = "sbx: every runtime, the internal ALB name, and the pools of us-east-1's locations."
   }
   assert {
     condition     = length(aws_vpc_endpoint.atlas) == 0

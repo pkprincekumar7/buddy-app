@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# Service tokens — one Ed25519 key pair per service (docs/auth-users-split.md, 13.2)
+# Service tokens — one Ed25519 key pair per service (docs/backend-design.md, 13.2)
 #
 # Every internal call carries a token signed with the caller's own private key.
 # scripts/service-token-keys.sh makes the pairs, outside Terraform, so no private key is

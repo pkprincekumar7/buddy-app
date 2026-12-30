@@ -4,7 +4,7 @@
 # encrypted at rest and in transit, reachable only from the given client
 # security groups (TF-01). Clients sign in either with one shared AUTH token
 # or as one RBAC user per service with IAM authentication (what the backend stack uses:
-# rbac_services, docs/auth-users-split.md 9.3 and 15.1). Resource names still say "redis"
+# rbac_services, docs/backend-design.md 9.3 and 15.1). Resource names still say "redis"
 # so existing replication groups and security groups aren't replaced.
 #
 # Node count and multi-AZ come from the caller per environment. Destroying
@@ -135,8 +135,8 @@ resource "aws_elasticache_replication_group" "this" {
 # from its task role (elasticache:Connect on the replication group and the user).
 #
 # Key permissions: "%R~" is read-only (Redis 7 / Valkey ACL syntax), "~" read and
-# write. Commands: reads, writes and scripts (the limiters and the authz CAS are
-# Lua), but nothing in @dangerous.
+# write. Commands: reads, writes and scripts (the limiters are Lua), but nothing in
+# @dangerous.
 # ---------------------------------------------------------------------------
 locals {
   rbac = length(var.rbac_services) > 0
@@ -149,7 +149,6 @@ locals {
       [
         "~LIMITS:LIMITER/${k}/*",
         "~leader:${k}:*",
-        s.writes_authz ? "~authz:*" : "%R~authz:*",
       ],
       s.llm_limit ? ["~llm:hourly:*"] : [],
       # No pub/sub channels. Valkey adds this itself, at this spot, when it's left out, and

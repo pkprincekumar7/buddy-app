@@ -32,9 +32,44 @@ export function pollTimeoutMs(e2e?: string, raw?: string): number {
     : DEFAULT_POLL_TIMEOUT_MS;
 }
 
+/** One location's user pool, as the app signs in to it (docs/cognito-auth-plan.md 4.3). */
+export interface PoolSettings {
+  user_pool_id: string;
+  client_id: string;
+  /** The managed login domain, without the scheme (`auth-in.example.com`). */
+  domain: string;
+}
+
+/**
+ * The pools this build signs in to, by location: `USER_POOLS`, which the build workflows write
+ * from the identity stack's SSM parameters (built in, decision 13.1 item 3;
+ * scripts/mobile-pools.sh). One pool per `;`-separated entry, each
+ * `location,user_pool_id,client_id,domain`: no quotes or braces, so react-native-config's
+ * Gradle and Xcode steps carry it as it is. Anything malformed is left out, so a broken entry
+ * means "that region isn't available".
+ */
+export function parsePools(raw?: string): Record<string, PoolSettings> {
+  const pools: Record<string, PoolSettings> = {};
+  for (const entry of (raw ?? '').split(';')) {
+    const parts = entry.split(',').map(part => part.trim());
+    if (parts.length !== 4 || parts.some(part => !part)) continue;
+    const [location, user_pool_id, client_id, domain] = parts as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    pools[location] = { user_pool_id, client_id, domain };
+  }
+  return pools;
+}
+
 export const env = {
-  GOOGLE_CLIENT_ID: Config.GOOGLE_CLIENT_ID ?? '',
-  IOS_CLIENT_ID: Config.IOS_CLIENT_ID ?? '',
+  /** Sign in with the dev-only password form (`LOCAL_SIGNIN=1`: the local stack's sign-in,
+   *  backend/tools/local_signin.py, or the Maestro stand-in), not managed login. Only the
+   *  test build (.env.e2e) and a local .env set it; the build workflows never do. */
+  LOCAL_SIGNIN: Config.LOCAL_SIGNIN === '1',
+  USER_POOLS: parsePools(Config.USER_POOLS),
   API_URL: resolveApiUrl(Config.API_URL ?? ''),
   // Base URL for static assets (/app-assets/*).
   // Set CDN_BASE_URL in .env to point at the production web URL or S3 bucket.

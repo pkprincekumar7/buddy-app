@@ -1,4 +1,4 @@
-"""What the children worker does to children (docs/auth-users-split.md, 10.2, 10.3, 12.4).
+"""What the children worker does to children (docs/backend-design.md, 10.2, 10.3, 12.4).
 
 **Progress flags (12.4).** Each circle's completion event sets its flag:
 `onboarding.conversation_completed` → `conversation`, `discover.completed` → `discover`,
@@ -17,7 +17,7 @@ back.
 **Account deletion (10.3).** `user.deletion_requested` deletes every child of the user at
 once, without the 30 days: their avatars, then in one transaction the documents, a `child:`
 tombstone each, a `user:` tombstone and `user.data_deleted`. It always confirms, even with no
-children; a duplicate deletes nothing and confirms again, which auth ignores. The circles
+children; a duplicate deletes nothing and confirms again, which users ignores. The circles
 hear `user.deletion_requested` themselves, so no `child.deleted` is sent per child.
 """
 
@@ -31,7 +31,7 @@ from typing import Any
 from pymongo import ASCENDING, ReturnDocument
 from pymongo.asynchronous.client_session import AsyncClientSession
 
-from children.app import kids
+from children.app import kids, withdrawals
 from children.app.intros import CHILD_INTROS
 from children.app.kids import KID_ACTIVITY
 from children.app.runtime import SERVICE, Runtime
@@ -189,10 +189,41 @@ async def _delete_avatars(runtime: Runtime, docs: Sequence[Mapping[str, Any]]) -
         await runtime.uploads.delete_child(doc["location"], doc["_id"], "avatar")
 
 
+async def _forget_child(
+    runtime: Runtime, doc: Mapping[str, Any], session: AsyncClientSession
+) -> None:
+    """In the transaction that removed the child document: everything else of the child's, its
+    tombstone and `child.deleted`, which every circle deletes that child's data on."""
+    final = doc["version"] + 1
+    await upload_tracking.forget_children(
+        runtime.db, [doc["_id"]], location=doc["location"], session=session
+    )
+    # What the child did in child view goes with them (docs/child-view-build-plan.md, 2.1).
+    await runtime.db[KID_ACTIVITY].delete_one(
+        {"_id": doc["_id"], "location": doc["location"]}, session=session
+    )
+    # And which of their intros have played (children/app/intros.py).
+    await runtime.db[CHILD_INTROS].delete_one(
+        {"_id": doc["_id"], "location": doc["location"]}, session=session
+    )
+    # Its earlier snapshots (names, progress) go with it; child.deleted stays.
+    await delete_child_events(
+        runtime.db, location=doc["location"], child_id=doc["_id"], session=session
+    )
+    await write_tombstone(
+        runtime.db, tombstone_key("child", doc["_id"]), location=doc["location"],
+        version=final, session=session,
+    )  # fmt: skip
+    await add_to_outbox(
+        runtime.db,
+        _event(runtime, "child.deleted", doc, final, {"user_id": doc["user_id"]}),
+        session,
+    )
+
+
 async def purge_one(runtime: Runtime, doc: Mapping[str, Any]) -> bool:
     """Remove one soft-deleted child for good; False if it changed since it was read."""
     await _delete_avatars(runtime, [doc])
-    final = doc["version"] + 1
     done = {"purged": False}
 
     async def write(session: AsyncClientSession) -> None:
@@ -207,32 +238,8 @@ async def purge_one(runtime: Runtime, doc: Mapping[str, Any]) -> bool:
             session=session,
         )
         done["purged"] = removed.deleted_count == 1
-        if not done["purged"]:
-            return
-        await upload_tracking.forget_children(
-            runtime.db, [doc["_id"]], location=doc["location"], session=session
-        )
-        # What the child did in child view goes with them (docs/child-view-build-plan.md, 2.1).
-        await runtime.db[KID_ACTIVITY].delete_one(
-            {"_id": doc["_id"], "location": doc["location"]}, session=session
-        )
-        # And which of their intros have played (children/app/intros.py).
-        await runtime.db[CHILD_INTROS].delete_one(
-            {"_id": doc["_id"], "location": doc["location"]}, session=session
-        )
-        # Its earlier snapshots (names, progress) go with it; child.deleted stays.
-        await delete_child_events(
-            runtime.db, location=doc["location"], child_id=doc["_id"], session=session
-        )
-        await write_tombstone(
-            runtime.db, tombstone_key("child", doc["_id"]), location=doc["location"],
-            version=final, session=session,
-        )  # fmt: skip
-        await add_to_outbox(
-            runtime.db,
-            _event(runtime, "child.deleted", doc, final, {"user_id": doc["user_id"]}),
-            session,
-        )
+        if done["purged"]:
+            await _forget_child(runtime, doc, session)
 
     await _transaction(runtime, write)
     if done["purged"]:
@@ -281,6 +288,47 @@ async def purge(runtime: Runtime, locations: list[str] | None) -> int:
     return purged
 
 
+# ── consent withdrawal ─────────────────────────────────────────────────────────
+
+
+async def withdraw_child_data(runtime: Runtime, received: ReceivedEvent) -> int:
+    """`user.child_data_withdrawn` (4.8): every one of the user's children, live or deleted,
+    goes now, each as the 30-day purge removes one, and the withdrawal is kept so a token
+    from before it can't add a child (children.app.withdrawals). The account stays, so no
+    user tombstone. Safe to run twice. Returns how many children it removed."""
+    event = received.event
+    user_id, location = event.aggregate_id, event.location
+    withdrawn_at_ms = int(event.payload["withdrawn_at_ms"])
+    selector = {"location": location, "user_id": user_id}
+    # Avatars first (S3 isn't transactional; a crash after it leaves the documents to retry).
+    before = await runtime.db[CHILDREN].find(selector).to_list(None)
+    await _delete_avatars(runtime, before)
+    known = {doc["_id"] for doc in before}
+    removed: dict[str, int] = {}
+
+    async def write(session: AsyncClientSession) -> None:
+        # Behind the user's guard, so a child being created at the same time either
+        # committed (and is read below) or runs again and meets the withdrawal.
+        stone = [tombstone_key("user", user_id)]
+        await write_guards(runtime.db, stone, location=location, session=session)
+        await withdrawals.record(
+            runtime.db, user_id, location, withdrawn_at_ms, datetime.now(UTC), session
+        )
+        docs = await runtime.db[CHILDREN].find(selector, session=session).to_list(None)
+        # A child added since the read above: its avatars before the commit (as delete_user).
+        await _delete_avatars(runtime, [doc for doc in docs if doc["_id"] not in known])
+        for doc in docs:
+            await runtime.db[CHILDREN].delete_one(
+                {"_id": doc["_id"], "location": location}, session=session
+            )
+            await _forget_child(runtime, doc, session)
+        removed["children"] = len(docs)
+
+    await _transaction(runtime, write)
+    _logger.info("children.child_data_withdrawn id=%s children=%d", user_id, removed["children"])
+    return removed["children"]
+
+
 # ── account deletion ───────────────────────────────────────────────────────────
 
 
@@ -317,6 +365,9 @@ async def delete_user(runtime: Runtime, received: ReceivedEvent) -> int:
         await runtime.db[CHILDREN].delete_many(selector, session=session)
         await runtime.db[KID_ACTIVITY].delete_many(selector, session=session)
         await runtime.db[CHILD_INTROS].delete_many(selector, session=session)
+        await runtime.db[withdrawals.CONSENT_WITHDRAWALS].delete_one(
+            {"_id": user_id, "location": location}, session=session
+        )
         await upload_tracking.forget_children(
             runtime.db, child_ids, location=location, session=session
         )

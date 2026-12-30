@@ -34,7 +34,7 @@ appId: com.superpowerapp
     file: ../../scripts/stand-in.js
     env:
       ACTION: sent
-      ROUTE: POST /auth/logout-all
+      ROUTE: POST /users/me/signout-everywhere
       FIELD: path
-      EXPECTED: '["/auth/logout-all"]'
+      EXPECTED: '["/users/me/signout-everywhere"]'
 - runFlow: ../../subflows/finish.yaml

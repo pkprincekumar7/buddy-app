@@ -3,13 +3,11 @@ import { Text, View } from 'react-native';
 import { Pressable } from '@/components/ui/pressable';
 import Svg, { Path } from 'react-native-svg';
 import { useLocation, useNavigate } from '@/lib/router';
-import { useAuth } from '@/lib/AuthContext';
 import { color } from '@/theme';
 
 export default function PageNotFound() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, isAuthenticated } = useAuth();
   const pageName = location.pathname.substring(1);
 
   return (
@@ -35,25 +33,6 @@ export default function PageNotFound() {
             could not be found in this application.
           </Text>
         </View>
-
-        {isAuthenticated && user?.role === 'admin' ? (
-          <View className="mt-8 rounded-lg border border-edge bg-surface-elevated p-4">
-            <View className="flex-row items-start gap-3">
-              <View className="mt-0.5 h-5 w-5 shrink-0 items-center justify-center rounded-full bg-warning-orange/10">
-                <View className="h-2 w-2 rounded-full bg-warning-orange" />
-              </View>
-              <View className="flex-1 gap-1">
-                <Text className="text-sm font-medium text-foreground">
-                  Admin Note
-                </Text>
-                <Text className="text-sm leading-relaxed text-muted-foreground">
-                  This could mean that the AI hasn't implemented this page yet.
-                  Ask it to implement it in the chat.
-                </Text>
-              </View>
-            </View>
-          </View>
-        ) : null}
 
         <View className="items-center pt-6">
           <Pressable

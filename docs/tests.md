@@ -20,7 +20,7 @@ and the two Maestro groups are opt-in: they run only when named, or with `RUN_E2
 
 ## Backend (pytest)
 
-The backend is `common` (the shared package) plus one package per service (auth, users,
+The backend is `common` (the shared package) plus one package per service (users,
 children, onboarding, discover, grow, transform, release, shared; `python
 backend/tools/services.py` lists them). `common`'s and the tools' tests run together; each
 service's tests run on their own, with their own coverage gate.
@@ -93,21 +93,31 @@ check.yml's `e2e` job, with an LLM key of its own from the `ci` environment
 
 ---
 
-## Lambda@Edge JWT validator (Node test runner)
+## Lambda@Edge functions (Node test runner)
 
-A suite in
-[`infra-live-edge/functions/jwt-validator-lambda.test.js`](../infra-live-edge/functions/jwt-validator-lambda.test.js),
-covering the RS256 JWT validation and location-based backend-region routing logic — bypass
-paths, session-hint routing for refresh/logout/register, expired/forged tokens, the mobile
-`Authorization: Bearer` path, and the 503 fail-closed case for an unmapped/undeployed
-location. It renders the actual `.tpl` template through a real `terraform apply` (not a
-hand-rolled reimplementation of HCL's `templatefile()` syntax), so it exercises exactly
-what gets deployed, not an approximation of it.
+Two suites, one per function ([cognito-auth-plan.md](cognito-auth-plan.md) 5.1, 5.2):
+
+- [`jwt-validator-lambda.test.js`](../infra-live-edge/functions/jwt-validator-lambda.test.js):
+  the Cognito access-token check on `/api/*` against pools signed with keys generated per run
+  (issuer, `kid`, `token_use`, `client_id`, expiry and its leeway, `alg`, tampering, a key from
+  another pool), routing by the pool to its region (503 for a region with no backend), the
+  runtime JWKS fetch for an unknown `kid` (once a minute per pool; 503 when it fails), the
+  CSRF rule (`Origin`, `Sec-Fetch-Site`), the `__Host-access` cookie and the mobile
+  `Authorization: Bearer` path, and the `X-Origin-Verify` carry-over.
+- [`token-handler-lambda.test.js`](../infra-live-edge/functions/token-handler-lambda.test.js):
+  the web token handler on `/auth/*` with Secrets Manager and Cognito faked: the sign-in
+  redirect (PKCE, `state`), the callback's checks and code exchange, the refresh
+  (`GetTokensFromRefreshToken`, 401 and 503 cases), sign-out, each cookie's attributes, and
+  the CSRF rule.
+
+Both render the actual `.tpl` through a real `terraform apply`
+([`render-template.js`](../infra-live-edge/functions/render-template.js), not a hand-rolled
+reimplementation of HCL's `templatefile()`), so they exercise exactly what gets deployed.
 
 Run locally (needs `terraform` on `PATH` and Node 22+):
 
 ```bash
-node --test infra-live-edge/functions/jwt-validator-lambda.test.js
+node --test infra-live-edge/functions/jwt-validator-lambda.test.js infra-live-edge/functions/token-handler-lambda.test.js
 ```
 
 [`spa-rewrite.test.js`](../infra-live-edge/functions/spa-rewrite.test.js) covers the
@@ -151,8 +161,8 @@ Both run in CI in the `lambda-edge-test` job, and locally in `check.sh`'s `scrip
 
 ## Terraform (`terraform test`)
 
-Each module (`modules/*`) and the four stacks (`infra-live-backend`, `-edge`, `-frontend`,
-`-scheduler`, each under `terraform/`) run `terraform test` against a mock AWS provider: no
+Each module (`modules/*`) and the five stacks (`infra-live-backend`, `-edge`, `-frontend`,
+`-scheduler`, `-identity`, each under `terraform/`) run `terraform test` against a mock AWS provider: no
 credentials, nothing created. Then each stack runs once per environment with that
 environment's tfvars and `tests/envs/<env>.tftest.hcl`:
 
@@ -225,7 +235,7 @@ layout projects at 375, 768 and 1280 px (`layout.spec.ts` only). About 520 tests
 cd frontend && npm run test:e2e        # npm run test:e2e:ci: coverage and its floor
 ```
 
-Coverage is gated: at least 92% of `src` lines (`e2e/coverage-floor.mjs`).
+Coverage is gated: at least 93% of `src` lines (`e2e/coverage-floor.mjs`).
 
 ### CI
 

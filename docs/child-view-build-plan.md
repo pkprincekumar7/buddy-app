@@ -336,7 +336,7 @@ Each decision, with the tasks that depend on it.
 - **P.1 Leaving child view.** **Decided: no PIN or password, as in the
   prototype.** "Back to parent view" is one tap. Child view uses the parent's session, so it
   limits the screens, not the API, and a child on the device can switch back to parent view;
-  that's accepted. A check on that one button (a parent PIN in the auth service, or the
+  that's accepted. A check on that one button (a parent PIN in the users service, or the
   password) can be added later without changing anything else (1.4).
 - **P.2 Sharing from child view.** **Decided: as recommended** (built in 4.1). The
   prototype shares wins and scores straight to WhatsApp and Instagram.

@@ -1,4 +1,4 @@
-"""Events between services: outbox, relay, SNS + SQS, local copies (docs/auth-users-split.md, 7).
+"""Events between services: outbox, relay, SNS + SQS, local copies (docs/backend-design.md, 7).
 
 - `catalogue`: who produces and consumes each event (catalogue.json).
 - `schemas`: each event's payload schema (schemas/<event>.vN.json).

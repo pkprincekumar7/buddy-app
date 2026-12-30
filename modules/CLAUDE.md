@@ -1,6 +1,6 @@
 # Terraform — rules for every stack and module
 
-These rules cover `modules/` and the four stacks (`infra-live-{backend,edge,frontend,scheduler}/terraform`).
+These rules cover `modules/` and the five stacks (`infra-live-{backend,edge,frontend,scheduler,identity}/terraform`).
 Each stack's `CLAUDE.md` imports this file and adds its own notes. Module structure, calling a
 module and running the tests are in `modules/README.md`. Operations (state, SSM hand-off,
 recovery) are in `docs/infra-operations.md`, and adding an environment is in `docs/environments.md`.

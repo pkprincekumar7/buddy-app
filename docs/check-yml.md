@@ -57,7 +57,7 @@ detail, is in [ci-cd.md](ci-cd.md).
 | Dependency Review | — | `ubuntu-latest` | 10 | pull requests only |
 
 Lambda@Edge Unit Tests is named for its first checks, but it also runs the repository's shell and
-script checks: every `scripts/*.test.sh`, the scheduler dispatcher, the service lists, the Claude
+script checks: every `scripts/*.test.sh`, the scheduler dispatcher, the Cognito triggers, the service lists, the Claude
 skills' paths (`scripts/check-skill-paths.py`: every repo path and workflow a skill in
 `.claude/skills/` names exists), ShellCheck and actionlint. Each step is listed in
 [ci-cd.md](ci-cd.md#lambda-edge-test-nodejs-22).

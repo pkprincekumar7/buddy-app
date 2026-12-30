@@ -23,7 +23,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from common import internal_client as ic
-from common.authz import POLICY_ATTR, AuthUnavailable, AuthzEntry
+from common.authz import POLICY_ATTR
 from common.internal_client import (
     CHILD_ANSWER,
     InternalClient,
@@ -32,7 +32,6 @@ from common.internal_client import (
     ServiceTokenSigner,
     ServiceTokenVerifier,
     allow_callers,
-    authz_fill,
     checked_answer,
 )
 from common.logging import request_id_var
@@ -58,11 +57,11 @@ def _ed_key(pem: str) -> ed25519.Ed25519PrivateKey:
     return key
 
 
-AUTH_PRIVATE, AUTH_PUBLIC = _pair()
-AUTH_NEW_PRIVATE, AUTH_NEW_PUBLIC = _pair()
+CHILDREN_PRIVATE, CHILDREN_PUBLIC = _pair()
+CHILDREN_NEW_PRIVATE, CHILDREN_NEW_PUBLIC = _pair()
 GROW_PRIVATE, GROW_PUBLIC = _pair()
 
-KEYS = {"auth": {"a1": AUTH_PUBLIC, "a2": AUTH_NEW_PUBLIC}, "grow": {"g1": GROW_PUBLIC}}
+KEYS = {"children": {"a1": CHILDREN_PUBLIC, "a2": CHILDREN_NEW_PUBLIC}, "grow": {"g1": GROW_PUBLIC}}
 
 
 def _verifier(service: str = "users") -> ServiceTokenVerifier:
@@ -73,17 +72,17 @@ def _verifier(service: str = "users") -> ServiceTokenVerifier:
 
 
 def test_a_token_round_trips():
-    token = ServiceTokenSigner("auth", "a1", AUTH_PRIVATE).token_for("users")
-    assert _verifier().verify(token) == "auth"
+    token = ServiceTokenSigner("children", "a1", CHILDREN_PRIVATE).token_for("users")
+    assert _verifier().verify(token) == "children"
     claims = jwt.decode(token, options={"verify_signature": False})
     assert claims["aud"] == "users-internal" and claims["exp"] - claims["iat"] == 60
 
 
 def test_a_token_signed_by_one_service_claiming_to_be_another_fails():
-    # grow signs with its own key but claims sub = "auth".
+    # grow signs with its own key but claims sub = "children".
     forged = jwt.encode(
         {
-            "sub": "auth",
+            "sub": "children",
             "aud": "users-internal",
             "iat": int(time.time()),
             "exp": int(time.time()) + 60,
@@ -97,27 +96,27 @@ def test_a_token_signed_by_one_service_claiming_to_be_another_fails():
 
 
 def test_key_rotation_accepts_both_keys_for_one_service():
-    old = ServiceTokenSigner("auth", "a1", AUTH_PRIVATE).token_for("users")
-    new = ServiceTokenSigner("auth", "a2", AUTH_NEW_PRIVATE).token_for("users")
-    assert _verifier().verify(old) == _verifier().verify(new) == "auth"
-    after = ServiceTokenVerifier("users", {"auth": {"a2": AUTH_NEW_PUBLIC}})
+    old = ServiceTokenSigner("children", "a1", CHILDREN_PRIVATE).token_for("users")
+    new = ServiceTokenSigner("children", "a2", CHILDREN_NEW_PRIVATE).token_for("users")
+    assert _verifier().verify(old) == _verifier().verify(new) == "children"
+    after = ServiceTokenVerifier("users", {"children": {"a2": CHILDREN_NEW_PUBLIC}})
     with pytest.raises(InvalidServiceToken, match="no key"):
         after.verify(old)  # the old key removed at the end of the rotation
 
 
 def test_a_token_for_another_callee_fails():
-    token = ServiceTokenSigner("auth", "a1", AUTH_PRIVATE).token_for("children")
+    token = ServiceTokenSigner("children", "a1", CHILDREN_PRIVATE).token_for("children")
     with pytest.raises(InvalidServiceToken, match="Audience"):
         _verifier("users").verify(token)
 
 
 def test_an_expired_token_fails():
-    signer = ServiceTokenSigner("auth", "a1", AUTH_PRIVATE, clock=lambda: time.time() - 120)
+    signer = ServiceTokenSigner("children", "a1", CHILDREN_PRIVATE, clock=lambda: time.time() - 120)
     with pytest.raises(InvalidServiceToken, match="expired"):
         _verifier().verify(signer.token_for("users"))
 
 
-def _signed(claims: dict[str, Any], kid: str = "a1", key: str = AUTH_PRIVATE, **kw: Any) -> str:
+def _signed(claims: dict[str, Any], kid: str = "a1", key: str = CHILDREN_PRIVATE, **kw: Any) -> str:
     return jwt.encode(
         claims,
         _ed_key(key),
@@ -131,22 +130,22 @@ def test_tokens_that_live_too_long_or_lack_claims_fail():
     now = int(time.time())
     with pytest.raises(InvalidServiceToken, match="longer than 60"):
         _verifier().verify(
-            _signed({"sub": "auth", "aud": "users-internal", "iat": now, "exp": now + 3600})
+            _signed({"sub": "children", "aud": "users-internal", "iat": now, "exp": now + 3600})
         )
     with pytest.raises(InvalidServiceToken, match="iat"):
-        _verifier().verify(_signed({"sub": "auth", "aud": "users-internal", "exp": now + 60}))
+        _verifier().verify(_signed({"sub": "children", "aud": "users-internal", "exp": now + 60}))
 
 
 @pytest.mark.parametrize(
     "token",
     [
         pytest.param("not-a-jwt", id="garbage"),
-        pytest.param(_signed({"sub": "auth"}, kid="zz"), id="unknown kid"),
+        pytest.param(_signed({"sub": "children"}, kid="zz"), id="unknown kid"),
         pytest.param(_signed({"sub": "nobody", "aud": "users-internal"}), id="unknown sub"),
         pytest.param(_signed({"sub": 7}), id="non-string sub"),
         pytest.param(
             jwt.encode(
-                {"sub": "auth", "aud": "users-internal"},
+                {"sub": "children", "aud": "users-internal"},
                 "a-shared-secret-long-enough-for-hs256",
                 algorithm="HS256",
                 headers={"kid": "a1"},
@@ -155,7 +154,7 @@ def test_tokens_that_live_too_long_or_lack_claims_fail():
         ),
         pytest.param(
             jwt.encode(
-                {"sub": "auth", "aud": "users-internal"},
+                {"sub": "children", "aud": "users-internal"},
                 "",
                 algorithm="none",
                 headers={"kid": "a1"},
@@ -180,26 +179,26 @@ def test_key_configuration_is_checked():
         .decode()
     )
     with pytest.raises(ValueError, match="Ed25519"):
-        ServiceTokenSigner("auth", "a1", rsa_pem)
+        ServiceTokenSigner("children", "a1", rsa_pem)
     with pytest.raises(ValueError, match="valid PEM"):
-        ServiceTokenSigner("auth", "a1", "nope")
+        ServiceTokenSigner("children", "a1", "nope")
     with pytest.raises(ValueError, match="key id"):
-        ServiceTokenSigner("auth", "bad kid!", AUTH_PRIVATE)
+        ServiceTokenSigner("children", "bad kid!", CHILDREN_PRIVATE)
     with pytest.raises(ValueError, match="invalid service"):
-        ServiceTokenSigner("Auth", "a1", AUTH_PRIVATE)
+        ServiceTokenSigner("Children", "a1", CHILDREN_PRIVATE)
     with pytest.raises(ValueError, match="Ed25519"):
-        ServiceTokenVerifier("users", {"auth": {"a1": rsa_public}})
+        ServiceTokenVerifier("users", {"children": {"a1": rsa_public}})
     with pytest.raises(ValueError, match="PEM public key"):
-        ServiceTokenVerifier("users", {"auth": {"a1": "nope"}})
-    escaped = ServiceTokenSigner("auth", "a1", AUTH_PRIVATE.replace("\n", "\\n"))
-    ServiceTokenVerifier("users", {"auth": {"a1": AUTH_PUBLIC.replace("\n", "\\n")}}).verify(
-        escaped.token_for("users")
-    )
+        ServiceTokenVerifier("users", {"children": {"a1": "nope"}})
+    escaped = ServiceTokenSigner("children", "a1", CHILDREN_PRIVATE.replace("\n", "\\n"))
+    ServiceTokenVerifier(
+        "users", {"children": {"a1": CHILDREN_PUBLIC.replace("\n", "\\n")}}
+    ).verify(escaped.token_for("users"))
 
 
 def test_public_keys_from_env():
     assert ic.public_keys_from_env(json.dumps(KEYS)) == KEYS
-    for bad in ("", "[]", json.dumps({"auth": "pem"}), json.dumps({"auth": {"a1": 1}})):
+    for bad in ("", "[]", json.dumps({"children": "pem"}), json.dumps({"children": {"a1": 1}})):
         with pytest.raises(ValueError, match="JSON object"):
             ic.public_keys_from_env(bad)
 
@@ -215,7 +214,7 @@ def internal_app() -> TestClient:
 
     @router.put("/internal/users/{user_id}")
     async def put_user(
-        user_id: str, caller: Annotated[str, Depends(allow_callers("auth"))]
+        user_id: str, caller: Annotated[str, Depends(allow_callers("children"))]
     ) -> dict[str, str]:
         return {"caller": caller}
 
@@ -230,8 +229,10 @@ def _bearer(service: str, private: str, kid: str, callee: str = "users") -> dict
 
 
 def test_an_allowed_caller_passes(internal_app):
-    response = internal_app.put("/internal/users/u1", headers=_bearer("auth", AUTH_PRIVATE, "a1"))
-    assert response.json() == {"caller": "auth"}
+    response = internal_app.put(
+        "/internal/users/u1", headers=_bearer("children", CHILDREN_PRIVATE, "a1")
+    )
+    assert response.json() == {"caller": "children"}
 
 
 def test_a_valid_caller_not_on_the_list_is_403(internal_app):
@@ -245,26 +246,26 @@ def test_no_or_a_bad_token_is_401(internal_app, headers):
 
 
 def test_the_internal_policy_is_a_policy():
-    dependency = allow_callers("grow", "auth")
-    assert getattr(dependency, POLICY_ATTR) == "internal:auth,grow"
+    dependency = allow_callers("grow", "children")
+    assert getattr(dependency, POLICY_ATTR) == "internal:children,grow"
     with pytest.raises(ValueError, match="at least one"):
         allow_callers()
 
 
 def test_routes_see_the_policy(internal_app):
     route = next(r for r in api_routes(internal_app.app) if r.path == "/internal/users/{user_id}")
-    assert route_policies(route) == ["internal:auth"]
+    assert route_policies(route) == ["internal:children"]
 
 
 def test_a_missing_verifier_is_a_server_error():
     app = FastAPI()
 
     @app.get("/internal/x")
-    async def x(caller: Annotated[str, Depends(allow_callers("auth"))]) -> None:
+    async def x(caller: Annotated[str, Depends(allow_callers("children"))]) -> None:
         return None  # pragma: no cover - the dependency raises first
 
     with pytest.raises(RuntimeError, match="service_tokens"):
-        TestClient(app).get("/internal/x", headers=_bearer("auth", AUTH_PRIVATE, "a1"))
+        TestClient(app).get("/internal/x", headers=_bearer("children", CHILDREN_PRIVATE, "a1"))
 
 
 # ── the DNS client ─────────────────────────────────────────────────────────────
@@ -342,7 +343,7 @@ def test_a_stopped_ip_is_retried_on_another():
 
     async def main() -> int:
         client = _client(handler)
-        response = await client.put("auth", "/internal/authz/u1", json={"a": 1})
+        response = await client.put("children", "/internal/children/c1", json={"a": 1})
         await client.aclose()
         return response.status_code
 
@@ -356,7 +357,7 @@ def test_two_failed_connections_are_unavailable():
 
     async def main() -> None:
         client = _client(handler, addresses=("10.0.0.9",))
-        await client.post("auth", "/internal/x")
+        await client.post("children", "/internal/x")
 
     with pytest.raises(InternalUnavailable, match="unreachable"):
         asyncio.run(main())
@@ -365,7 +366,7 @@ def test_two_failed_connections_are_unavailable():
 def test_no_address_is_unavailable():
     async def main(resolver) -> None:
         client = InternalClient(SIGNER, resolver=resolver)
-        await client.delete("auth", "/internal/x")
+        await client.delete("children", "/internal/x")
 
     async def empty(host: str, port: int) -> list[str]:
         return []
@@ -382,9 +383,9 @@ def test_no_address_is_unavailable():
 def test_only_internal_paths_and_valid_services():
     client = InternalClient(SIGNER)
     with pytest.raises(ValueError, match="/internal"):
-        asyncio.run(client.get("auth", "/api/v1/auth/me"))
+        asyncio.run(client.get("children", "/api/v1/children"))
     with pytest.raises(ValueError, match="invalid service"):
-        client.host("Auth")
+        client.host("Children")
 
 
 @pytest.mark.parametrize(
@@ -426,7 +427,7 @@ def test_ipv6_addresses_are_bracketed():
 
     async def main() -> None:
         client = _client(handler, addresses=("fd00::1",))
-        await client.get("auth", "/internal/x")
+        await client.get("children", "/internal/x")
 
     asyncio.run(main())
     assert seen == ["http://[fd00::1]:8001/internal/x"]
@@ -437,14 +438,14 @@ def test_the_client_logs_one_structured_line(caplog):
         return httpx.Response(204)
 
     async def main() -> None:
-        await _client(handler).get("auth", "/internal/x")
+        await _client(handler).get("children", "/internal/x")
 
     with caplog.at_level("INFO", logger="common.internal_client"):
         asyncio.run(main())
     line = json.loads(
         next(r.getMessage() for r in caplog.records if "internal_call" in r.getMessage())
     )
-    assert line["internal_call"]["callee"] == "auth" and line["internal_call"]["status"] == 204
+    assert line["internal_call"]["callee"] == "children" and line["internal_call"]["status"] == 204
 
 
 def test_from_env_and_local_mode():
@@ -503,52 +504,3 @@ def test_the_local_mode_reaches_a_service_by_name():
     finally:
         server.should_exit = True
         thread.join(5)
-
-
-# ── the authz fill ─────────────────────────────────────────────────────────────
-
-
-def _fill(handler):
-    return authz_fill(_client(handler, addresses=("10.0.0.1",)))
-
-
-def test_the_fill_returns_auths_entry():
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/internal/authz/u1"
-        assert request.headers["host"] == "auth.superpower-dev.internal"
-        return httpx.Response(
-            200, json={"ver": 3, "role": "parent", "locked": False, "deleting": False}
-        )
-
-    assert asyncio.run(_fill(handler)("u1")) == AuthzEntry(3, "parent", False, False, None)
-
-
-def test_the_fill_says_none_for_an_unknown_account():
-    assert asyncio.run(_fill(lambda r: httpx.Response(404))("u1")) is None
-
-
-@pytest.mark.parametrize(
-    "response",
-    [
-        httpx.Response(503),
-        httpx.Response(200, json=[]),
-        httpx.Response(200, json={"ver": "x"}),
-        httpx.Response(200, content=b"not json"),
-    ],
-)
-def test_the_fill_fails_closed(response):
-    with pytest.raises(AuthUnavailable):
-        asyncio.run(_fill(lambda r: response)("u1"))
-
-
-def test_the_fill_fails_closed_when_auth_is_unreachable():
-    def down(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refused", request=request)
-
-    def slow(request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("slow", request=request)
-
-    with pytest.raises(AuthUnavailable, match="unreachable"):
-        asyncio.run(_fill(down)("u1"))
-    with pytest.raises(AuthUnavailable, match="slow"):
-        asyncio.run(_fill(slow)("u1"))

@@ -9,7 +9,6 @@ from typing import Any
 import httpx
 import pytest
 from children_testkit import (
-    ADMIN,
     LOCATION,
     OTHER,
     PARENT,
@@ -148,11 +147,12 @@ def test_only_the_childs_parent_reads_or_marks_them(mongo_uri):
             await _mark(r, child_id, "transform", user=OTHER),
         ):
             assert response.status_code == 404 and _code(response) == "child_not_found"
+        early = auth_header(onboarded=False)
         for response in (
-            await _seen(r, child_id, user=ADMIN),
-            await _mark(r, child_id, "transform", user=ADMIN),
+            await r.http.get(f"{API}/{child_id}/intros", headers=early),
+            await r.http.post(f"{API}/{child_id}/intros/transform", headers=early),
         ):
-            assert response.status_code == 403 and _code(response) == "parents_only"
+            assert response.status_code == 403 and _code(response) == "onboarding_required"
         assert (await _seen(r, child_id)).json() == {"seen": ["grow"]}
         missing = "00000000-0000-4000-8000-000000000000"
         assert (await _seen(r, missing)).status_code == 404
@@ -244,10 +244,10 @@ def test_account_deletion_removes_every_childs_intros(mongo_uri):
             await _mark(r, c, "circles")
         await _mark(r, theirs, "circles", user=OTHER)
         event = Event.new(
-            "user.deletion_requested", producer="auth", aggregate_id=PARENT,
+            "user.deletion_requested", producer="users", aggregate_id=PARENT,
             location=LOCATION, version=2, region="ap-south-1",
         )  # fmt: skip
-        body = sns_envelope(event, r.layout["topics"]["auth"])
+        body = sns_envelope(event, r.layout["topics"]["users"])
         assert (await worker.build_consumer(r.runtime).handle_body(body)).value == "handled"
         assert await r.db[CHILD_INTROS].count_documents({"user_id": PARENT}) == 0
         assert await r.db[CHILD_INTROS].find_one({"_id": theirs}) is not None

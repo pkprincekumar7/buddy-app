@@ -1,261 +1,253 @@
 import type { Page } from '@playwright/test';
 import {
   CHILD_ID,
+  CONSENT_VERSIONS,
   aChild,
-  aMe,
   aPersonality,
-  aToken,
-  anAccount,
-  anAccountPage,
-  anAllowedEmail,
+  aUserAccount,
+  someObservations,
 } from './data/builders';
-import { expect, test, type Api } from './fixtures';
-import { stubGoogle } from './helpers/page';
+import { expect, test } from './fixtures';
 
-// Signing in and out, registering, the admin page, and Discover's profile (e2e/FLOWS.md,
-// AUTH-01 to AUTH-04, AUTH-07, AUTH-08, ADM-01, ADM-02, DIS-02, DIS-03). No real account,
-// password or Google sign-in: the auth service and Google's script are stubbed.
+// Signing in and out, the first-run step, and Discover's profile (e2e/FLOWS.md, AUTH-01 to
+// AUTH-04, AUTH-07, AUTH-08, DIS-02, DIS-03). Sign-in is the edge's (lib/signIn.ts): the
+// fixture answers `/auth/signin` by coming straight back signed in, as managed login and
+// `/auth/callback` would, or with `/?auth_error=…` (e2e/fixtures.ts, `api.edge`).
 
 const C = CHILD_ID;
-const UNAUTH = { status: 401 as const, body: { detail: 'Not authenticated' } };
 
-/**
- * Signed out now, signed in once `signIn()` runs: /auth/me and the refresh answer 401 until
- * then, and the scenario's own answers after. Returns `signIn`.
- */
-function signedOut(api: Api): () => void {
-  const me = api.get('GET /auth/me');
-  const refresh = api.get('POST /auth/refresh');
-  api.set('GET /auth/me', UNAUTH);
-  api.set('POST /auth/refresh', UNAUTH);
-  api.set('POST /auth/logout', { status: 204, body: null });
-  return () => {
-    if (me) api.set('GET /auth/me', me);
-    if (refresh) api.set('POST /auth/refresh', refresh);
-  };
-}
-
-const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true });
-
-async function signInWith(page: Page, email: string, password: string): Promise<void> {
-  await field(page, 'Username (email)').fill(email);
-  await field(page, 'Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+async function chooseCountry(page: Page, country: string): Promise<void> {
+  await page.getByLabel('Country').selectOption({ label: country });
+  await page.getByRole('button', { name: 'Continue to sign in' }).click();
 }
 
 test.describe('signing in', () => {
-  test('AUTH-01 the right password opens Home', async ({ api, page }) => {
-    const signIn = signedOut(api);
-    api.set('POST /auth/login', () => {
-      signIn();
-      return { body: aToken() };
-    });
-    await page.goto('/Login');
-    await signInWith(page, '  parent@example.test ', 'correct horse battery');
-    await expect(page).toHaveURL('/Home');
-    await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
-    expect(api.sent('POST /auth/login')).toEqual([
-      { email: 'parent@example.test', password: 'correct horse battery' },
-    ]);
+  test.beforeEach(({ api }) => {
+    api.use('signedOut');
   });
 
-  test('AUTH-01 a wrong password says so and stays', async ({ api, page }) => {
-    signedOut(api);
-    api.fail('POST /auth/login', 401, { code: 'invalid_credentials', msg: 'Invalid' });
-    await page.goto('/Login');
-    await signInWith(page, 'parent@example.test', 'wrong');
-    await expect(page.getByText('Invalid email or password.')).toBeVisible();
-    await expect(page).toHaveURL('/Login');
-  });
-
-  test('AUTH-01 too many attempts says when to try again', async ({ api, page }) => {
-    signedOut(api);
-    api.fail('POST /auth/login', 429, { code: 'too_many_attempts', msg: 'Slow down' });
-    await page.goto('/Login');
-    await signInWith(page, 'parent@example.test', 'wrong');
-    await expect(page.getByText(/Wait 15 minutes, then try again\./)).toBeVisible();
-  });
-
-  test('AUTH-03 Google: the credential is sent, then Home', async ({ api, page }) => {
-    await stubGoogle(page);
-    const signIn = signedOut(api);
-    api.set('POST /auth/google', () => {
-      signIn();
-      return { body: aToken() };
-    });
-    await page.goto('/Login');
-    await page.getByRole('button', { name: 'Continue with Google' }).click();
-    await expect(page).toHaveURL('/Home');
-    expect(api.sent('POST /auth/google')).toEqual([{ id_token: 'fake-google-id-token' }]);
-  });
-
-  test('AUTH-03 Google, a first sign-in: asks for the country, then signs in', async ({
+  test("AUTH-01 the country picks the location, and that location's sign-in opens", async ({
     api,
     page,
   }) => {
-    await stubGoogle(page);
-    const signIn = signedOut(api);
-    api.set('POST /auth/google', ({ body }) => {
-      if (!(body as { country_code?: string }).country_code)
-        return {
-          status: 422,
-          body: { detail: { code: 'country_code_required', msg: 'Country?' } },
-        };
-      signIn();
-      return { body: aToken() };
-    });
-    await page.goto('/Login');
-    await page.getByRole('button', { name: 'Continue with Google' }).click();
-    await page.getByRole('combobox').selectOption({ label: 'India' });
-    await page
-      .getByRole('button', { name: /continue|sign in|done/i })
-      .last()
-      .click();
-    await expect(page).toHaveURL('/Home');
-    expect(api.sent('POST /auth/google')[1]).toEqual({
-      id_token: 'fake-google-id-token',
-      country_code: 'IN',
-    });
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/Login$/);
+    await chooseCountry(page, 'France');
+    // The edge comes back to `/`, which is Home.
+    await expect(page).toHaveURL('/');
+    await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
+    expect(api.edge.signIns).toEqual(['eu']);
   });
 
-  test('AUTH-03 a Google refusal is shown', async ({ api, page }) => {
-    await stubGoogle(page);
-    signedOut(api);
-    api.fail('POST /auth/google', 403, 'This Google account is not allowed.');
+  test('AUTH-01 the country is remembered; another region can still be chosen', async ({
+    api,
+    page,
+  }) => {
     await page.goto('/Login');
-    await page.getByRole('button', { name: 'Continue with Google' }).click();
-    await expect(page.getByText('This Google account is not allowed.')).toBeVisible();
+    await chooseCountry(page, 'India');
+    await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
+    api.use('signedOut');
+    await page.goto('/Login');
+    await expect(page.getByText('Signing in from India.')).toBeVisible();
+    await expect(page.getByLabel('Country')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Signed up in another region?' }).click();
+    await chooseCountry(page, 'Brazil');
+    expect(api.edge.signIns).toEqual(['in', 'br']);
   });
 
-  test('AUTH-04 a protected page when signed out sends you to sign in', async ({ api, page }) => {
-    signedOut(api);
+  test('AUTH-02 a failed sign-in says to check the country', async ({ api, page }) => {
+    api.edge.signInError = 'signin_failed';
+    await page.goto('/Login');
+    await chooseCountry(page, 'Germany');
+    await expect(page).toHaveURL(/\/Login\?auth_error=signin_failed$/);
+    await expect(page.getByRole('alert')).toHaveText(
+      "Sign-in didn't work. Make sure you chose the country you signed up with.",
+    );
+    await expect(page.getByRole('button', { name: 'Signed up in another region?' })).toBeVisible();
+  });
+
+  test('AUTH-02 a cancelled sign-in says so', async ({ api, page }) => {
+    api.edge.signInError = 'cancelled';
+    await page.goto('/Login');
+    await chooseCountry(page, 'Germany');
+    await expect(page.getByRole('alert')).toHaveText('Sign-in was cancelled.');
+  });
+
+  test('AUTH-04 a protected page when signed out sends you to sign in', async ({ page }) => {
     await page.goto(`/LifePathway/${C}`);
     await expect(page).toHaveURL(/\/Login$/);
   });
 
-  test('AUTH-04 after signing in you are back on the page you asked for', async ({ api, page }) => {
-    const signIn = signedOut(api);
-    api.set('POST /auth/login', () => {
-      signIn();
-      return { body: aToken() };
-    });
+  test('AUTH-04 after signing in you are back on the page you asked for', async ({ page }) => {
     await page.goto(`/Observations/${C}`);
     await expect(page).toHaveURL(/\/Login$/);
-    await signInWith(page, 'parent@example.test', 'correct horse battery');
+    await chooseCountry(page, 'India');
     await expect(page).toHaveURL(`/Observations/${C}`, { timeout: 3000 });
   });
 });
 
-test.describe('registering', () => {
-  async function toRegister(page: Page): Promise<void> {
-    await page.goto('/Login');
-    await page.getByRole('link', { name: 'Create an account' }).click();
-    await expect(page.getByRole('heading', { name: 'Create account' })).toBeVisible();
-  }
-
-  async function fill(
-    page: Page,
-    { password = 'long enough pw', confirm }: { password?: string; confirm?: string } = {},
-  ) {
-    await field(page, 'First name').fill('Test');
-    await field(page, 'Username (email)').fill('new@example.test');
-    await page.getByRole('combobox', { name: 'Country' }).selectOption({ label: 'India' });
-    await field(page, 'Password').fill(password);
-    await field(page, 'Confirm password').fill(confirm ?? password);
-  }
-
-  test('AUTH-02 a new account opens Home, ready to add a first child', async ({ api, page }) => {
-    const signIn = signedOut(api);
-    api.set('GET /children', { body: [] });
-    api.set('POST /auth/register', () => {
-      signIn();
-      return { status: 201, body: aToken() };
-    });
-    await toRegister(page);
-    await fill(page);
-    await page.getByRole('button', { name: 'Register' }).click();
-    await expect(page.getByRole('button', { name: 'Start Your Journey' })).toBeVisible();
-    expect(api.sent('POST /auth/register')).toEqual([
-      expect.objectContaining({
-        email: 'new@example.test',
-        password: 'long enough pw',
-        country_code: 'IN',
-        first_name: 'Test',
-        middle_name: null,
-      }),
-    ]);
+test.describe('the first-run step', () => {
+  test.beforeEach(({ api }) => {
+    api.use('signedOut');
+    api.edge.signInTo = 'firstRun';
   });
 
-  for (const [what, opts, message] of [
-    [
-      'passwords that differ',
-      { confirm: 'something else' },
-      'Password and confirmation do not match.',
-    ],
-    ['a short password', { password: 'short' }, 'Password must be at least 8 characters.'],
-  ] as const)
-    test(`AUTH-02 ${what} are refused before sending`, async ({ api, page }) => {
-      signedOut(api);
-      await toRegister(page);
-      await fill(page, opts);
-      await page.getByRole('button', { name: 'Register' }).click();
-      await expect(page.getByText(message)).toBeVisible();
-      expect(api.callsTo('POST /auth/register')).toHaveLength(0);
-    });
-
-  test('AUTH-02 an email not on the allowlist is told so', async ({ api, page }) => {
-    signedOut(api);
-    api.fail('POST /auth/register', 403, { code: 'registration_closed', msg: 'Closed' });
-    await toRegister(page);
-    await fill(page);
-    await page.getByRole('button', { name: 'Register' }).click();
-    await expect(
-      page.getByText('This email address is not authorized to register. Please contact support.'),
-    ).toBeVisible();
-  });
-
-  test("AUTH-02 a country the service isn't offered in says so", async ({ api, page }) => {
-    signedOut(api);
-    api.fail('POST /auth/register', 403, {
-      code: 'country_not_supported',
-      msg: 'Superpower is not available in your country yet.',
-    });
-    await toRegister(page);
-    await fill(page);
-    await page.getByRole('button', { name: 'Register' }).click();
-    await expect(page.getByText('Superpower is not available in your country yet.')).toBeVisible();
-  });
-
-  test('AUTH-02 a form the service refuses (422) shows its first reason, in plain words', async ({
+  test('AUTH-03 a first sign-in asks for the details and consents, then opens Home', async ({
     api,
     page,
   }) => {
-    signedOut(api);
-    api.set('POST /auth/register', {
-      status: 422,
-      body: {
-        detail: {
-          code: 'validation_failed',
-          errors: [
-            { loc: ['body', 'first_name'], msg: 'Value error, First name has odd characters' },
-            { loc: ['body', 'password'], msg: 'Value error, Too common' },
-          ],
-        },
+    await page.goto('/Login');
+    await chooseCountry(page, 'India');
+    await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeVisible();
+    // Only the countries of the location signed in to, the one chosen already picked.
+    const country = page.getByLabel('Country');
+    await expect(country).toHaveValue('IN');
+    await expect(country.locator('option:not([disabled])')).toHaveText(['India']);
+    await page.getByLabel('First name').fill('  Sarah ');
+    await page.getByLabel('Last name (optional)').fill('Shah');
+    await page.getByLabel('Address line 1').fill('1 Lake Road');
+    await page.getByLabel('I am an adult').check();
+    await page.getByLabel('I accept the terms of use.').check();
+    await page.getByLabel('I have read the privacy notice.').check();
+    await page.getByLabel("I agree to Superpower processing my child's details").check();
+    const refreshes = api.edge.refreshes;
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('button', { name: 'Start Your Journey' })).toBeVisible();
+    expect(api.sent('PUT /users/me/onboarding')).toEqual([
+      {
+        country_code: 'IN',
+        first_name: 'Sarah',
+        middle_name: null,
+        last_name: 'Shah',
+        address_line_one: '1 Lake Road',
+        address_line_two: null,
+        address_line_three: null,
+        adult_and_guardian: true,
+        consents: [
+          { type: 'terms', version: CONSENT_VERSIONS.terms },
+          { type: 'privacy', version: CONSENT_VERSIONS.privacy },
+          { type: 'child_data', version: CONSENT_VERSIONS.child_data },
+        ],
       },
-    });
-    await toRegister(page);
-    await fill(page);
-    await page.getByRole('button', { name: 'Register' }).click();
-    await expect(page.getByText('First name has odd characters', { exact: true })).toBeVisible();
-    await expect(page.getByText('Too common')).toHaveCount(0);
+    ]);
+    // The new access token carries the onboarded claim.
+    expect(api.edge.refreshes).toBe(refreshes + 1);
   });
 
-  test('AUTH-02 /Register opens directly when signed out', async ({ api, page }) => {
-    signedOut(api);
-    await page.goto('/Register');
-    await expect(page.getByRole('heading', { name: 'Create account' })).toBeVisible({
-      timeout: 3000,
+  test('AUTH-03 every statement must be confirmed before sending', async ({ api, page }) => {
+    await page.goto('/Login');
+    await chooseCountry(page, 'India');
+    await page.getByLabel('First name').fill('Sarah');
+    await page.getByLabel('I am an adult').check();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Please confirm each statement to continue.');
+    expect(api.callsTo('PUT /users/me/onboarding')).toHaveLength(0);
+  });
+
+  test("AUTH-03 the service's refusal is shown in plain words", async ({ api, page }) => {
+    api.edge.afterSignIn = () =>
+      api.fail('PUT /users/me/onboarding', 422, { code: 'country_not_in_location', msg: 'No' });
+    await page.goto('/Login');
+    await chooseCountry(page, 'India');
+    await page.getByLabel('First name').fill('Sarah');
+    for (const label of [
+      'I am an adult',
+      'I accept the terms of use.',
+      'I have read the privacy notice.',
+      "I agree to Superpower processing my child's details",
+    ]) {
+      await page.getByLabel(label).check();
+    }
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('alert')).toContainText(
+      "That country isn't in the region you signed in to.",
+    );
+  });
+
+  test('AUTH-03 nothing else opens before the step, and Sign out is offered', async ({
+    api,
+    page,
+  }) => {
+    await page.goto(`/Observations/${C}`);
+    await chooseCountry(page, 'India');
+    await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeVisible();
+    expect(api.callsTo('GET /children')).toHaveLength(0);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page).toHaveURL(/\/Login$/);
+    expect(api.edge.signOuts).toBe(1);
+  });
+
+  test('AUTH-03 a service saying onboarding_required brings the step back', async ({
+    api,
+    page,
+  }) => {
+    api.edge.signInTo = null;
+    await page.goto('/Login');
+    await chooseCountry(page, 'India');
+    await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
+    // The consent was withdrawn elsewhere: the services refuse, and /users/me says so.
+    api.set('GET /users/me', { body: aUserAccount({ onboarded: false, consents: [] }) });
+    api.fail('GET /children/{id}/observations', 403, {
+      code: 'onboarding_required',
+      msg: 'Finish setting up your account first.',
     });
+    await page.goto(`/Observations/${C}`);
+    await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeVisible();
+  });
+
+  test('AUTH-03 a token still without the claim after a refresh brings the step back, filled in', async ({
+    api,
+    page,
+  }) => {
+    // The step was saved but the claim never set (the users service's Cognito call failed):
+    // /users/me says onboarded, yet every service refuses, even after a refresh.
+    api.edge.signInTo = null;
+    await page.goto('/Login');
+    await chooseCountry(page, 'India');
+    await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
+    api.fail('GET /children/{id}/observations', 403, {
+      code: 'onboarding_required',
+      msg: 'Finish setting up your account first.',
+    });
+    const refreshes = api.edge.refreshes;
+    await page.goto(`/Observations/${C}`);
+    await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeVisible();
+    expect(api.edge.refreshes).toBeGreaterThan(refreshes);
+    // The saved profile fills the form; the consents are asked again.
+    await expect(page.getByLabel('First name')).toHaveValue('Test');
+    await expect(page.getByLabel('I accept the terms of use.')).not.toBeChecked();
+    // Sent again, the step sets the claim and the app opens.
+    api.set('GET /children/{id}/observations', { body: someObservations() });
+    await page.getByLabel('I am an adult').check();
+    await page.getByLabel('I accept the terms of use.').check();
+    await page.getByLabel('I have read the privacy notice.').check();
+    await page.getByLabel("I agree to Superpower processing my child's details").check();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeHidden();
+    expect(api.callsTo('PUT /users/me/onboarding')).toHaveLength(1);
+  });
+
+  test('AUTH-03 terms changed while the form was open: the consents are asked again', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/Login');
+    await chooseCountry(page, 'India');
+    await page.getByLabel('First name').fill('Sarah');
+    for (const label of [
+      'I am an adult',
+      'I accept the terms of use.',
+      'I have read the privacy notice.',
+      "I agree to Superpower processing my child's details",
+    ]) {
+      await page.getByLabel(label).check();
+    }
+    api.fail('PUT /users/me/onboarding', 409, { code: 'consent_outdated', msg: 'Changed' });
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.getByLabel('I accept the terms of use.')).not.toBeChecked();
+    await expect(page.getByLabel('I have read the privacy notice.')).not.toBeChecked();
+    await expect(page.getByLabel('First name')).toHaveValue('Sarah');
   });
 });
 
@@ -263,22 +255,16 @@ test.describe('signing out', () => {
   test('AUTH-07 a second account sees nothing of the first', async ({ api, page }) => {
     await page.goto('/');
     await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
-    // Sign out, then in as another parent with another child.
-    api.set('POST /auth/logout', () => {
-      api.set('GET /auth/me', UNAUTH);
-      api.set('POST /auth/refresh', UNAUTH);
-      return { status: 204, body: null };
-    });
     await page.getByRole('button', { name: 'Your profile' }).click();
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page).toHaveURL(/\/Login$/);
-    api.set('POST /auth/login', () => {
-      api.set('GET /auth/me', { body: aMe({ id: 'u-two', email: 'two@example.test' }) });
-      api.set('POST /auth/refresh', { body: aToken() });
+    expect(api.edge.signOuts).toBe(1);
+    // Then in as another parent with another child.
+    api.edge.afterSignIn = () => {
+      api.set('GET /users/me', { body: aUserAccount({ id: 'u-two', email: 'two@example.test' }) });
       api.set('GET /children', { body: [aChild({ id: 'c-two', name: 'Ravi' })] });
-      return { body: aToken() };
-    });
-    await signInWith(page, 'two@example.test', 'correct horse battery');
+    };
+    await chooseCountry(page, 'India');
     await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
     await page.getByRole('button', { name: 'Your profile' }).click();
     const menu = page.getByRole('dialog', { name: 'User profile' });
@@ -287,137 +273,9 @@ test.describe('signing out', () => {
   });
 });
 
-test.describe('the admin page', () => {
-  test.beforeEach(({ api }) => {
-    api.use('admin');
-  });
-
-  test('AUTH-08 an admin sees only the admin page', async ({ page }) => {
-    await page.goto('/Home');
-    await expect(page).toHaveURL('/Admin');
-    await page.goto(`/LifePathway/${C}`);
-    await expect(page).toHaveURL('/Admin');
-  });
-
-  test('ADM-01 the allowlist: search finds an email, or says it is not there', async ({
-    api,
-    page,
-  }) => {
-    await page.goto('/Admin');
-    await page.getByRole('textbox', { name: 'Email to look up' }).fill('friend@example.test');
-    await page.getByRole('button', { name: 'Look up the email' }).click();
-    await expect(page.getByRole('button', { name: 'Remove f***@example.test' })).toHaveCount(2);
-    expect(api.sent('POST /auth/allowed-emails/search')).toEqual([
-      { email: 'friend@example.test' },
-    ]);
-
-    api.fail('POST /auth/allowed-emails/search', 404, { code: 'not_found' });
-    await page.getByRole('textbox', { name: 'Email to look up' }).fill('nobody@example.test');
-    await page.keyboard.press('Enter');
-    await expect(page.getByText('Not found in allowlist.')).toBeVisible();
-  });
-
-  test('ADM-01 adding an email', async ({ api, page }) => {
-    await page.goto('/Admin');
-    await page.getByRole('button', { name: 'Add email' }).click();
-    await page.getByRole('textbox', { name: 'Email to allow' }).fill('friend@example.test');
-    await page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    expect(api.sent('POST /auth/allowed-emails')).toEqual([{ email: 'friend@example.test' }]);
-  });
-
-  test('ADM-01 a duplicate email is refused with its reason', async ({ api, page }) => {
-    api.fail('POST /auth/allowed-emails', 409, { code: 'already_allowed', msg: 'Dup' });
-    await page.goto('/Admin');
-    await page.getByRole('button', { name: 'Add email' }).click();
-    await page.getByRole('textbox', { name: 'Email to allow' }).fill('friend@example.test');
-    await page.keyboard.press('Enter');
-    await expect(page.getByText('That email is already on the allowlist.')).toBeVisible();
-  });
-
-  test('ADM-01 removing an email asks first', async ({ api, page }) => {
-    await page.goto('/Admin');
-    await page.getByRole('button', { name: 'Remove f***@example.test' }).click();
-    const confirm = page.getByRole('alertdialog');
-    await confirm.getByRole('button', { name: 'Cancel' }).click();
-    expect(api.callsTo('DELETE /auth/allowed-emails/{key}')).toHaveLength(0);
-    await page.getByRole('button', { name: 'Remove f***@example.test' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
-    await expect
-      .poll(() => api.callsTo('DELETE /auth/allowed-emails/{key}').map((c) => c.params['key']))
-      .toEqual([anAllowedEmail().key]);
-  });
-
-  test("ADM-02 accounts: lock asks first, then locks in the account's own region", async ({
-    api,
-    page,
-  }) => {
-    await page.goto('/Admin');
-    await page.getByRole('tab', { name: 'Registered Users' }).click();
-    await page.getByRole('button', { name: 'Lock user' }).click();
-    await expect(page.getByRole('alertdialog')).toContainText('Lock user?');
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Lock', exact: true }).click();
-    await expect.poll(() => api.callsTo('POST /auth/accounts/{id}/lock').length).toBe(1);
-    const call = api.callsTo('POST /auth/accounts/{id}/lock')[0]!;
-    expect(call.params['id']).toBe('u-other');
-    expect(call.query.get('location')).toBe('IN');
-  });
-
-  test('ADM-02 a locked account can be unlocked', async ({ api, page }) => {
-    api.set('GET /auth/accounts', { body: anAccountPage([anAccount({ locked: true })]) });
-    await page.goto('/Admin');
-    await page.getByRole('tab', { name: 'Registered Users' }).click();
-    await page.getByRole('button', { name: 'Unlock user' }).click();
-    await page
-      .getByRole('alertdialog')
-      .getByRole('button', { name: 'Unlock', exact: true })
-      .click();
-    await expect.poll(() => api.callsTo('POST /auth/accounts/{id}/unlock').length).toBe(1);
-  });
-
-  test('ADM-02 changing a role asks first, then saves it', async ({ api, page }) => {
-    await page.goto('/Admin');
-    await page.getByRole('tab', { name: 'Registered Users' }).click();
-    await page
-      .getByRole('combobox', { name: 'Role of someone@example.test' })
-      .selectOption('admin');
-    await expect(page.getByRole('alertdialog')).toContainText('Make admin?');
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Make admin' }).click();
-    await expect
-      .poll(() => api.sent('PATCH /auth/accounts/{id}/role'))
-      .toEqual([{ role: 'admin' }]);
-  });
-
-  test('ADM-02 search finds a user, or says there is none', async ({ api, page }) => {
-    await page.goto('/Admin');
-    await page.getByRole('tab', { name: 'Registered Users' }).click();
-    await page.getByRole('textbox', { name: 'User email to look up' }).fill('someone@example.test');
-    await page.getByRole('button', { name: 'Look up the user' }).click();
-    await expect(page.getByRole('combobox', { name: 'Role of someone@example.test' })).toHaveCount(
-      2,
-    );
-    api.fail('POST /auth/accounts/search', 404, { code: 'not_found' });
-    await page.getByRole('textbox', { name: 'User email to look up' }).fill('nobody@example.test');
-    await page.keyboard.press('Enter');
-    await expect(page.getByText('No registered user found.')).toBeVisible();
-  });
-
-  test('ADM-02 refusing to lock the last admin says why', async ({ api, page }) => {
-    api.fail('POST /auth/accounts/{id}/lock', 409, { code: 'last_admin', msg: 'Last' });
-    await page.goto('/Admin');
-    await page.getByRole('tab', { name: 'Registered Users' }).click();
-    await page.getByRole('button', { name: 'Lock user' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Lock', exact: true }).click();
-    await expect(
-      page.getByText('This is the last active admin: make another admin first.'),
-    ).toBeVisible();
-  });
-});
-
-test('AUTH-08 a parent cannot open the admin page', async ({ page }) => {
+test('AUTH-08 there is no admin page', async ({ page }) => {
   await page.goto('/Admin');
-  await expect(page.getByRole('heading', { name: 'Admin' })).toHaveCount(0);
-  await expect(page.getByText('Manage allowed emails and registered users.')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Page Not Found' })).toBeVisible();
 });
 
 test.describe("Discover's profile", () => {

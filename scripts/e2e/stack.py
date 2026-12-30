@@ -15,7 +15,6 @@ import secrets
 import subprocess
 import time
 import uuid
-from datetime import UTC, datetime
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -28,18 +27,16 @@ import redis
 ROOT = Path(__file__).resolve().parents[2]
 GATEWAY = os.environ.get("LOCAL_GATEWAY_URL", "http://localhost:8088")
 API = f"{GATEWAY}/api/v1"
+# The dev-only sign-in on Moto's pools, where deployed the edge's token handler is
+# (docs/cognito-auth-plan.md 5.1, 6.3 mode 1; backend/tools/local_signin.py).
+SIGNIN = f"{GATEWAY}/auth"
 MOTO_URL = os.environ.get("LOCAL_MOTO_URL", "http://localhost:5050")
-MONGO_URI = os.environ.get(
-    "LOCAL_MONGO_URI", "mongodb://localhost:27017/?directConnection=true"
-)
+MONGO_URI = os.environ.get("LOCAL_MONGO_URI", "mongodb://localhost:27017/?directConnection=true")
 VALKEY_URL = os.environ.get("LOCAL_VALKEY_URL", "redis://localhost:6379")
-UPLOADS_BUCKET = os.environ.get(
-    "UPLOADS_BUCKET_NAME", "person-local-uploads-bucket-ap-south-1"
-)
+UPLOADS_BUCKET = os.environ.get("UPLOADS_BUCKET_NAME", "person-local-uploads-bucket-ap-south-1")
 REGION = "ap-south-1"
 # Every service with a database.
 DATABASES = (
-    "auth",
     "users",
     "children",
     "onboarding",
@@ -48,9 +45,16 @@ DATABASES = (
     "transform",
     "release",
 )
+# The account deletion's participants (DELETION_PARTICIPANTS); users runs it.
 PARTICIPANT_WORKERS = tuple(
-    f"{name}-worker" for name in DATABASES if name != "auth"
-)  # users … release
+    f"{name}-worker" for name in DATABASES if name != "users"
+)  # children … release
+# The pools moto-setup makes (scripts/local-aws-setup.py), and where each location's is.
+POOL_PREFIX = "superpower-local"
+POOL_REGIONS = {
+    "in": "ap-south-1", "apac": "ap-south-1", "me": "ap-south-1",
+    "eu": "eu-west-1", "us": "us-east-1", "br": "us-east-1",
+}  # fmt: skip
 
 
 class WalkFailed(Exception):
@@ -63,7 +67,7 @@ def step(name: str) -> None:
 
 def _redacted(response: httpx.Response) -> str:
     """The body for an error message, without what was sent: a 422 echoes each refused
-    field's `input`, which for a registration is the password."""
+    field's `input`, which for a sign-in is the password."""
     try:
         body = response.json()
     except ValueError:
@@ -85,30 +89,21 @@ def check(response: httpx.Response, *ok: int) -> Any:
 
 
 def new_password() -> str:
-    """A throwaway password that always meets the rules (a letter and a digit, 8+)."""
+    """A throwaway password that meets the pools' rule (15+ characters, decision 9)."""
     return f"{secrets.token_urlsafe(18)}a7"
 
 
-def register(
-    client: httpx.Client | None, email: str, password: str, first_name: str
-) -> dict[str, Any]:
-    """POST /auth/register, waiting out the 5-a-minute limit per address when the e2e runs
-    have used it up (they run back to back in check.sh)."""
-    body = {
-        "email": email,
-        "password": password,
-        "first_name": first_name,
-        "country_code": "IN",
-    }
-    post = client.post if client is not None else httpx.post
-    for _ in range(4):
-        response = post(f"{API}/auth/register", json=body)
-        if response.status_code != 429:
-            break
-        wait = int(response.headers.get("retry-after", "60"))
-        print(f"   registration limit reached: waiting {wait}s")
-        time.sleep(min(wait, 65))
-    return check(response, 201)  # type: ignore[no-any-return]
+def sign_in(email: str, password: str, location: str = "in") -> dict[str, Any]:
+    """POST /auth/signin (the dev-only sign-in): Moto's tokens, with the uid claim."""
+    body = {"location": location, "email": email, "password": password}
+    return check(httpx.post(f"{SIGNIN}/signin", json=body), 200)  # type: ignore[no-any-return]
+
+
+def refresh(tokens: dict[str, Any], *, expect: int = 200) -> dict[str, Any]:
+    """POST /auth/refresh with the refresh token: a new access token, with the claims the
+    user has now (`onboarded` after the first-run step)."""
+    body = {"location": tokens["location"], "refresh_token": tokens["refresh_token"]}
+    return check(httpx.post(f"{SIGNIN}/refresh", json=body), expect)  # type: ignore[no-any-return]
 
 
 def poll(
@@ -133,22 +128,17 @@ def poll(
 
 # The test mode's env files, so a compose call here can't recreate a container in manual mode.
 ENV_FILES = [
-    arg
-    for name in (".env", ".env.test")
-    if (ROOT / name).exists()
-    for arg in ("--env-file", name)
+    arg for name in (".env", ".env.test") if (ROOT / name).exists() for arg in ("--env-file", name)
 ]
 
 
-def compose(*args: str) -> str:
+def compose(*args: str, stdin: str | None = None) -> str:
     result = subprocess.run(
         ["docker", "compose", *ENV_FILES, *args],
-        cwd=ROOT, capture_output=True, text=True, check=False,
+        cwd=ROOT, capture_output=True, text=True, check=False, input=stdin,
     )  # fmt: skip
     if result.returncode != 0:
-        raise WalkFailed(
-            f"docker compose {' '.join(args)}: {result.stderr.strip()[-500:]}"
-        )
+        raise WalkFailed(f"docker compose {' '.join(args)}: {result.stderr.strip()[-500:]}")
     return result.stdout
 
 
@@ -183,20 +173,43 @@ def require_test_mode() -> None:
 require_test_mode()
 
 
-def seed_email() -> str:
-    """A new allow-listed test address (auth.seed in the running auth container)."""
+def users_command(command: str, *args: str, stdin: str | None = None) -> str:
+    """`python -m users.<command>` in the users container, with the Moto pools' settings
+    (moto-setup's /cognito/cognito.env, which `exec` doesn't source by itself)."""
+    return compose(
+        "exec", "-T", "users", "sh", "-c",
+        f'. /cognito/cognito.env; exec python -m users.{command} "$@"', "-", *args,
+        stdin=stdin,
+    )  # fmt: skip
+
+
+def seed_user(location: str = "in") -> tuple[str, str, str]:
+    """A new test user (users.seed): (email, password, uid). The password goes on stdin."""
     email = f"e2e-{uuid.uuid4().hex[:12]}@example.com"
-    compose(
-        "exec",
-        "-T",
-        "-e",
-        f"LOCAL_ALLOWED_EMAIL={email}",
-        "auth",
-        "python",
-        "-m",
-        "auth.seed",
+    password = new_password()
+    out = users_command("seed", location, email, stdin=password)
+    return email, password, out.split("uid=")[1].split()[0]
+
+
+def _cognito(location: str) -> Any:
+    return boto3.client(
+        "cognito-idp", endpoint_url=MOTO_URL, region_name=POOL_REGIONS[location],
+        aws_access_key_id="local", aws_secret_access_key="local",
+    )  # fmt: skip
+
+
+def pool_id(location: str) -> str:
+    name = f"{POOL_PREFIX}-{location}"
+    pools = _cognito(location).list_user_pools(MaxResults=60)["UserPools"]
+    return next(p["Id"] for p in pools if p["Name"] == name)
+
+
+def cognito_has(location: str, email: str) -> bool:
+    """Whether the location's Moto pool still has a user with this email."""
+    found = _cognito(location).list_users(
+        UserPoolId=pool_id(location), Filter=f'email = "{email}"', Limit=1
     )
-    return email
+    return bool(found.get("Users"))
 
 
 def mongo() -> pymongo.MongoClient[dict[str, Any]]:
@@ -206,26 +219,27 @@ def mongo() -> pymongo.MongoClient[dict[str, Any]]:
 def tombstoned_everywhere(key: str, databases: Iterable[str]) -> list[str]:
     """The databases in `databases` with no `key` tombstone (empty when every one has it)."""
     with mongo() as client:
-        return [
-            name
-            for name in databases
-            if not client[name]["tombstones"].find_one({"_id": key})
-        ]
+        return [name for name in databases if not client[name]["tombstones"].find_one({"_id": key})]
 
 
-def auth_gone(user_id: str) -> bool:
+def account_gone(location: str, user_id: str, email: str) -> bool:
+    """users finished the deletion (4.9): its last steps delete the Cognito user, then the
+    account record."""
     with mongo() as client:
-        auth = client["auth"]
-        return auth["auth"].find_one({"_id": user_id}) is None and (
-            auth["deletions"].find_one({"_id": user_id}) is None
-        )
+        record = client["users"]["accounts"].find_one({"_id": user_id, "location": location})
+    return record is None and not cognito_has(location, email)
 
 
 # ── what's left ────────────────────────────────────────────────────────────────
 
 # Ids-only rows that outlive a deletion by design: the confirmations and requests (gone 7
-# days after publishing), and the purge's announcement.
-ID_ONLY_EVENTS = {"user.data_deleted", "user.deletion_requested", "child.deleted"}
+# days after publishing), the purge's announcement, and a consent withdrawal's.
+ID_ONLY_EVENTS = {
+    "user.data_deleted",
+    "user.deletion_requested",
+    "child.deleted",
+    "user.child_data_withdrawn",
+}
 
 
 def _allowed(db: str, collection: str, doc: dict[str, Any]) -> bool:
@@ -242,12 +256,10 @@ def _allowed(db: str, collection: str, doc: dict[str, Any]) -> bool:
         # A deleted child's presigned keys (ids only), kept until its forms expire so the
         # sweep deletes a late upload too (common.upload_tracking).
         return "sweep_after" in doc
-    return db == "auth" and collection == "audit"  # the agreed retention
+    return False
 
 
-def scan(
-    ids: Iterable[str], needles: Iterable[str] = ()
-) -> tuple[list[str], list[str]]:
+def scan(ids: Iterable[str], needles: Iterable[str] = ()) -> tuple[list[str], list[str]]:
     """Every row, Valkey key and upload that mentions one of `ids` (or `needles`, such as
     an email): (left behind, allowed by design)."""
     ids, needles = list(ids), [*ids, *needles]
@@ -260,9 +272,7 @@ def scan(
                     text = json.dumps(doc, default=str)
                     if any(needle in text for needle in needles):
                         where = f"{name}.{collection} {doc['_id']}"
-                        (allowed if _allowed(name, collection, doc) else left).append(
-                            where
-                        )
+                        (allowed if _allowed(name, collection, doc) else left).append(where)
     cache = redis.Redis.from_url(VALKEY_URL)
     for key in cache.scan_iter(count=1000):
         text = key.decode(errors="replace")
@@ -298,38 +308,3 @@ def report(left: list[str], allowed: list[str]) -> bool:
     for item in left:
         print(f"!! left behind: {item}")
     return not left
-
-
-# ── a local admin for the admin scenarios ──────────────────────────────────────
-
-
-def local_admin(user_id: str, location: str, *, admin: bool) -> None:
-    """Make (or unmake) `user_id` an admin in the local auth database, as
-    `auth.promote_admin` does: the role through a new authz_version, the account's tokens
-    revoked and sessions ended, and the admin counter moved. That command works once per
-    environment; this keeps the e2e runs repeatable, and every run undoes its own admin.
-    Local stack only: it writes straight to the local Mongo."""
-    now = datetime.now(UTC)
-    with mongo() as client:
-        auth = client["auth"]
-        changed = auth["auth"].update_one(
-            {
-                "_id": user_id,
-                "location": location,
-                "role": "parent" if admin else "admin",
-            },
-            {
-                "$set": {
-                    "role": "admin" if admin else "parent",
-                    "tokens_revoked_at": now,
-                    "updated_at": now,
-                },
-                "$inc": {"authz_version": 1},
-            },
-        )
-        if changed.modified_count != 1:
-            raise WalkFailed(f"couldn't {'promote' if admin else 'demote'} {user_id}")
-        auth["sessions"].delete_many({"location": location, "user_id": user_id})
-        auth["admin_count"].update_one(
-            {"_id": "admins"}, {"$inc": {"active": 1 if admin else -1}}, upsert=True
-        )

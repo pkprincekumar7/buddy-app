@@ -30,7 +30,7 @@ A setup failure stops the run straight away (exit 1). Setup (the Python venvs, `
 | `app` | frontend-app: eslint, prettier, typecheck, Jest and its coverage floor | yes |
 | `backend-test` | pytest with the coverage gates, for common, tools and each service (needs the compose `mongo` and `valkey`) | yes |
 | `playwright` | the web app's browser tests and their coverage floor | yes |
-| `scripts` | the edge functions' tests, every `scripts/*.test.sh`, the scheduler dispatcher, the service lists, the Claude skills' paths, shellcheck, actionlint (every workflow), the routing and gateway sync checks | yes |
+| `scripts` | the edge functions' tests, every `scripts/*.test.sh`, the scheduler dispatcher, the Cognito triggers (`modules/cognito/functions/`), the service lists, the Claude skills' paths, shellcheck, actionlint (every workflow), the routing and gateway sync checks | yes |
 | `security` | bandit, pip-audit, npm and yarn audit, retire.js, gitleaks, semgrep, hadolint, checkov, zizmor, trivy fs and config, the frontends' SBOMs | yes |
 | `images` | each service image built, then trivy, its SBOM and dockle (needs Docker running) | yes |
 | `api` | each service's OpenAPI spec up to date, spectral | yes |

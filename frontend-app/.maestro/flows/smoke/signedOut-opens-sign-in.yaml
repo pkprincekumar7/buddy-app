@@ -1,4 +1,5 @@
-# signedOut: with no session the app opens on Login.
+# signedOut: with no session the app opens on Login: the country, then (the test build's
+# password form) the email and password.
 appId: com.superpowerapp
 tags:
   - smoke
@@ -11,6 +12,9 @@ tags:
     visible:
       id: login-submit
     timeout: 30000
-- assertVisible: Username \(email\)
+- assertVisible: Sign in to Superpower
+- assertVisible:
+    id: signin-country
+- assertVisible: Email
 - assertVisible: Password
 - runFlow: ../../subflows/finish.yaml

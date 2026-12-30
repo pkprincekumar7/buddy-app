@@ -1,4 +1,4 @@
-"""The SQS consumer (docs/auth-users-split.md, 7.2–7.4).
+"""The SQS consumer (docs/backend-design.md, 7.2–7.4).
 
 Each message is the SNS envelope (raw delivery is off), so its `TopicArn` says which
 service published it. A message is handled only if all of these hold:

@@ -1,4 +1,4 @@
-"""The LLM provider client for the generating services (docs/auth-users-split.md, 8, 15.5).
+"""The LLM provider client for the generating services (docs/backend-design.md, 8, 15.5).
 
 A class a service builds once: OpenAI, Anthropic or Gemini (the first configured, unless
 one is asked for), JSON output only, a timeout and an output-token cap on every call. Each

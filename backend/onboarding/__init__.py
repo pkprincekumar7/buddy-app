@@ -1,6 +1,6 @@
 """The onboarding service: the conversational onboarding's seven answers, per child.
 
-docs/auth-users-split.md 12.1; endpoints in docs/api.md. The app keeps the
+docs/backend-design.md 12.1; endpoints in docs/api.md. The app keeps the
 answers during the chat and sends all seven once at the end (`PUT …/onboarding`), which
 publishes `onboarding.conversation_completed`; a later change publishes
 `onboarding.answers_updated`. The worker keeps the `child_access` copy from

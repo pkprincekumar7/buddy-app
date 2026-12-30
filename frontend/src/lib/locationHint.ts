@@ -2,13 +2,10 @@
 // Edit shared/routing.json, then run `node scripts/sync-routing.mjs`.
 
 /**
- * Location per country, used only to compute the X-Client-Location header sent
- * on registration (see api/client.ts's `register` call). This is NEVER
- * authoritative — the account's real `location` field is always computed
- * server-side from the validated country_code, on whichever region's backend
- * actually receives the request (see Lambda@Edge's jwt-validator-lambda.js.tpl
- * for how the header is consumed). A wrong hint only costs latency (the
- * registration call lands on a sub-optimal region), never incorrect data.
+ * Location per country: the location, and so the user pool, a country signs in to
+ * (docs/cognito-auth-plan.md 4.1). The sign-in screen picks it from the country the
+ * person chooses, before anyone is signed in. It decides nothing on its own: the users
+ * service accepts only a country whose location is the token's pool.
  */
 const COUNTRY_TO_LOCATION_HINT: Record<string, string> = {
   AD: 'eu',
@@ -251,12 +248,9 @@ const COUNTRY_TO_LOCATION_HINT: Record<string, string> = {
 };
 
 /**
- * Returns a best-effort location hint for the given country code, or
- * `undefined` if unrecognised. Deliberately does NOT fall back to a default
- * location the way the backend's resolve_region() does — sending no header
- * at all is safer than a wrong guess, since the Lambda@Edge treats a missing
- * hint as "use the bootstrap region" (always reachable) rather than risking
- * a guess that resolves to a region that isn't deployed.
+ * The location for a country code, or `undefined` for one the app does not serve
+ * (a blocked country, or a code that isn't one). No default: a guessed location would
+ * send the person to a pool their account isn't in.
  */
 export function locationHint(countryCode: string): string | undefined {
   return COUNTRY_TO_LOCATION_HINT[countryCode.trim().toUpperCase()];

@@ -1,4 +1,4 @@
-"""What the release worker does with others' events (docs/auth-users-split.md, 7.4, 7.7, 10).
+"""What the release worker does with others' events (docs/backend-design.md, 7.4, 7.7, 10).
 
 - **`child.changed`:** the `child_access` copy.
 - **`onboarding.*`**, **`grow.area_completed` / `grow.area_updated`:** the `onboarding_inputs`

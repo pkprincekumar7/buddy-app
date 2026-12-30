@@ -1,4 +1,4 @@
-"""`grow.growth_areas`: one document per child per area (docs/auth-users-split.md, 12.1, 14).
+"""`grow.growth_areas`: one document per child per area (docs/backend-design.md, 12.1, 14).
 
 `_id` is `{child_id}:{area_id}`, so the unique `{location, _id}` index (the future shard
 key) allows one per area. `status` is the parent's wizard (`in_progress` / `completed`);

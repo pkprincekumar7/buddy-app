@@ -15,8 +15,8 @@ opentelemetry-instrumentation-botocore==0.67b2
 opentelemetry-instrumentation-redis==0.67b2
 # Runs the import-boundary contract tests in common/tests.
 import-linter==2.18
-# Local SNS, SQS and S3: in-process in tests (mock_aws), and the compose
+# Local SNS, SQS, S3 and Cognito user pools: in-process in tests (mock_aws), and the compose
 # `moto` service, which installs this same pin (local/moto/Dockerfile reads this line).
-moto[server,sns,sqs,s3]==5.2.7
+moto[server,sns,sqs,s3,cognitoidp]==5.2.7
 pytest-cov==7.1.0
 httpx==0.29.0

@@ -1,40 +1,42 @@
-import * as SecureStore from 'expo-secure-store';
 import { account, displayName, firstName } from '@/api/account';
-import { ApiError } from '@/api/errors';
 import { httpErrorMessage } from '@/lib/apiError';
 
 jest.mock('@/lib/env', () => ({ env: { API_URL: 'https://api.test' } }));
+const mockRefresh = jest.fn<Promise<void>, []>();
+jest.mock('@/api/session', () => ({
+  session: { accessToken: () => Promise.resolve('access-1') },
+  ensureRefreshed: () => mockRefresh(),
+}));
 
-const ACCESS = 'superpower.access_token';
+// The account through the users service, as the web app's (frontend/src/api/account.ts).
+
+type Sent = { call: string; body: unknown };
 
 function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
+  return new Response(body === null ? null : JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json' },
   });
 }
 
-function network(...answers: ((url: string) => Response)[]): string[] {
-  const seen: string[] = [];
+function network(...answers: (() => Response)[]): Sent[] {
+  const seen: Sent[] = [];
   globalThis.fetch = jest.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input as RequestInfo, init);
-      seen.push(`${request.method} ${new URL(request.url).pathname}`);
+      const text = await request.text();
+      seen.push({
+        call: `${request.method} ${new URL(request.url).pathname}`,
+        body: text ? JSON.parse(text) : undefined,
+      });
       const answer = answers.shift();
       if (!answer) throw new Error(`unexpected call to ${request.url}`);
-      return answer(request.url);
+      return answer();
     },
   ) as typeof fetch;
   return seen;
 }
 
-const ME = {
-  id: 'u1',
-  email: 'sarah@example.com',
-  role: 'parent',
-  auth_provider: 'password',
-  location: 'in',
-};
 const PROFILE = {
   id: 'u1',
   location: 'in',
@@ -47,246 +49,123 @@ const PROFILE = {
   created_at: '2026-10-28T00:00:00Z',
   updated_at: '2026-10-28T00:00:00Z',
 };
+const ACCOUNT = {
+  id: 'u1',
+  location: 'in',
+  email: 'sarah@example.com',
+  onboarded: true,
+  country_code: 'IN',
+  consents: [],
+  consent_versions: { terms: 'v1', privacy: 'v1', child_data: 'v1' },
+  profile: PROFILE,
+  preferences: null,
+};
 
-beforeEach(async () => {
-  await SecureStore.setItemAsync(ACCESS, 'access-1');
+beforeEach(() => {
+  mockRefresh.mockReset().mockResolvedValue(undefined);
 });
 
 describe('the account', () => {
-  it('reads the name from the profile, next to /auth/me', async () => {
-    const seen = network(
-      () => json(200, ME),
-      () => json(200, PROFILE),
-    );
+  it('is /users/me, with the name from its profile', async () => {
+    const seen = network(() => json(200, ACCOUNT));
     const user = await account.current();
-    expect(seen).toEqual([
-      'GET /api/v1/auth/me',
-      'GET /api/v1/users/me/profile',
-    ]);
+    expect(seen.map(s => s.call)).toEqual(['GET /api/v1/users/me']);
     expect(firstName(user)).toBe('Sarah');
     expect(displayName(user)).toBe('Sarah Johnson');
-  });
-
-  it('still signs in without the profile, greeting "there"', async () => {
-    network(
-      () => json(200, ME),
-      () => json(503, { detail: 'users is down' }),
-    );
-    const user = await account.current();
-    expect(user.profile).toBeNull();
-    expect(firstName(user) ?? 'there').toBe('there');
-    expect(displayName(user)).toBeNull();
     expect(firstName({ profile: { ...PROFILE, first_name: '  ' } })).toBeNull();
-  });
-
-  it('registers with the names and address lines, and keeps the tokens', async () => {
-    let sent: Record<string, unknown> = {};
-    globalThis.fetch = jest.fn(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input as RequestInfo, init);
-        sent = (await request.json()) as Record<string, unknown>;
-        return json(201, {
-          status: 'ok',
-          access_token: 'a-2',
-          refresh_token: 'r-2',
-        });
-      },
-    ) as typeof fetch;
-    await account.register('sarah@example.com', 'pass-word-1', 'IN', {
-      first_name: 'Sarah',
-      last_name: 'Johnson',
-      address_line_one: '1 High Street',
-    });
-    expect(sent).toMatchObject({
-      email: 'sarah@example.com',
-      country_code: 'IN',
-      first_name: 'Sarah',
-      last_name: 'Johnson',
-      address_line_one: '1 High Street',
-    });
-    expect(sent).not.toHaveProperty('full_name');
-    expect(await SecureStore.getItemAsync(ACCESS)).toBe('a-2');
-  });
-
-  it('signs out (even if the server is unreachable) and forgets the tokens', async () => {
-    network(() => {
-      throw new TypeError('Network request failed');
-    });
-    await account.logout();
-    expect(await SecureStore.getItemAsync(ACCESS)).toBeNull();
-  });
-
-  it('signs out with the refresh token, so the server ends that session', async () => {
-    await SecureStore.setItemAsync(ACCESS, 'access-1');
-    await SecureStore.setItemAsync('superpower.refresh_token', 'refresh-1');
-    let sent: string | null = null;
-    globalThis.fetch = jest.fn(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        sent = new Request(input as RequestInfo, init).headers.get(
-          'Authorization',
-        );
-        return new Response(null, { status: 204 });
-      },
-    ) as typeof fetch;
-    await account.logout();
-    expect(sent).toBe('Bearer refresh-1');
+    expect(displayName({ profile: null })).toBeNull();
     expect(
-      await SecureStore.getItemAsync('superpower.refresh_token'),
+      displayName({ profile: { ...PROFILE, first_name: '', last_name: null } }),
     ).toBeNull();
   });
 
-  it('signs out of every device with logout-all', async () => {
-    const seen = network(() => new Response(null, { status: 204 }));
-    await account.logoutAll();
-    expect(seen).toEqual(['POST /api/v1/auth/logout-all']);
-  });
-
-  it('keeps only tts_enabled in the preferences', async () => {
-    const seen = network(() => json(200, { tts_enabled: false }));
-    expect(await account.preferences.patch({ tts_enabled: false })).toEqual({
-      tts_enabled: false,
-    });
-    expect(seen).toEqual(['PATCH /api/v1/users/me/preferences']);
-  });
-});
-
-describe('error messages matched on detail.code', () => {
-  const tooMany = new ApiError(429, {
-    code: 'too_many_attempts',
-    msg: 'Too many attempts.',
-  });
-
-  it('prefer the code, then the status, then the service message', () => {
-    const options = {
-      codeMessages: { too_many_attempts: 'Wait 15 minutes.' },
-      statusMessages: { 429: 'Slow down.' },
+  it('sends the first-run step, then refreshes for the onboarded claim', async () => {
+    const seen = network(() => json(200, ACCOUNT));
+    const step = {
+      country_code: 'IN',
+      first_name: 'Sarah',
+      adult_and_guardian: true as const,
+      consents: [{ type: 'terms' as const, version: 'v1' }],
     };
-    expect(httpErrorMessage(tooMany, options)).toBe('Wait 15 minutes.');
-    expect(
-      httpErrorMessage(tooMany, { statusMessages: { 429: 'Slow down.' } }),
-    ).toBe('Slow down.');
-    expect(httpErrorMessage(tooMany)).toBe('Too many attempts.');
+    await account.completeOnboarding(step);
+    expect(seen).toEqual([
+      { call: 'PUT /api/v1/users/me/onboarding', body: step },
+    ]);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it("show a 422's first problem, without pydantic's prefix", () => {
-    const invalid = new ApiError(422, {
-      code: 'invalid_request',
-      errors: [
-        { msg: 'Value error, Password must contain at least one digit' },
-      ],
-    });
-    expect(httpErrorMessage(invalid)).toBe(
-      'Password must contain at least one digit',
+  it('signs out everywhere, deletes, withdraws and exports through the users service', async () => {
+    const seen = network(
+      () => new Response(null, { status: 204 }),
+      () => new Response(null, { status: 202 }),
+      () => new Response(null, { status: 202 }),
+      () => json(200, { account: { id: 'u1' } }),
     );
-  });
-
-  it('fall back for a detail with nothing to show', () => {
-    expect(
-      httpErrorMessage(new ApiError(500, { code: 'x' }), { fallback: 'Oops.' }),
-    ).toBe('Oops.');
-    expect(httpErrorMessage(new ApiError(500, 'Server error'))).toBe(
-      'Server error',
-    );
-    expect(httpErrorMessage(new Error('offline'))).toBe('offline');
-  });
-});
-
-describe('the account calls', () => {
-  /** Answers every call with `answer`, keeping each request's method, path and body. */
-  function capture(answer: () => Response) {
-    const calls: { route: string; body: unknown }[] = [];
-    globalThis.fetch = jest.fn(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input as RequestInfo, init);
-        const text = await request.text();
-        calls.push({
-          route: `${request.method} ${new URL(request.url).pathname}`,
-          body: text ? JSON.parse(text) : undefined,
-        });
-        return answer();
-      },
-    ) as typeof fetch;
-    return calls;
-  }
-  const noContent = () => new Response(null, { status: 204 });
-
-  it('signs in with a password', async () => {
-    const calls = capture(noContent);
-    await account.login('a@test', 'pw');
-    expect(calls).toEqual([
+    await account.signOutEverywhere();
+    await account.deleteAccount('sarah@example.com');
+    await account.withdrawChildData();
+    const copy = await account.export();
+    expect(seen).toEqual([
+      { call: 'POST /api/v1/users/me/signout-everywhere', body: undefined },
       {
-        route: 'POST /api/v1/auth/login',
-        body: { email: 'a@test', password: 'pw' },
+        call: 'DELETE /api/v1/users/me',
+        body: { confirm_email: 'sarah@example.com' },
       },
+      { call: 'DELETE /api/v1/users/me/consents/child_data', body: undefined },
+      { call: 'GET /api/v1/users/me/export', body: undefined },
     ]);
+    expect(copy).toEqual({ account: { id: 'u1' } });
   });
 
-  it('signs in with Google, with the country only when known', async () => {
-    const calls = capture(noContent);
-    await account.google('id-1');
-    await account.google('id-2', 'IN');
-    expect(calls.map(c => c.body)).toEqual([
-      { id_token: 'id-1' },
-      { id_token: 'id-2', country_code: 'IN' },
-    ]);
-  });
-
-  it('deletes the account, confirming the email', async () => {
-    const calls = capture(noContent);
-    await account.deleteAccount('a@test');
-    expect(calls).toEqual([
+  it('changes the email with a code', async () => {
+    const seen = network(
+      () => new Response(null, { status: 202 }),
+      () => json(200, { email: 'new@example.com' }),
+    );
+    await account.email.change('new@example.com');
+    expect(await account.email.verify('123456')).toBe('new@example.com');
+    expect(seen).toEqual([
       {
-        route: 'DELETE /api/v1/auth/account',
-        body: { confirm_email: 'a@test' },
+        call: 'POST /api/v1/users/me/email',
+        body: { email: 'new@example.com' },
       },
+      { call: 'POST /api/v1/users/me/email/verify', body: { code: '123456' } },
     ]);
   });
 
-  it('reads and updates the profile, and reads the preferences', async () => {
-    const calls = capture(() => json(200, PROFILE));
-    expect(await account.profile.get()).toEqual(PROFILE);
-    await account.profile.update({ first_name: 'Sam' });
-    capture(() => json(200, { tts_enabled: true }));
-    expect(await account.preferences.get()).toEqual({ tts_enabled: true });
-    expect(calls).toEqual([
-      { route: 'GET /api/v1/users/me/profile', body: undefined },
-      { route: 'PATCH /api/v1/users/me/profile', body: { first_name: 'Sam' } },
+  it('reads and writes the profile and preferences', async () => {
+    const seen = network(
+      () => json(200, PROFILE),
+      () => json(200, { ...PROFILE, first_name: 'Sam' }),
+      () => json(200, { tts_enabled: false }),
+      () => json(200, { tts_enabled: true }),
+    );
+    await account.profile.get();
+    expect(
+      (await account.profile.update({ first_name: 'Sam' })).first_name,
+    ).toBe('Sam');
+    await account.preferences.get();
+    expect(
+      (await account.preferences.patch({ tts_enabled: true })).tts_enabled,
+    ).toBe(true);
+    expect(seen.map(s => s.call)).toEqual([
+      'GET /api/v1/users/me/profile',
+      'PATCH /api/v1/users/me/profile',
+      'GET /api/v1/users/me/preferences',
+      'PATCH /api/v1/users/me/preferences',
     ]);
   });
 
-  it('still signs out when the tokens cannot be read or deleted', async () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    const store = SecureStore as jest.Mocked<typeof SecureStore>;
-    store.getItemAsync.mockRejectedValueOnce(new Error('locked'));
-    store.deleteItemAsync.mockRejectedValueOnce(new Error('keystore'));
-    const calls = capture(noContent);
-    await expect(account.logout()).resolves.toBeUndefined();
-    expect(calls.map(c => c.route)).toEqual(['POST /api/v1/auth/logout']);
-    expect(warn).toHaveBeenCalledWith(
-      '[account] Could not read the refresh token to sign out:',
-      expect.any(Error),
+  it("gives the service's code for a refusal", async () => {
+    network(() =>
+      json(409, { detail: { code: 'email_in_use', msg: 'Taken' } }),
     );
-    expect(warn).toHaveBeenCalledWith(
-      '[account] Could not delete the tokens:',
-      expect.any(Error),
+    const err = await account.email.change('a@b.c').then(
+      () => null,
+      (e: Error) => e,
     );
-    warn.mockRestore();
-  });
-
-  it('a redirect to sign-in signs out once and says the session expired', async () => {
-    const { DeviceEventEmitter } =
-      jest.requireActual<typeof import('react-native')>('react-native');
-    const { AUTH_EXPIRED_EVENT } =
-      jest.requireActual<typeof import('@/api/client')>('@/api/client');
-    const expired = jest.fn();
-    const sub = DeviceEventEmitter.addListener(AUTH_EXPIRED_EVENT, expired);
-    const calls = capture(noContent);
-    await Promise.all([account.redirectToLogin(), account.redirectToLogin()]);
-    expect(calls.map(c => c.route)).toEqual(['POST /api/v1/auth/logout']);
-    expect(expired).toHaveBeenCalledTimes(1);
-    // Done: a later expiry redirects again.
-    await account.redirectToLogin();
-    expect(expired).toHaveBeenCalledTimes(2);
-    sub.remove();
+    expect(
+      httpErrorMessage(err, { codeMessages: { email_in_use: 'Taken here.' } }),
+    ).toBe('Taken here.');
   });
 });

@@ -1,4 +1,4 @@
-"""`onboarding.conversations`: one finished conversation per child (docs/auth-users-split.md, 12.1).
+"""`onboarding.conversations`: one finished conversation per child (docs/backend-design.md, 12.1).
 
 `_id` is the child id, so the unique `{location, _id}` index (the future shard key, 14)
 also allows only one conversation per child. The document exists only once the chat is

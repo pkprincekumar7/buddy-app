@@ -48,9 +48,9 @@ def test_a_subscribed_event_from_its_producer_is_accepted():
 
 
 def test_data_deleted_names_the_confirming_service_from_the_topic():
-    auth = Consumer("auth", topic_prefix=PREFIX)
-    event = example_event("user.data_deleted", producer="users")
-    received = auth.check(sns_envelope(event, topic_arn(PREFIX, "grow")))
+    users = Consumer("users", topic_prefix=PREFIX)
+    event = example_event("user.data_deleted", producer="children")
+    received = users.check(sns_envelope(event, topic_arn(PREFIX, "grow")))
     assert received.source_service == "grow"  # the topic, not the event's own producer
 
 
@@ -245,9 +245,9 @@ def test_the_contract_harness_requires_every_handler():
 
         consumer.handler(event_type)(handle)
     assert_consumer_contract(consumer)
-    auth = Consumer("auth", topic_prefix=PREFIX)
-    auth.handler("user.data_deleted")(handle)
-    assert_consumer_contract(auth)  # the any-producer event
+    users = Consumer("users", topic_prefix=PREFIX)
+    users.handler("user.data_deleted")(handle)
+    assert_consumer_contract(users)  # the any-producer event
 
 
 class FakeSqs:

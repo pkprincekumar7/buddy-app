@@ -5,13 +5,12 @@
 # custom policy that adds a Content-Security-Policy tailored to the app.
 #
 # CSP allow-list rationale:
-#   script-src  'self' + accounts.google.com  — bundled React app served from S3;
-#                                               Google Identity Services (GSI) script
-#                                               loaded dynamically in Login.jsx.
+#   script-src  'self'                        — bundled React app served from S3. No
+#                                               third-party script: Google sign-in is on
+#                                               managed login, not in the app.
 #   style-src   'self' + 'unsafe-inline'       — Tailwind/shadcn bundled CSS (self);
-#                + accounts.google.com          inline styles added by framer-motion
-#                                               and shadcn components at runtime;
-#                                               GSI button injects its own inline styles.
+#                                               inline styles added by framer-motion
+#                                               and shadcn components at runtime.
 #   img-src     'self' + data: + blob:         — bundled and /app-assets/* images (self);
 #                + the uploads buckets           generated avatars and FileReader previews
 #                                               (data:); a picked photo's preview (blob:);
@@ -21,25 +20,30 @@
 #                                               tracking pixel) isn't loaded (APP-08).
 #   font-src    'self' + data:                 — self-hosted fonts; base64-encoded fonts
 #                                               bundled by Vite.
-#   connect-src 'self' + accounts.google.com  — all /api/* calls proxied via CloudFront
-#                + every active region's         to the ALB; Google OAuth token exchange.
+#   connect-src 'self'                        — all /api/* calls proxied via CloudFront
+#                + every active region's         to the ALB, and /auth/refresh;
 #                  uploads bucket (global and   — presigned PUT for child avatar/90-day-plan
 #                  regional S3 endpoint forms)    photo upload goes straight browser→S3,
 #                                                  bypassing CloudFront entirely, so each
 #                                                  region actually in use must be allow-listed
 #                                                  here or its upload is blocked by the browser.
 #                                                  boto3 may emit either endpoint form.
-#   frame-src   accounts.google.com           — GSI "Sign in with Google" button renders
-#                                               as a sandboxed iframe from Google.
+#   frame-src   (default-src 'self')          — the app embeds no frames.
 #   frame-ancestors 'none'                    — prevent this SPA from being embedded in
 #                                               any iframe (defence-in-depth alongside
 #                                               X-Frame-Options: DENY).
 #   base-uri    'self'                        — block <base> tag injection attacks.
-#   form-action 'self'                        — form submissions must target same origin.
+#   form-action 'self'                        — form submissions target the app, and
+#                + every pool's managed login     sign-out's form POST to /auth/signout
+#                                                 redirects to managed login's logout
+#                                                 page, which browsers check against
+#                                                 form-action too (identity.tf).
 #   object-src  'none'                        — no Flash / legacy plug-ins.
 # ---------------------------------------------------------------------------
 
 locals {
+  managed_login_origins = [for l in sort(keys(local.identity_web_pools)) : "https://${local.identity_web_pools[l].domain}"]
+
   # One entry per active region's uploads bucket, on its regional endpoint —
   # the only form the backend's S3 client presigns (SigV4 + regional endpoint,
   # backend/common/uploads.py). The presigned form upload (POST) and the
@@ -90,15 +94,14 @@ resource "aws_cloudfront_response_headers_policy" "frontend_security" {
     content_security_policy {
       content_security_policy = join("; ", [
         "default-src 'self'",
-        "script-src 'self' https://accounts.google.com",
-        "style-src 'self' 'unsafe-inline' https://accounts.google.com",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob: ${join(" ", local.uploads_connect_src_origins)}",
         "font-src 'self' data:",
-        "connect-src 'self' https://accounts.google.com ${join(" ", local.uploads_connect_src_origins)}",
-        "frame-src https://accounts.google.com",
+        "connect-src 'self' ${join(" ", local.uploads_connect_src_origins)}",
         "frame-ancestors 'none'",
         "base-uri 'self'",
-        "form-action 'self'",
+        "form-action 'self' ${join(" ", local.managed_login_origins)}",
         "object-src 'none'",
       ])
       override = true
@@ -177,10 +180,7 @@ resource "aws_cloudfront_response_headers_policy" "api_security" {
     }
 
     access_control_allow_headers {
-      # X-Client-Location: sent only on /auth/register (see frontend/src/lib/locationHint.ts
-      # and the jwt_validator Lambda@Edge's registration-routing hint) — without it here,
-      # the browser's CORS preflight blocks the register call outright.
-      items = ["Authorization", "Content-Type", "X-Request-Id", "X-Client-Location"]
+      items = ["Authorization", "Content-Type", "X-Request-Id"]
     }
 
     access_control_expose_headers {

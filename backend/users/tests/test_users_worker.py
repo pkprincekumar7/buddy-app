@@ -1,202 +1,183 @@
-"""users' worker and runtime: account deletion on `user.deletion_requested` (10.3), the
-event contract and replay tests (7.4, 7.8), the relay, and configuration from the
-environment."""
+"""users' worker and runtime: the deletion confirmations and the worker loop (4.9), the event
+contract and replay tests (7.4, 7.8), the relay, and configuration from the environment."""
 
 import asyncio
 import json
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
 from pymongo import AsyncMongoClient
 from users_testkit import (
-    AUTH_PUBLIC,
-    JWT_PUBLIC,
-    KID,
+    EMAIL,
+    GROW_PUBLIC,
     LOCATION,
-    OTHER,
     PARENT,
     REGION,
     USERS_PRIVATE,
+    FakeIdentity,
     Running,
     auth_header,
+    create_account,
     create_profile,
     running,
     settings,
 )
 
+from common.deletion import PARTICIPANTS
 from common.events import Event, Relay, SnsPublisher
 from common.events.testing import (
     assert_consumer_contract,
     assert_replay_safe,
-    seed_user_outbox,
-    seeded_outbox_left,
     sns_envelope,
 )
 from common.mongo import MongoClient
 from users import worker
 from users.app import main
-from users.app.runtime import Runtime
-from users.app.store import USERS
+from users.app.runtime import Runtime, UsersSettings
+from users.app.store import ACCOUNTS, USERS
 
 
-def deletion_requested(user_id: str = PARENT, version: int = 4) -> Event:
-    """What auth publishes when an account is deleted (version = its authz_version)."""
+def data_deleted(service: str, user_id: str = PARENT) -> Event:
+    """What a participant publishes once it has deleted the user's data."""
     return Event.new(
-        "user.deletion_requested",
-        producer="auth",
+        "user.data_deleted",
+        producer=service,
         aggregate_id=user_id,
         location=LOCATION,
-        version=version,
+        version=2,
         region=REGION,
     )
 
 
-async def snapshot(r: Running, user_id: str = PARENT) -> Any:
-    profile = await r.runtime.db[USERS].find_one({"_id": user_id})
-    tombstone = await r.runtime.db.tombstones.find_one(
-        {"_id": f"user:{user_id}"}, {"deleted_at": 0}
+async def start_deletion(r: Running) -> None:
+    await create_account(r)
+    await create_profile(r)
+    response = await r.http.request(
+        "DELETE", "/api/v1/users/me", json={"confirm_email": EMAIL}, headers=auth_header()
     )
-    return profile, tombstone
+    assert response.status_code == 202
+
+
+def live(mongo_uri: str, test: Callable[[Running], Awaitable[None]]) -> None:
+    async def go() -> None:
+        async with running(mongo_uri, FakeIdentity()) as r:
+            await test(r)
+
+    asyncio.run(go())
 
 
 @pytest.mark.live_service
-def test_a_deletion_removes_the_profile_and_confirms(mongo_uri):
-    async def run() -> None:
-        async with running(mongo_uri) as r:
-            await create_profile(r)
-            await create_profile(r, OTHER)
-            await seed_user_outbox(r.runtime.db, user_id=PARENT, child_id=None, other_user_id=OTHER)
-            consumer = worker.build_consumer(r.runtime)
-            body = sns_envelope(deletion_requested(), r.layout["topics"]["auth"])
+def test_every_confirmation_is_handled_and_safe_to_handle_twice(mongo_uri):
+    async def test(r: Running) -> None:
+        await start_deletion(r)
+        consumer = worker.build_consumer(r.runtime)
+        # Every event users subscribes to has a handler (7.8).
+        assert_consumer_contract(consumer)
+        body = sns_envelope(data_deleted("grow"), r.layout["topics"]["grow"])
+
+        async def handle() -> None:
             assert (await consumer.handle_body(body)).value == "handled"
 
-            assert await r.runtime.db[USERS].find_one({"_id": PARENT}) is None
-            assert await r.runtime.db[USERS].find_one({"_id": OTHER}) is not None
-            tombstone = await r.runtime.db.tombstones.find_one({"_id": f"user:{PARENT}"})
-            assert tombstone is not None
-            assert (tombstone["location"], tombstone["version"]) == (LOCATION, 4)
-            assert await seeded_outbox_left(r.runtime.db) == {"other"}
-            rows = await r.runtime.db.outbox.find(
-                {"_id": {"$not": {"$regex": "^seeded-"}}}
-            ).to_list(None)
-            assert [(x["event_type"], x["aggregate_id"], x["version"]) for x in rows] == [
-                ("user.data_deleted", PARENT, 4)
-            ]
-            assert rows[0]["region"] == REGION and rows[0]["published_at"] is None
-            # The account can't be signed into any more, and the profile can't come back.
-            assert (await create_profile(r)).status_code == 409
-            assert (
-                await r.http.get("/api/v1/users/me/profile", headers=auth_header())
-            ).status_code == 404
+        async def state() -> Any:
+            return await r.runtime.db[ACCOUNTS].find_one({"_id": PARENT}, {"deletion": 1})
 
-    asyncio.run(run())
+        await assert_replay_safe(handle, state)
+        account = await state()
+        assert account["deletion"]["confirmed"] == ["grow"]
+
+    live(mongo_uri, test)
 
 
 @pytest.mark.live_service
-def test_a_deletion_with_no_profile_still_confirms(mongo_uri):
-    # A registration that failed half-way: auth would otherwise wait for users forever.
-    async def run() -> None:
-        async with running(mongo_uri) as r:
-            consumer = worker.build_consumer(r.runtime)
-            body = sns_envelope(deletion_requested(), r.layout["topics"]["auth"])
-            await consumer.handle_body(body)
-            assert (
-                await r.runtime.db.outbox.count_documents({"event_type": "user.data_deleted"}) == 1
+def test_a_confirmation_from_a_service_without_user_data_is_rejected(mongo_uri):
+    # Only the participants' topics carry user.data_deleted: users' own is a forgery (7.2).
+    async def test(r: Running) -> None:
+        await start_deletion(r)
+        consumer = worker.build_consumer(r.runtime)
+        forged = sns_envelope(data_deleted("children"), r.layout["topics"]["users"])
+        assert (await consumer.handle_body(forged)).value == "rejected"
+
+    live(mongo_uri, test)
+
+
+@pytest.mark.live_service
+def test_the_worker_publishes_the_request_and_finishes_on_the_confirmations(mongo_uri):
+    async def test(r: Running) -> None:
+        await start_deletion(r)
+        stop = asyncio.Event()
+        task = asyncio.create_task(worker.run(r.runtime, stop, wait_seconds=0))
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 15
+        while await r.runtime.db.outbox.find_one({"published_at": {"$ne": None}}) is None:
+            assert loop.time() < deadline, "the worker didn't relay the request"
+            await asyncio.sleep(0.1)
+        # The request reached a participant's queue, from users' topic.
+        messages = r.runtime.sqs.receive_message(
+            QueueUrl=r.layout["queues"]["children"], WaitTimeSeconds=0
+        ).get("Messages", [])
+        envelopes = [json.loads(m["Body"]) for m in messages]
+        assert [(e["TopicArn"], json.loads(e["Message"])["event_type"]) for e in envelopes] == [
+            (r.layout["topics"]["users"], "user.deletion_requested")
+        ]
+        for service in PARTICIPANTS:
+            await SnsPublisher(r.runtime.sns, r.layout["topics"][service]).publish(
+                data_deleted(service)
             )
+        while await r.runtime.db[ACCOUNTS].find_one({"_id": PARENT}) is not None:
+            assert loop.time() < deadline, "the worker didn't finish the deletion"
+            await asyncio.sleep(0.1)
+        stop.set()
+        await asyncio.wait_for(task, 10)
+        assert await r.runtime.db[USERS].find_one({"_id": PARENT}) is None
 
-    asyncio.run(run())
-
-
-@pytest.mark.live_service
-def test_the_handler_is_safe_to_run_twice_and_the_contract_holds(mongo_uri):
-    async def run() -> None:
-        async with running(mongo_uri) as r:
-            await create_profile(r)
-            consumer = worker.build_consumer(r.runtime)
-            # Every event users subscribes to has a handler (7.8).
-            assert_consumer_contract(consumer)
-            body = sns_envelope(deletion_requested(), r.layout["topics"]["auth"])
-
-            async def handle() -> None:
-                await consumer.handle_body(body)
-
-            async def state() -> Any:
-                return await snapshot(r)
-
-            await assert_replay_safe(handle, state)
-
-    asyncio.run(run())
-
-
-@pytest.mark.live_service
-def test_a_deletion_request_from_another_topic_is_rejected(mongo_uri):
-    # Only auth produces user.deletion_requested: the same event on grow's topic is a
-    # forgery, left for the DLQ (7.2).
-    async def run() -> None:
-        async with running(mongo_uri) as r:
-            await create_profile(r)
-            consumer = worker.build_consumer(r.runtime)
-            forged = sns_envelope(deletion_requested(), r.layout["topics"]["grow"])
-            assert (await consumer.handle_body(forged)).value == "rejected"
-            assert await r.runtime.db[USERS].find_one({"_id": PARENT}) is not None
-
-    asyncio.run(run())
-
-
-@pytest.mark.live_service
-def test_the_worker_consumes_from_sqs_and_relays_the_confirmation(mongo_uri):
-    async def run() -> None:
-        async with running(mongo_uri) as r:
-            await create_profile(r)
-            # auth's relay publishes the request; SNS delivers it to users' queue.
-            await SnsPublisher(r.runtime.sns, r.layout["topics"]["auth"]).publish(
-                deletion_requested()
-            )
-            stop = asyncio.Event()
-            task = asyncio.create_task(worker.run(r.runtime, stop, wait_seconds=0))
-            loop = asyncio.get_running_loop()
-            deadline = loop.time() + 15
-            while await r.runtime.db.outbox.find_one({"published_at": {"$ne": None}}) is None:
-                assert loop.time() < deadline, "the worker didn't delete and confirm"
-                await asyncio.sleep(0.1)
-            stop.set()
-            await asyncio.wait_for(task, 10)
-            assert await r.runtime.db[USERS].find_one({"_id": PARENT}) is None
-            # The confirmation reached auth's queue, from users' topic.
-            messages = r.runtime.sqs.receive_message(
-                QueueUrl=r.layout["queues"]["auth"], WaitTimeSeconds=0
-            ).get("Messages", [])
-            envelopes = [json.loads(m["Body"]) for m in messages]
-            assert [(e["TopicArn"], json.loads(e["Message"])["event_type"]) for e in envelopes] == [
-                (r.layout["topics"]["users"], "user.data_deleted")
-            ]
-
-    asyncio.run(run())
+    live(mongo_uri, test)
 
 
 @pytest.mark.live_service
 def test_the_relay_publishes_only_this_regions_rows(mongo_uri):
-    async def run() -> None:
-        async with running(mongo_uri) as r:
-            consumer = worker.build_consumer(r.runtime)
-            await consumer.handle_body(
-                sns_envelope(deletion_requested(), r.layout["topics"]["auth"])
-            )
-            other = Relay(
-                r.runtime.db,
-                SnsPublisher(r.runtime.sns, r.layout["topics"]["users"]),
-                region="eu-west-1",
-            )
-            assert await other.publish_pending() == 0
-            mine = Relay(
-                r.runtime.db,
-                SnsPublisher(r.runtime.sns, r.layout["topics"]["users"]),
-                region=REGION,
-            )
-            assert await mine.publish_pending() == 1
+    async def test(r: Running) -> None:
+        await start_deletion(r)
+        topic = r.layout["topics"]["users"]
+        other = Relay(r.runtime.db, SnsPublisher(r.runtime.sns, topic), region="eu-west-1")
+        assert await other.publish_pending() == 0
+        mine = Relay(r.runtime.db, SnsPublisher(r.runtime.sns, topic), region=REGION)
+        assert await mine.publish_pending() == 1
 
-    asyncio.run(run())
+    live(mongo_uri, test)
+
+
+@pytest.mark.live_service
+def test_the_sweep_keeps_going_after_a_failure(mongo_uri, monkeypatch):
+    async def test(r: Running) -> None:
+        calls: list[Any] = []
+
+        async def failing(deleter: Any, locations: Any) -> int:
+            calls.append(locations)
+            if len(calls) == 1:
+                raise RuntimeError("boom")
+            stop.set()
+            return 0
+
+        monkeypatch.setattr(worker.deletion, "sweep", failing)
+        stop = asyncio.Event()
+        await asyncio.wait_for(worker.sweep(r.runtime, stop, interval=0.01), 5)
+        assert calls == [None, None]  # every location locally
+
+    live(mongo_uri, test)
+
+
+def test_a_deployed_worker_sweeps_its_regions_locations():
+    runtime = Runtime(
+        settings=settings("x", "mongodb://x", APP_ENV="dev", AWS_REGION="eu-west-1"),
+        client=None,  # type: ignore[arg-type]
+        authorizer=None,  # type: ignore[arg-type]
+        verifier=None,  # type: ignore[arg-type]
+        internal=None,  # type: ignore[arg-type]
+        limits=None,  # type: ignore[arg-type]
+    )
+    assert worker.region_locations(runtime) == ["eu"]
 
 
 def test_the_worker_needs_its_topic_and_queue():
@@ -219,10 +200,14 @@ def _env(mongo_uri: str) -> dict[str, str]:
     return {
         "MONGODB_URI": mongo_uri,
         "MONGODB_DB_NAME": f"users_env_{uuid.uuid4().hex[:8]}",
-        "JWT_PUBLIC_KEYS": json.dumps({KID: JWT_PUBLIC}),
+        "COGNITO_POOLS": json.dumps(
+            {"in": "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Test"}
+        ),
+        "COGNITO_CLIENT_IDS": json.dumps(["test-client"]),
+        "USER_POOL_IDS": json.dumps({"in": "ap-south-1_Test", "eu": "eu-west-1_Test"}),
         "INTERNAL_SIGNING_KID": "u1",
         "INTERNAL_SIGNING_KEY": USERS_PRIVATE,
-        "INTERNAL_PUBLIC_KEYS": json.dumps({"auth": {"a1": AUTH_PUBLIC}}),
+        "INTERNAL_PUBLIC_KEYS": json.dumps({"grow": {"g1": GROW_PUBLIC}}),
         "REDIS_URL": "redis://localhost:6379",
         "AWS_ENDPOINT_URL": "http://localhost:5050",
         "AWS_ACCESS_KEY_ID": "t",
@@ -238,12 +223,46 @@ def test_from_env_builds_every_part(fake_aws_credentials, monkeypatch):
     assert runtime.settings.service_name == "users" and runtime.cache is not None
     assert runtime.sns.meta.endpoint_url == "http://localhost:5050"
     assert runtime.limits.prefix == "users"
+    assert runtime.identity is not None and runtime.identity.has("eu")
     asyncio.run(runtime.aclose())
     plain = Runtime.from_env(
         {k: v for k, v in _env("mongodb://x").items() if k not in ("REDIS_URL", "AWS_ENDPOINT_URL")}
     )
     assert plain.cache is None
     asyncio.run(plain.aclose())
+
+
+def test_deletion_participants_are_checked():
+    env = _env("mongodb://x")
+    assert UsersSettings.model_validate(env).participants == list(PARTICIPANTS)
+    some = UsersSettings.model_validate({**env, "DELETION_PARTICIPANTS": "grow, children"})
+    assert some.participants == ["children", "grow"]  # in the canonical order
+    for bad in ("", "nope", "grow,nope"):
+        with pytest.raises(ValueError, match="DELETION_PARTICIPANTS must be"):
+            UsersSettings.model_validate({**env, "DELETION_PARTICIPANTS": bad})
+
+
+def test_unsafe_settings_name_a_missing_participant_or_ledger():
+    env = _env("mongodb://x")
+    complete = UsersSettings.model_validate(
+        {**env, "DELETION_LEDGER_BUCKETS": json.dumps({"ap-south-1": "a", "eu-west-1": "b"})}
+    )
+    assert not [p for p in complete.unsafe_settings() if "DELETION" in p]
+    partial = UsersSettings.model_validate(
+        {
+            **env,
+            "DELETION_PARTICIPANTS": "children",
+            "DELETION_LEDGER_BUCKETS": json.dumps({"ap-south-1": "a"}),
+        }
+    )
+    problems = [p for p in partial.unsafe_settings() if "DELETION" in p]
+    assert "leaves out onboarding" in problems[0]
+    assert "no bucket for eu-west-1" in problems[1]
+
+
+def test_a_malformed_user_pool_id_stops_the_service():
+    with pytest.raises(ValueError, match="isn't a Cognito user pool id"):
+        Runtime.from_env({**_env("mongodb://x"), "USER_POOL_IDS": json.dumps({"in": "nope"})})
 
 
 @pytest.mark.live_service
@@ -277,3 +296,19 @@ def test_the_lifespan_shares_one_runtime_and_closes_it(
             assert main.app.state.runtime is None
 
     asyncio.run(unconfigured())
+
+
+def test_the_mailer_comes_from_mail_from_and_its_absence_is_unsafe(fake_aws_credentials):
+    env = _env("mongodb://x")
+    without = UsersSettings.model_validate(env)
+    assert any("MAIL_FROM is unset" in p for p in without.unsafe_settings())
+    with_mail = UsersSettings.model_validate({**env, "MAIL_FROM": "Superpower <no-reply@x.com>"})
+    assert not any("MAIL_FROM" in p for p in with_mail.unsafe_settings())
+    runtime = Runtime.from_env(
+        {**env, "MAIL_FROM": "Superpower <no-reply@x.com>", "MAIL_CONFIGURATION_SET": "set"}
+    )
+    assert runtime.mailer is not None and runtime.mailer.configuration_set == "set"
+    asyncio.run(runtime.aclose())
+    plain = Runtime.from_env(env)
+    assert plain.mailer is None
+    asyncio.run(plain.aclose())

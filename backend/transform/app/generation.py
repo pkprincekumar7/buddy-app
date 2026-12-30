@@ -1,4 +1,4 @@
-"""Transform's three generations (docs/auth-users-split.md, 8; API: POST …/transform/generation).
+"""Transform's three generations (docs/backend-design.md, 8; API: POST …/transform/generation).
 
 | kind | job type | writes | lock |
 |---|---|---|---|

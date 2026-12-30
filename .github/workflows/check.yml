@@ -72,7 +72,7 @@ jobs:
       - name: Service tree valid
         run: python tools/services.py --check
 
-      # Service import boundaries (docs/auth-users-split.md, section 2): common never
+      # Service import boundaries (docs/backend-design.md, section 2): common never
       # imports service code, and services never import each other. The contracts are
       # generated from the services in the tree.
       - name: import-linter
@@ -238,9 +238,9 @@ jobs:
           REDIS_URL: redis://localhost:6379
           REQUIRE_LIVE_SERVICES: "1"
           # Not what the tests run as: each testkit pins APP_ENV=local (it sets the event
-          # topics' prefix), and auth's conftest pins it in the process too, for the cookie
-          # names common.cookies reads at import. A different value here checks that nothing
-          # else leaks in from the environment.
+          # topics' prefix), and the services' tests send their tokens as Authorization
+          # headers, not the cookie whose name common.cookies picks at import. A different
+          # value here checks that nothing else leaks in from the environment.
           APP_ENV: dev
 
       # backend/openapi/<service>.json is committed; Spectral lints the
@@ -627,13 +627,16 @@ jobs:
         run: node scripts/sync-routing.mjs --check
 
       # shared/service-routes.json drives both the ALB rules and the local gateway's
-      # nginx config (docs/auth-users-split.md, 13.1). It also fails if a
+      # nginx config (docs/backend-design.md, 13.1). It also fails if a
       # public path in backend/openapi/*.json doesn't reach its own service under those rules.
       - name: Gateway config in sync with shared/service-routes.json
         run: node scripts/sync-gateway.mjs --check
 
       - name: Run jwt-validator-lambda unit tests
         run: node --test infra-live-edge/functions/jwt-validator-lambda.test.js
+
+      - name: Run token-handler-lambda unit tests
+        run: node --test infra-live-edge/functions/token-handler-lambda.test.js
 
       - name: Run spa-rewrite CloudFront Function unit tests
         run: node --test infra-live-edge/functions/spa-rewrite.test.js
@@ -672,6 +675,11 @@ jobs:
       - name: Run drift.sh tests
         run: bash scripts/drift.test.sh
 
+      # The user pools the APK and IPA builds build into the app (docs/cognito-auth-plan.md,
+      # phase 2d), against a fake aws CLI.
+      - name: Run mobile-pools.sh tests
+        run: bash scripts/mobile-pools.test.sh
+
       # The frontend deploy's S3 sync, invalidation and asset pruning (CI-07),
       # against a fake aws CLI.
       - name: Run frontend-publish.sh tests
@@ -684,6 +692,13 @@ jobs:
       # The reusable workflows' input checks (SEC-07): environment, action, regions.
       - name: Run workflow-inputs.sh tests
         run: bash scripts/workflow-inputs.test.sh
+
+      # The Cognito triggers (docs/cognito-auth-plan.md 4.11, 5.3): standard library only,
+      # no AWS access.
+      - name: Run Cognito trigger tests
+        run: |
+          python3 modules/cognito/functions/test_pre_signup.py
+          python3 modules/cognito/functions/test_pre_token.py
 
       # The scheduler's GitHub dispatcher (SCH-01): standard library only, so the
       # runner's Python is enough; no AWS or GitHub access.
@@ -796,6 +811,9 @@ jobs:
       - name: TFLint (infra-live-frontend)
         run: tflint --chdir=infra-live-frontend/terraform --config="$GITHUB_WORKSPACE/.tflint.hcl"
 
+      - name: TFLint (infra-live-identity)
+        run: tflint --chdir=infra-live-identity/terraform --config="$GITHUB_WORKSPACE/.tflint.hcl"
+
       - name: TFLint (infra-live-scheduler)
         run: tflint --chdir=infra-live-scheduler/terraform --config="$GITHUB_WORKSPACE/.tflint.hcl"
 
@@ -847,7 +865,7 @@ jobs:
       # created. Each module's own tests, plus each stack's own tests.
       - name: Terraform test (modules + stacks)
         run: |
-          for d in modules/*/ infra-live-backend/terraform/ infra-live-edge/terraform/ infra-live-frontend/terraform/ infra-live-scheduler/terraform/; do
+          for d in modules/*/ infra-live-backend/terraform/ infra-live-edge/terraform/ infra-live-frontend/terraform/ infra-live-identity/terraform/ infra-live-scheduler/terraform/; do
             echo "── terraform test $d"
             (cd "$d" && terraform init -backend=false -input=false >/dev/null && terraform test)
           done
@@ -858,7 +876,10 @@ jobs:
         run: |
           for d in infra-live-*/terraform/; do
             (cd "$d" && terraform init -backend=false -input=false >/dev/null)
-            for env in dev sbx stg prod; do
+            envs="dev sbx stg prod"
+            # The identity stack also has local, the local stack's pools (docs/cognito-auth-plan.md 6.3).
+            if [ "$d" = infra-live-identity/terraform/ ]; then envs="local $envs"; fi
+            for env in $envs; do
               # The scheduler has no prod (SEC-03): prod is never scheduled.
               if [ "$env" = prod ] && [ "$d" = infra-live-scheduler/terraform/ ]; then continue; fi
               echo "── terraform test $d ($env)"
@@ -1028,7 +1049,6 @@ jobs:
         # no ignore needed any more.
         # Also ignored (no fixed release exists; remove once one ships):
         #   1240992 (GHSA-vfj7-8cjw-p6xm) — braces <=3.0.3 DoS; build/test tooling only.
-        #   1240912 (GHSA-86w9-cpqp-85rv) — node-forge <=1.4.0; only via @expo/cli (dev CLI).
         #   1247710 (GHSA-fc5q-39xc-vjpf) — picomatch <=4.0.7 ReDoS; only via build/test
         #   tooling (@expo/cli, metro, jest, tailwindcss), not in the APK/IPA.
         # Also ignored (fix needs a major upgrade the dev tools don't support yet):
@@ -1047,7 +1067,7 @@ jobs:
         run: |
           yarn audit --json 2>/dev/null | python3 -c "
           import json,sys
-          IGNORED_IDS={1124334,1240992,1240912,1243066,1247710,1253785,1254456,1254538}
+          IGNORED_IDS={1124334,1240992,1243066,1247710,1253785,1254456,1254538}
           high=0
           for line in sys.stdin:
               line=line.strip()
@@ -1121,7 +1141,7 @@ jobs:
           scanners: vuln
 
       # trivyignores: the brace-expansion/Newtonsoft.Json exceptions plus the no-fix
-      # braces (CVE-2026-93687), node-forge (CVE-2026-85393) and picomatch (CVE-2026-112366)
+      # braces (CVE-2026-93687) and picomatch (CVE-2026-112366)
       # dev-tooling CVEs, zod via @expo/cli (CVE-2023-54404, needs a major upgrade) and
       # plist via @expo/config-plugins (CVE-2026-124078, fix is ES-module only) and domutils
       # via react-native-svg's unused css module (CVE-2026-145164/145165, fix is ES-module only) —
@@ -1191,6 +1211,11 @@ jobs:
         id: trivy_config_frontend
         continue-on-error: true
         run: trivy config infra-live-frontend/terraform --exit-code 1 --severity HIGH,CRITICAL
+
+      - name: Trivy config (infra-live-identity)
+        id: trivy_config_identity
+        continue-on-error: true
+        run: trivy config infra-live-identity/terraform --exit-code 1 --severity HIGH,CRITICAL
 
       - name: Trivy config (infra-live-scheduler)
         id: trivy_config_scheduler
@@ -1283,6 +1308,7 @@ jobs:
           TRIVY_CONFIG_BACKEND_OUTCOME: ${{ steps.trivy_config_backend.outcome }}
           TRIVY_CONFIG_EDGE_OUTCOME: ${{ steps.trivy_config_edge.outcome }}
           TRIVY_CONFIG_FRONTEND_OUTCOME: ${{ steps.trivy_config_frontend.outcome }}
+          TRIVY_CONFIG_IDENTITY_OUTCOME: ${{ steps.trivy_config_identity.outcome }}
           TRIVY_CONFIG_SCHEDULER_OUTCOME: ${{ steps.trivy_config_scheduler.outcome }}
           TRIVY_CONFIG_MODULES_OUTCOME: ${{ steps.trivy_config_modules.outcome }}
         run: |
@@ -1308,6 +1334,7 @@ jobs:
           [[ "${TRIVY_CONFIG_BACKEND_OUTCOME}"   == "failure" ]] && FAILED_CHECKS+=(trivy-config-backend)
           [[ "${TRIVY_CONFIG_EDGE_OUTCOME}"      == "failure" ]] && FAILED_CHECKS+=(trivy-config-edge)
           [[ "${TRIVY_CONFIG_FRONTEND_OUTCOME}"  == "failure" ]] && FAILED_CHECKS+=(trivy-config-frontend)
+          [[ "${TRIVY_CONFIG_IDENTITY_OUTCOME}" == "failure" ]] && FAILED_CHECKS+=(trivy-config-identity)
           [[ "${TRIVY_CONFIG_SCHEDULER_OUTCOME}" == "failure" ]] && FAILED_CHECKS+=(trivy-config-scheduler)
           [[ "${TRIVY_CONFIG_MODULES_OUTCOME}"   == "failure" ]] && FAILED_CHECKS+=(trivy-config-modules)
           if [ ${#FAILED_CHECKS[@]} -gt 0 ]; then
@@ -1454,16 +1481,11 @@ jobs:
           cache: "pip"
           cache-dependency-path: backend/requirements-dev.txt
 
-      # Throwaway values for this run only, never printed.
+      # Nothing to set: every value is compose's default, the test values (the mongo container,
+      # and the moto service, built by compose, for every AWS call, Cognito and S3 included).
       - name: Write the stack's .env
         run: |
-          key=$(openssl genrsa 2048 2>/dev/null | awk 'NF {sub(/\r/,""); printf "%s\\n",$0}')
-          {
-            echo "JWT_PRIVATE_KEY=$key"
-            echo "EMAIL_HMAC_PEPPER=$(openssl rand -hex 32)"
-            # Everything else is compose's defaults, the test values: the mongo container,
-            # and the moto service (built by compose) for every AWS call, S3 included.
-          } > .env
+          echo "# check.yml: compose's defaults only" > .env
 
       # Moto is part of the stack: compose builds it, and moto-setup creates the topics,
       # queues and buckets before any service starts.
@@ -1589,8 +1611,8 @@ jobs:
       - name: Install the e2e scripts' packages
         run: pip install -r backend/requirements-dev.txt -r backend/requirements-test.txt
 
-      # Throwaway keys for this run, plus the CI LLM key; nothing is printed. .env.test (committed)
-      # then puts every service on the mongo container and Moto.
+      # The CI LLM key only; nothing is printed. .env.test (committed) then puts every service
+      # on the mongo container and Moto (signing in is Moto's Cognito, docs/cognito-auth-plan.md 6.3).
       - name: Write the stack's .env
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -1599,12 +1621,7 @@ jobs:
             echo "::error::The ci environment has no OPENAI_API_KEY secret: Settings → Environments → ci (docs/ci-cd.md)."
             exit 1
           fi
-          key=$(openssl genrsa 2048 2>/dev/null | awk 'NF {sub(/\r/,""); printf "%s\\n",$0}')
-          {
-            echo "JWT_PRIVATE_KEY=$key"
-            echo "EMAIL_HMAC_PEPPER=$(openssl rand -hex 32)"
-            echo "OPENAI_API_KEY=$OPENAI_API_KEY"
-          } > .env
+          echo "OPENAI_API_KEY=$OPENAI_API_KEY" > .env
 
       - name: Start the stack (test mode)
         run: docker compose --env-file .env --env-file .env.test up -d --build

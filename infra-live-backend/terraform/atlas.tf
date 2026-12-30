@@ -2,9 +2,11 @@
 # MongoDB Atlas PrivateLink (production-readiness review, DEC-02)
 #
 # stg and prod each have one Atlas M10 cluster in ap-south-1 and are served from that
-# region only (shared/routing.json served_from, DEC-01). Their tasks reach it through an
-# AWS PrivateLink interface endpoint in this VPC, never the internet, so no Atlas IP
-# access list is needed. Terraform makes both halves, so a full destroy and re-apply needs
+# region only (shared/routing.json served_from, DEC-01) until each region has a cluster of
+# its own (one per region, Cognito plan phase 5, GLOBAL_ROUTING_MONGO_ATLAS.md). Each
+# region's tasks reach their region's cluster through an AWS PrivateLink interface
+# endpoint in this VPC, made in this region, never the internet, so no Atlas IP access
+# list is needed. Terraform makes both halves, so a full destroy and re-apply needs
 # no console step:
 #   1. mongodbatlas_privatelink_endpoint: Atlas's endpoint service in this region;
 #   2. aws_vpc_endpoint: the interface endpoint to it, in the private subnets;

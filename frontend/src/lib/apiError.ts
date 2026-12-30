@@ -7,11 +7,10 @@ interface HttpErrorOptions {
 }
 
 /**
- * The backend's 403 for a blocked registration country and the WAF's geo-block
+ * The users service's 403 for a blocked country (the first-run step) and the WAF's geo-block
  * 403 (infra-live-edge/terraform/waf.tf) share the body
  * `{"detail": {"code": "country_not_supported", "msg": "..."}}`. Returns that
- * message, so callers' generic per-status text (e.g. Register's 403 "email not
- * authorized") never masks it.
+ * message, so callers' generic per-status text never masks it.
  */
 function countryNotSupportedMessage(err: ApiError | Error | null | undefined): string | undefined {
   if (!(err instanceof ApiError) || typeof err.detail !== 'object') return undefined;

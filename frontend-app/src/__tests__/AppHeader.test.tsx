@@ -124,7 +124,7 @@ jest.mock('@/components/shared/StartOverButton', () => {
 import AppHeader from '@/components/layout/AppHeader';
 
 const PARENT = {
-  role: 'parent',
+  onboarded: true,
   profile: { first_name: 'Sarah', last_name: 'Johnson' },
 };
 const ARJUN = {
@@ -197,7 +197,7 @@ describe('AppHeader', () => {
     expect(mockNavigate).toHaveBeenLastCalledWith('/AccountSettings');
     openMenu();
     row('Sign out');
-    expect(mockLogout).toHaveBeenCalledWith(true);
+    expect(mockLogout).toHaveBeenCalled();
   });
 
   it('closes the menu from its backdrop or the system back', () => {
@@ -212,18 +212,6 @@ describe('AppHeader', () => {
     expect(
       screen.getByLabelText('Your profile').props.accessibilityState,
     ).toEqual(expect.objectContaining({ expanded: false }));
-  });
-
-  it('an admin has no children in the menu', () => {
-    mockAuth = {
-      user: { role: 'admin', profile: null },
-      isAuthenticated: true,
-    };
-    setup();
-    openMenu();
-    expect(screen.getByText('Admin')).toBeTruthy();
-    expect(screen.getByText('You')).toBeTruthy();
-    expect(screen.queryByText('children list')).toBeNull();
   });
 
   it('opens child view on the child’s circles alone, and retries the list', () => {

@@ -13,7 +13,7 @@ Placeholders used below: `{app}` = `APP_NAME` environment variable (e.g. `superp
 `stg` / `prod`, `{region}` = a backend region (`ap-south-1` / `eu-west-1` / `us-east-1`).
 
 **The Claude skills (`.claude/skills/`) send people here by section title** ("After every apply",
-"Scaling", "Rotating the origin-verify secret", "First admin of an environment", …), and quote some
+"Scaling", "Rotating the origin-verify secret", "Inviting users to an environment", …), and quote some
 of the steps. `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) fails if this file
 moves, but it doesn't check section titles or steps. So when you rename a section or change a
 procedure, search the skills for it and fix them in the same change:
@@ -91,6 +91,12 @@ passes `--region us-east-1`.
 | `/{app}/{env}/edge/cloudfront_arn` | `infra-live-edge` | `infra-live-frontend` (S3 bucket policy) |
 | `/{app}/{env}/edge/s3_bucket_name` | `infra-live-edge` | `infra-live-frontend` (precondition check), `deploy-live-frontend`, `promote-live-frontend` |
 | `/{app}/{env}/edge/app_url` | `infra-live-edge` | — (public URL, for reference) |
+| `/{app}/{env}/identity/{location}/user_pool_id` | `infra-live-identity` (the region serving that location) | `infra-live-backend` (`identity.tf`: `users`' `USER_POOL_IDS`, for the locations the region serves) |
+| `/{app}/{env}/identity/{location}/issuer` | `infra-live-identity` | `infra-live-backend` (every service's `COGNITO_POOLS`): the pool's token issuer, `https://cognito-idp.<region>.amazonaws.com/<pool id>`; `infra-live-edge` (`identity.tf`: every location's, for both Lambda@Edge functions, and the pool's JWKS URL, which the plan reads) |
+| `/{app}/{env}/identity/{location}/client_ids` | `infra-live-identity` | `infra-live-backend` (every service's `COGNITO_CLIENT_IDS`): a JSON object, client name (`web`, `mobile`, or `local` in the `local` environment) → app client ID; `infra-live-edge` (`identity.tf`: the JWT check accepts these clients, the token handler signs in with `web`) |
+| `/{app}/{env}/identity/{location}/domain` | `infra-live-identity` | `infra-live-edge` (`identity.tf`: the token handler's managed login redirects, and the web app's CSP `form-action`): the pool's managed login domain, `[<env>-]auth-<location>.<domain>` |
+| `/{app}/{env}/identity/{region}/user_pool_arns` | `infra-live-identity` | `infra-live-backend` (the `users` task role's Cognito admin calls): a JSON array of that region's pool ARNs |
+| `/{app}/{env}/identity/{region}/deletion_ledger_bucket` | `infra-live-identity` (written last) | `infra-live-backend` (`users`' `DELETION_LEDGER_BUCKETS` and task role); `terraform-live-all` (stops an apply when one the backend reads is missing, every region's for stg and prod: apply the identity stack first) |
 | `/{app}/{env}/edge/deployed_git_sha` | `deploy-live-frontend`, `promote-live-frontend` (target env) | `promote-live-frontend` (source env — the commit to rebuild) |
 
 Notes:
@@ -102,7 +108,14 @@ Notes:
   `/{app}/{env}/backend/{region}/canary/origin_verify` (SecureString, AWS-managed key) in the
   backend's **own** region, for the API health canary (`infra-live-backend/terraform/canary.tf`)
   to read. It holds `ORIGIN_VERIFY_SECRET` and goes with the backend's destroy.
-- **Apply order follows these dependencies:** backend (every region), then edge, then frontend.
+- The identity parameters (`infra-live-identity`) are written by a long-lived stack that no
+  environment workflow destroys. Its web app clients' secrets aren't parameters: they're in
+  Secrets Manager (us-east-1) as `{app}/{env}/identity/{location}/web-client-secret`, which only
+  the edge token handler's role (`infra-live-edge/terraform/lambda_edge.tf`) may read, at run time.
+  The edge plan also reads each pool's JWKS (`<issuer>/.well-known/jwks.json`), so the edge plan
+  fails, naming the pool, while a pool region's identity stack isn't applied.
+- **Apply order follows these dependencies:** identity (once, before the first full stack), then
+  backend (every region), then edge, then frontend.
   **Destroy runs in reverse:** frontend, then edge, then backend. That way each consumer is gone
   before the parameters it reads are deleted. `terraform-live-all.yml` encodes both orders.
   A single-stack destroy enforces the order too: `terraform-live-edge` destroy refuses while the
@@ -164,12 +177,12 @@ started in the last hour, so a schedule delivered twice runs once (SCH-01). Wher
 ## ECS task definitions — what each workflow changes
 
 Each backend region runs one ECS service per runtime in `local.services`
-(`infra-live-backend/terraform/services.tf`), 18 in all, derived from `local.split_services`:
+(`infra-live-backend/terraform/services.tf`), 16 in all, derived from `local.split_services`:
 
-- **9 HTTP runtimes**, one per service (auth, users, children, onboarding, discover, grow, transform,
+- **8 HTTP runtimes**, one per service (users, children, onboarding, discover, grow, transform,
   release, shared): the public API on 8000 behind the ALB, and (all but shared) the internal API
   on 8001, registered in Cloud Map as `<service>.<app>-<env>.internal`.
-- **8 workers**, `<service>-worker` (no shared worker): the same image as their service, with the
+- **7 workers**, `<service>-worker` (no shared worker): the same image as their service, with the
   command `python -m <service>.worker` (outbox relay, event consumer, and for discover, grow,
   transform and release the LLM job worker).
 - **`otel-collector`**: the AWS Distro for OpenTelemetry image (`otel_collector_image`), on 4318
@@ -188,8 +201,8 @@ registers a **new revision**:
 | Category | Examples |
 |---|---|
 | Compute | CPU, memory |
-| Plain env vars | Every service runtime: `SERVICE_NAME`, `APP_NAME`, `APP_ENV`, `AWS_REGION`, `MONGODB_DB_NAME` (= the service), `MONGODB_MAX_POOL_SIZE`, `REDIS_URL` + `REDIS_USERNAME` (its own RBAC user) + `REDIS_REPLICATION_GROUP_ID`, `INTERNAL_DNS_SUFFIX`, `INTERNAL_SIGNING_KID`, `INTERNAL_PUBLIC_KEYS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_LEVEL`, `PUBLIC_ORIGINS` (the web app's origin, `https://<cookie_domain>`: the cross-site cookie check, AUTH-05), the `JWT_*` verification settings (`JWT_KEY_ID`, `JWT_PUBLIC_KEYS`, `JWT_ISSUER`, `JWT_AUDIENCE`). HTTP runtimes: `BEHIND_PROXY`, `HTTP_KEEP_ALIVE_SECONDS` (the ALB idle timeout + 5 s); auth's cookie settings (`COOKIE_SECURE`, `COOKIE_SAMESITE`; the cookies are host-only, so there's no domain to set). Auth and its worker: `DELETION_PARTICIPANTS`. Workers: their own `EVENTS_TOPIC_ARN` / `EVENTS_QUEUE_URL`. Generating services: `*_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_HOURLY_LIMIT`, `LLM_SWITCH_PARAMETER` (the generation kill switch). Children and transform (HTTP and worker): `UPLOADS_BUCKET_NAME`, `UPLOADS_URL_TTL_SECONDS`; shared: `ASSETS_BUCKET_NAME`. The collector: `AOT_CONFIG_CONTENT` |
-| Secret references | ARN pointers (not values) into the runtime's own service secret, plus `INTERNAL_SIGNING_KEY` from its SSM SecureString. Auth: `MONGODB_URI`, `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `EMAIL_HMAC_PEPPER`. Generating workers: `MONGODB_URI` + the three LLM keys (their HTTP runtimes get `MONGODB_URI` only). Shared: `OPENAI_API_KEY`. The others: `MONGODB_URI`. The collector: none |
+| Plain env vars | Every service runtime: `SERVICE_NAME`, `APP_NAME`, `APP_ENV`, `AWS_REGION`, `MONGODB_DB_NAME` (= the service), `MONGODB_MAX_POOL_SIZE`, `REDIS_URL` + `REDIS_USERNAME` (its own RBAC user) + `REDIS_REPLICATION_GROUP_ID`, `INTERNAL_DNS_SUFFIX`, `INTERNAL_SIGNING_KID`, `INTERNAL_PUBLIC_KEYS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_LEVEL`, `PUBLIC_ORIGINS` (the web app's origin, `https://<cookie_domain>`: the cross-site cookie check, AUTH-05), and the Amazon Cognito token check's `COGNITO_POOLS` (location → issuer) and `COGNITO_CLIENT_IDS`, for every location's pool (a token from a location the region doesn't serve is then refused with `403 location_not_served`, not a 401), read from the identity stack's SSM parameters (`identity.tf`). HTTP runtimes: `BEHIND_PROXY`, `HTTP_KEEP_ALIVE_SECONDS` (the ALB idle timeout + 5 s). users and its worker: `DELETION_PARTICIPANTS` (users runs account deletion, cognito-auth-plan.md 4.9), `MAIL_FROM` (the inactive-account warning's sender, section 15), `USER_POOL_IDS` (location → pool ID) and `DELETION_LEDGER_BUCKETS` (pool region → ledger bucket), from the same parameters; their task roles also get the pools' admin calls, the ledgers (put and list) and `ses:SendEmail` from `MAIL_FROM` only. Workers: their own `EVENTS_TOPIC_ARN` / `EVENTS_QUEUE_URL`. Generating services: `*_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_HOURLY_LIMIT`, `LLM_SWITCH_PARAMETER` (the generation kill switch). Children and transform (HTTP and worker): `UPLOADS_BUCKET_NAME`, `UPLOADS_URL_TTL_SECONDS`; shared: `ASSETS_BUCKET_NAME`. The collector: `AOT_CONFIG_CONTENT` |
+| Secret references | ARN pointers (not values) into the runtime's own service secret, plus `INTERNAL_SIGNING_KEY` from its SSM SecureString. Generating workers: `MONGODB_URI` + the three LLM keys (their HTTP runtimes get `MONGODB_URI` only). Shared: `OPENAI_API_KEY`. The others: `MONGODB_URI`. The collector: none |
 | Infrastructure | log group, health check, execution/task role, network mode |
 | Image | the service's repository at `:latest` — a placeholder until the first deploy, which registers `<repo>@sha256:<digest>` (signed, CI-03); see below (the collector: the pinned `otel_collector_image`) |
 
@@ -386,7 +399,7 @@ Ed25519 key (`service_tokens.tf`).
 - **Tracing.** Every runtime sends its spans to the collector; the collector keeps every error
   and every trace slower than 2 s, plus `xray_default_sampling_rate` of the rest. With more
   than one collector task, a trace's spans can land on different tasks, which each decide
-  alone: see [auth-users-split.md](auth-users-split.md) 15.5.
+  alone: see [backend-design.md](backend-design.md) 15.5.
 
 ---
 
@@ -394,8 +407,7 @@ Ed25519 key (`service_tokens.tf`).
 
 Each service has its own secret per region, `{app}/{env}/<service>-secrets`: a JSON object with
 the keys in `local.secret_keys` (`services.tf`). Every service with a database has its own
-`MONGODB_URI`. Auth's also holds `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID` and `EMAIL_HMAC_PEPPER`;
-discover, grow, transform and release hold the three LLM keys; shared holds `OPENAI_API_KEY`.
+`MONGODB_URI`. Discover, grow, transform and release also hold the three LLM keys; shared holds `OPENAI_API_KEY`.
 A service and its worker share the secret, and each runtime's execution role can read only its
 own service's.
 
@@ -403,8 +415,7 @@ own service's.
   the value (`ignore_changes = [secret_string]`).
 - **Placeholders filled, key by key.** After every `terraform apply`, `terraform-live-backend`
   runs `scripts/fill-service-secrets.sh`. Each key still `REPLACE_ME` gets its value from the
-  GitHub environment: the service's own entry of `MONGODB_URIS`, `JWT_PRIVATE_KEY`,
-  `EMAIL_HMAC_PEPPER`, `GOOGLE_CLIENT_ID` or an LLM key. Every key with another value is kept
+  GitHub environment: the service's own entry of `MONGODB_URIS` or an LLM key. Every key with another value is kept
   as it is, so manual rotations are never overwritten, and only placeholder keys need their
   GitHub value (SEC-05). A secret with nothing to fill isn't written. Nothing is written unless
   every secret that needs it can be, so a missing `MONGODB_URIS` entry leaves no secret
@@ -453,8 +464,8 @@ done
 Running tasks keep the old values until they restart. Run `restart-live-backend` afterwards for that
 service's runtimes (e.g. `users,users-worker`, same region set). Delete the local JSON file once done.
 
-JWT key rotation has its own procedure, because the Lambda@Edge validator also holds the public
-keys: see [jwt-keys.md](jwt-keys.md).
+No service holds a user-token signing key: Amazon Cognito signs the tokens and rotates its own
+keys ([cognito-auth-plan.md](cognito-auth-plan.md) 5).
 
 ### Rotating the origin-verify secret
 
@@ -539,88 +550,39 @@ anything outside that child's own prefix with 422 (APP-08).
 
 ---
 
-## First admin of an environment
+## Inviting users to an environment
 
-A new environment has no admin and an empty allow-list, and both are needed to add anyone:
-registration accepts only allow-listed emails, the allow-list API is admin-only, and
-`auth.seed` runs only with `APP_ENV=local`. So the first email goes on the allow-list by hand,
-and the first account is promoted with `auth.promote_admin` as a one-off ECS task (ECS Exec is
-off in prod). After that, admins manage the allow-list and roles from the admin screens. Locally, see
-[getting-started.md](getting-started.md#admin-setup) instead.
+Sign-up is by invitation only, in every environment ([cognito-auth-plan.md](cognito-auth-plan.md)
+4.2), and there are no admins or admin screens (4.10): the operator runs the `users` service's
+commands as one-off ECS tasks. A new environment's first user is invited the same way as every
+other. Locally, see [getting-started.md](getting-started.md) instead (`users.seed`, against Moto).
 
-The commands below use one region (the one whose site you'll sign up on); any region works,
-since auth's `allowed_emails` and `admin_count` are unsharded global collections (section 14 of
-[auth-users-split.md](auth-users-split.md)). Set these first:
+The task runs in the region that **serves** the user's location: `ap-south-1` for every location
+in stg and prod (`served_from`), otherwise the location's own region. The command needs the
+identity stack applied there and the backend deployed with at least `users`, `users-worker`
+(`terraform-live-backend` then `deploy-live-backend`, or `promote-live-backend` from stg in
+prod). Users creates its collections, indexes and validators when it starts, so don't create
+any of them in Atlas by hand. Set these first:
 
 ```bash
 APP=superpower ENV=sbx REGION=ap-south-1
-EMAIL=admin@example.com   # the first admin's address
+LOCATION=in                 # the user's location, from their country (shared/routing.json)
+EMAIL=someone@example.com
 ```
 
-**1. Deploy auth.** `terraform-live-backend` then `deploy-live-backend` (dev, sbx, stg) or
-`promote-live-backend` from stg (prod), with at least `auth`, `auth-worker`. Auth creates its database, collections, indexes and validators when it starts
-(`ensure_collections`), so don't create any of them in Atlas by hand.
-
-**2. Allow-list the email.** An entry's `_id` is the HMAC-SHA256 of the lower-cased email,
-keyed with auth's `EMAIL_HMAC_PEPPER`; the plain email never matches. This prints the whole
-document, ready to paste, without printing the pepper (during a pepper rotation, a JSON map of
-versions, it uses the highest version, as auth does):
+The task definition, subnets and security group come from the running `users` service, and the
+container and service names from the deploy manifest in SSM, so nothing is copied by hand. It
+uses the service's running revision, not the family: after an apply without a deploy, the
+family's latest revision points at a `:latest` image that doesn't exist. The email is in the
+task's command override, so it's in CloudTrail's `RunTask` record: keep that trail's access
+tight.
 
 ```bash
-aws secretsmanager get-secret-value --region "$REGION" --secret-id "$APP/$ENV/auth-secrets" \
-  --query SecretString --output text \
-  | EMAIL="$EMAIL" python3 -c 'import hmac,hashlib,json,os,sys
-p = json.loads(sys.stdin.read())["EMAIL_HMAC_PEPPER"].strip(); v = 1
-if p.startswith("{"): m = json.loads(p); v = max(m, key=int); p = m[v]; v = int(v)
-e = os.environ["EMAIL"].strip().lower(); local, _, domain = e.partition("@")
-print("{\n  _id: \"%s\",\n  key_version: NumberInt(%d),\n  email_hint: \"%s***@%s\",\n  added_by: \"00000000-0000-4000-8000-000000000000\",\n  created_at: new Date()\n}"
-      % (hmac.new(p.encode(), e.encode(), hashlib.sha256).hexdigest(), v, local[:1], domain))'
-```
-
-It prints, with your own key:
-
-```js
-{
-  _id: "<64 lower-case hex characters>",
-  key_version: NumberInt(1),
-  email_hint: "a***@example.com",
-  added_by: "00000000-0000-4000-8000-000000000000",
-  created_at: new Date()
-}
-```
-
-In Atlas Data Explorer, open database `auth`, collection **`allowed_emails`** (the breadcrumb
-reads `auth.allowed_emails`), then **Insert Document**, switch to the `{}` view and paste it.
-Validator errors and what they mean:
-
-- **A `required` list with `email`, `password_hash`, `role`, ...** — the insert went to the
-  `auth` collection (the accounts), not `allowed_emails`.
-- **`created_at` "type did not match", considered type `object`** — the date was pasted as
-  Extended JSON (`{"$date": ...}`), which this insert box keeps as a plain object. Use
-  `new Date()`.
-- **`key_version` type mismatch** — a bare `1` is a double in shell syntax; the validator wants
-  an int, so keep `NumberInt(...)`.
-- **`_id` pattern mismatch** — the key must be exactly 64 characters, `0-9a-f` only.
-
-**3. Register** `$EMAIL` on the environment's site (password, or Google if that origin is an
-authorized JavaScript origin of the OAuth client), and sign in.
-
-**4. Get the user id.** Signed in, open `/api/v1/auth/me` on the site; its `id` is the UUID.
-
-**5. Promote it** with a one-off task from auth's task definition. The container and
-service come from the deploy manifest in SSM, and the task definition, subnets and security group
-from the running auth service, so nothing is copied by hand. It uses the service's running
-revision, not the family: after an apply without a deploy, the family's latest revision points at
-a `:latest` image that doesn't exist. `--user-id` (not the email) keeps the
-address out of the task override and CloudTrail:
-
-```bash
-USER_ID=<uuid from step 4>
 CLUSTER="$APP-backend-$ENV"
 MANIFEST=$(aws ssm get-parameter --region us-east-1 --name "/$APP/$ENV/backend/$REGION/ecs_services" \
   --query Parameter.Value --output text)
-CONTAINER=$(jq -r '.[] | select(.name == "auth") | .container' <<<"$MANIFEST")
-SERVICE=$(jq -r '.[] | select(.name == "auth") | .service' <<<"$MANIFEST")
+CONTAINER=$(jq -r '.[] | select(.name == "users") | .container' <<<"$MANIFEST")
+SERVICE=$(jq -r '.[] | select(.name == "users") | .service' <<<"$MANIFEST")
 NETWORK=$(aws ecs describe-services --region "$REGION" --cluster "$CLUSTER" --services "$SERVICE" \
   --query 'services[0].networkConfiguration' --output json)
 TASKDEF=$(aws ecs describe-services --region "$REGION" --cluster "$CLUSTER" --services "$SERVICE" \
@@ -628,25 +590,31 @@ TASKDEF=$(aws ecs describe-services --region "$REGION" --cluster "$CLUSTER" --se
 
 TASK=$(aws ecs run-task --region "$REGION" --cluster "$CLUSTER" --task-definition "$TASKDEF" \
   --launch-type FARGATE --network-configuration "$NETWORK" \
-  --overrides "$(jq -n --arg c "$CONTAINER" --arg u "$USER_ID" \
-    '{containerOverrides: [{name: $c, command: ["python", "-m", "auth.promote_admin", "--user-id", $u]}]}')" \
+  --overrides "$(jq -n --arg c "$CONTAINER" --arg l "$LOCATION" --arg e "$EMAIL" \
+    '{containerOverrides: [{name: $c, command: ["python", "-m", "users.invite", $l, $e]}]}')" \
   --query 'tasks[0].taskArn' --output text)
 aws ecs wait tasks-stopped --region "$REGION" --cluster "$CLUSTER" --tasks "$TASK"
 aws ecs describe-tasks --region "$REGION" --cluster "$CLUSTER" --tasks "$TASK" \
   --query 'tasks[0].containers[0].exitCode'
 ```
 
-Exit code 0 means promoted; the output is in auth's CloudWatch log group. It refuses (exit 1,
-with the reason) if an admin already exists, or if the account doesn't exist, is locked, is
-being deleted or is already an admin.
+Exit code 0 means invited: the task's log line in users' CloudWatch log group gives the new
+`uid`, and Cognito emails the temporary password through the pool's SES (in stg and prod, SES
+must be out of its sandbox in that region first; in dev and sbx it stays in the sandbox, which
+delivers only to addresses verified in SES). The invitee signs in on the location's managed
+login and sets their own password; the temporary password lasts 7 days.
 
-**6. Sign in again.** The promotion ends the account's sessions; the next sign-in carries the
-admin role, and the admin screens appear.
+The other commands run the same way, with another `command`:
 
-**Don't set `role: "admin"` in Atlas instead.** `promote_admin` does what a role change needs:
-a new `authz_version` (so the Valkey authz cache and old tokens stop carrying the old role), the
-account's sessions ended, `admin_count` set to 1 (which keeps `promote_admin` one-shot and stops
-the last admin being demoted), an `audit` row and the `audit.role_changed` log line. A manual edit does none of them.
+| Command | Does |
+|---|---|
+| `python -m users.delete <location> <uid>` | Deletes the account (4.9); also withdraws an unused invitation |
+| `python -m users.lock <location> <uid>` / `users.unlock` | Locks or unlocks the account (Cognito disable and sign-out everywhere, recorded in `users`) |
+| `python -m users.recover_pool <location>` | Re-invites everyone after a pool is lost ([cognito-auth-plan.md](cognito-auth-plan.md) 6.6) |
+| `python -m users.replay_deletions <location>` | Deletes again every account in the deletion ledger that an Atlas restore brought back |
+
+The same one-off task runs the compliance runbooks' commands (pool recovery, restriction
+requests): [compliance-runbooks.md](compliance-runbooks.md).
 
 ---
 
@@ -657,16 +625,16 @@ review, DB-01). dev and sbx stay on free M0 clusters, which have none of this. *
 
 | Setting | stg (M10) | prod (M10) |
 |---|---|---|
-| Region | ap-south-1, 3 nodes across 3 AZs; the environment runs there only (`served_from`, DEC-01) | same |
+| Region | ap-south-1, 3 nodes across 3 AZs; the environment runs there only (`served_from`, DEC-01). Once each region has its own cluster (one per region, [GLOBAL_ROUTING_MONGO_ATLAS.md](../GLOBAL_ROUTING_MONGO_ATLAS.md)), every row here holds for each region's cluster | same |
 | Network access | **PrivateLink only**: Terraform's endpoint in the backend VPC (`atlas.tf`), no IP access list (DEC-02) | same |
 | Terraform's API key | Project Owner on this project only (`MONGODB_ATLAS_PUBLIC_KEY` / `_PRIVATE_KEY`) | same |
 | Compute auto-scaling | optional | **on**, floor M10, ceiling M30 (adds CPU and RAM; not connections) |
 | Storage auto-scaling | on | **on** |
 | Cloud Backup | on | **on, with continuous point-in-time restore** |
-| Snapshot copy to a second region | optional | **on**, so backups survive an ap-south-1 outage. **ap-south-2 (Hyderabad)** keeps them in India; another country's region moves them abroad ([data-residency.md](data-residency.md)) |
+| Snapshot copy to a second region | optional | **on**, so backups survive an ap-south-1 outage. **ap-south-2 (Hyderabad)** keeps them in India; another country's region moves them abroad ([data-residency.md](data-residency.md)). A region's own cluster: a region in the same jurisdiction (eu-west-1 → an EU region, us-east-1 → a US region) |
 | Termination protection | on | **on** |
 | Test restore | once, to learn the steps | **once before go-live**, restore to a new cluster and write down how long it took |
-| Connection budget | `mongodb_connection_budget = 1050`, 70% of 1500 (peak 836) | `1050`, 70% of 1500 (peak 1023) |
+| Connection budget | `mongodb_connection_budget = 1050`, 70% of 1500 (peak 759) | `1050`, 70% of 1500 (peak 891) |
 
 **Growing prod past M10:** compute auto-scaling handles CPU and RAM, but connections are fixed
 per tier (M10 1500; M20 and M30 3000). When prod needs more tasks than its budget allows, move
@@ -682,7 +650,7 @@ hold up startup or fail the health check, and an option conflict doesn't crash-l
 
 - **Once per release:** the first task of a release (its `GIT_SHA`) to claim the
   `<service>:<release>` document in the service's `index_builds` collection builds them, with one
-  `createIndexes` per collection. Every other task, in every region, waits for that build, then
+  `createIndexes` per collection. Every other task using the same cluster, in every region, waits for that build, then
   only checks that each index exists. Restarts and promotes of the same image build nothing.
 - **A stopped builder:** a build still `running` after 30 minutes is taken over by the next task
   that starts.

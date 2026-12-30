@@ -17,8 +17,9 @@ const path = require('path') as {
 // Neither app calls a path the split removed. A string literal that
 // starts with one of them (with or without /api/v1) is a call to it; asset paths such
 // as `../../assets/audio/…` don't start with one, so they don't match.
+// The auth service's routes went with Cognito (docs/cognito-auth-plan.md, phases 2c and 2d).
 const REMOVED =
-  /['"`](?:\/api\/v1)?\/(?:user|admin|jobs|llm|audio)(?:[/?'"`]|\$\{)/;
+  /['"`](?:(?:\/api\/v1)?\/(?:user|admin|jobs|llm|audio)|\/api\/v1\/auth)(?:[/?'"`]|\$\{)/;
 
 function sources(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {

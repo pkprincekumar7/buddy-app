@@ -13,7 +13,6 @@ from typing import Any
 import httpx
 import pytest
 from discover_testkit import (
-    ADMIN,
     DISCOVER_PRIVATE,
     LLM_ANSWER,
     LOCATION,
@@ -79,6 +78,7 @@ def test_every_route_declares_a_policy_and_stays_on_its_app():
     internal = {r.path for r in api_routes(main.internal_app)}
     assert internal == {
         "/internal/ping",
+        "/internal/export/{location}/{user_id}",
         "/internal/discover/children/{id}/status",
         "/internal/discover/children/{id}/summary",
     }
@@ -366,21 +366,19 @@ def test_someone_elses_or_a_deleted_child_is_not_found(mongo_uri):
 
 
 @pytest.mark.live_service
-def test_admins_read_with_the_owners_location_and_never_write(mongo_uri):
+def test_a_parent_before_onboarding_or_without_an_account_is_refused(mongo_uri):
     async def test(r: Running) -> None:
-        child = await r.ready_child(progress=progress(profile=True))  # no unlock check for admins
-        admin = auth_header(ADMIN)
-        no_location = await r.http.get(_path(child), headers=admin)
-        assert no_location.status_code == 422 and _code(no_location) == "location_required"
-        read = await r.http.get(_path(child), params={"location": LOCATION}, headers=admin)
-        assert read.status_code == 200 and read.json()["status"] == "not_started"
-        unknown = _path(str(uuid.uuid4()))
-        missing = await r.http.get(unknown, params={"location": LOCATION}, headers=admin)
-        assert missing.status_code == 404
-        # Refused reads are audited too: a probe for ids or locations leaves a trace.
-        audited = [(e.subject_id, e.outcome, e.status) for e in r.audit if e.privileged]
-        assert audited == [(None, "denied", 422), (PARENT, "allowed", 200), (None, "denied", 404)]
-        assert (await r.http.post(_path(child, "/generation"), headers=admin)).status_code == 404
+        child = await r.ready_child()
+        for headers, code in (
+            (auth_header(onboarded=False), "onboarding_required"),
+            (auth_header(None), "account_not_linked"),
+        ):
+            for method, rest in (
+                ("GET", ""), ("POST", "/generation"), ("POST", "/viewed"), ("GET", "/powers"),
+            ):  # fmt: skip
+                response = await r.http.request(method, _path(child, rest), headers=headers)
+                assert response.status_code == 403 and _code(response) == code, (method, rest)
+        assert await r.db[PERSONALITIES].count_documents({}) == 0  # nothing started
 
     live(mongo_uri, test)
 
@@ -433,12 +431,13 @@ def test_grow_confirms_discover_and_circles_read_the_summary(mongo_uri):
 
 
 def _env(**extra: str) -> dict[str, str]:
-    from discover_testkit import JWT_PUBLIC, KID
-
     return {
         "APP_ENV": "local",  # pinned: from_env also reads the process environment
         "MONGODB_DB_NAME": "x",
-        "JWT_PUBLIC_KEYS": json.dumps({KID: JWT_PUBLIC}),
+        "COGNITO_POOLS": json.dumps(
+            {"in": "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Test"}
+        ),
+        "COGNITO_CLIENT_IDS": json.dumps(["test-client"]),
         "INTERNAL_SIGNING_KID": "d1",
         "INTERNAL_SIGNING_KEY": DISCOVER_PRIVATE,
         "INTERNAL_PUBLIC_KEYS": "{}",

@@ -7,7 +7,7 @@ description: Guide adding a new FastAPI service to Superpower's backend, from de
 
 A service is listed in more places than CI can find from the tree. This skill makes every
 change, then catches anything missed with a grep. The sources are `backend/CLAUDE.md` (how a
-service is built), `docs/auth-users-split.md` (the design: events §7, deletion §10.3, internal
+service is built), `docs/backend-design.md` (the design: events §7, deletion §10.3, internal
 calls §13), `docs/infra-operations.md` ("Adding a backend service") and `modules/README.md`.
 Follow `backend/CLAUDE.md`, `modules/CLAUDE.md` and `.github/CLAUDE.md` while editing.
 
@@ -62,12 +62,11 @@ Create `backend/<svc>/` by the layout in `backend/CLAUDE.md`:
 | Concern | What to change |
 |---|---|
 | **Public routes** | `shared/service-routes.json` (priority, target, 1–3 path patterns; the ALB allows 5 condition values per rule). Then `node scripts/sync-gateway.mjs`. Export the spec with `python tools/export-openapi.py --service <svc> > openapi/<svc>.json`, then `node scripts/sync-api-clients.mjs`. Add the routes to `scripts/e2e/full-journey.py`. Large request bodies may need `large_body_paths` in `infra-live-edge/terraform/waf.tf`, and a new method may need the CORS list in `response_headers.tf` |
-| **Permissions** | New permissions go in `backend/common/permissions.py`. Routes ask for a permission, never a role |
+| **Access** | Every route declares a policy from `backend/common/authz.py` (`signed_in()`, `require_self(...)`) or `public()` from `backend/common/routers.py`. There are no roles: a route reaches only the caller's own data, filtered by `{location, user_id}`: `user_id` is the token's `uid` claim and `location` its pool (`Caller` in `backend/common/authz.py`; `docs/cognito-auth-plan.md` 4.10, 5.3) |
 | **Events** | `backend/common/events/catalogue.json`, plus a schema per event in `backend/common/events/schemas/`. Handlers must be safe to run twice (§7.4). Topics, queues and local Moto setup all follow from the catalogue |
-| **Deletion** | A service with user data goes in `PARTICIPANTS` in `backend/common/deletion.py`, and `DELETION_PARTICIPANTS` in `docker-compose.yml`. Otherwise it goes in `NOT_PARTICIPANTS` with a reason. A test checks this |
-| **Global cluster later** | Its collections in `backend/tools/atlas_zone_ranges.py`, which a test checks against what the service creates |
+| **Deletion** | A service with user data goes in `PARTICIPANTS` in `backend/common/deletion.py`, in `data_services` and `user.deletion_requested`'s consumers in `backend/common/events/catalogue.json`, in `DELETION_PARTICIPANTS` on the `users` service in `docker-compose.yml`, and in `deletion_participants` in `infra-live-backend/terraform/services.tf`. It also registers its export part with `add_export_route` from `backend/common/export.py` on its internal router, naming every collection it owns (not its copies), with a test that calls `assert_exports_only_the_users_own` from `backend/common/export_testing.py`; `users` asks every participant for it. Otherwise it goes in `NOT_PARTICIPANTS` with a reason. A test checks this |
 | **Local stack** | Its service (and worker) in `docker-compose.yml`, copied from the closest service (`SERVICE`, `MONGODB_DB_NAME`, `INTERNAL_SIGNING_KID`, the heartbeat health check for the worker), and its name in `SERVICES` in `scripts/local-keys.py` |
-| **Dependabot** | Its folder in the pip `directories` in `.github/dependabot.yml`, and the folder count in that file's comment and in `CODE_QUALITY_STANDARDS.md` ("all ten folders") |
+| **Dependabot** | Its folder in the pip `directories` in `.github/dependabot.yml`, and the folder count in that file's comment and in `CODE_QUALITY_STANDARDS.md` ("all nine folders") |
 
 ## 4. Infrastructure and workflows
 
@@ -96,7 +95,7 @@ git grep -n -w '<closest service>' -- ':!docs/' ':!backend/<closest service>/' '
 ```
 
 Every list that names all the services should now name the new one too. Then update the docs
-that describe the set of services (`docs/auth-users-split.md`, `docs/data-residency.md`,
+that describe the set of services (`docs/backend-design.md`, `docs/data-residency.md`,
 `docs/infra-operations.md`). Don't hand-edit generated files.
 
 ## 6. Checks
@@ -113,8 +112,12 @@ Leave everything uncommitted.
 
 Per environment, in order (`docs/infra-operations.md`, "Adding a backend service"):
 1. **Atlas:** a database user `<APP_NAME>-<env>-<svc>` with `readWrite` plus `collMod` on its own
-   database only. Add its connection string to the `MONGODB_URIS` GitHub secret. The backend apply
-   refuses to fill any secret if a service is missing.
+   database only. Add its connection string to the `MONGODB_URIS` GitHub secret. Where that
+   secret is keyed by region (an environment with one Atlas cluster per region,
+   `GLOBAL_ROUTING_MONGO_ATLAS.md`), make one user per region instead,
+   `<APP_NAME>-<env>-<svc>-<region>`, restricted to that region's cluster, and add each string to
+   its region's entry. The backend apply refuses to fill any secret if a service is missing from
+   the region's entry.
 2. GitHub: any new secret or variable, documented in `docs/ci-cd.md`.
 3. `terraform-live-backend` apply in every active region. It creates the ECR repository, secret,
    service-token keys, queues and target group. Then `terraform-live-edge` apply if `waf.tf` or

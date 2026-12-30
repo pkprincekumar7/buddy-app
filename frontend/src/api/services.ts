@@ -4,14 +4,18 @@
 //
 //   const link = await unwrap(services.shared.GET('/api/v1/downloads/apk'));
 //
-// Every call goes through serviceFetch: cookies, as for client.ts, and one refresh and retry
-// on a 401. An error response becomes an ApiError whose `code` is the service's
-// `detail.code`. Screens move here from client.ts as they move to the new API (7.2–7.8).
+// Every call goes through serviceFetch: the session's cookies, and one refresh and retry on a
+// 401 or a `403 onboarding_required` (client.ts). An error response becomes an ApiError whose `code` is the service's
+// `detail.code`.
 
 import createClient from 'openapi-fetch';
-import { dispatchAuthExpired, ensureRefreshed, isSessionEnded, resolveAuthExpiry } from './client';
+import {
+  dispatchAuthExpired,
+  dispatchOnboardingRequired,
+  ensureRefreshed,
+  isSessionEnded,
+} from './client';
 import { ApiError } from './errors';
-import type { paths as AuthPaths } from './generated/auth';
 import type { paths as ChildrenPaths } from './generated/children';
 import type { paths as DiscoverPaths } from './generated/discover';
 import type { paths as GrowPaths } from './generated/grow';
@@ -23,32 +27,51 @@ import type { paths as UsersPaths } from './generated/users';
 
 const baseUrl = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 
-// The sign-in and token routes answer 401 for a wrong password or a spent refresh token:
-// no refresh. Every other route, auth's `/me`, `/account` and admin ones included, gets one
-// refresh on a 401 (an access token that expired while the app was open).
-const NO_REFRESH = new Set(
-  ['login', 'register', 'google', 'refresh', 'logout'].map((route) => `/api/v1/auth/${route}`),
-);
-
-/** fetch for the generated clients: as client.ts's request(), one refresh and retry on 401. */
+/** fetch for the generated clients: one refresh and retry on a 401 (an access token that
+ *  expired while the app was open; they last 5 minutes), and on a `403 onboarding_required`
+ *  (a token without the `onboarded` claim, which may only be older than the account's state).
+ *  Refused that way by a fresh token, the app is told (dispatchOnboardingRequired). */
 export async function serviceFetch(input: Request): Promise<Response> {
   const retry = input.clone();
   const response = await fetch(input);
-  if (response.status !== 401 || NO_REFRESH.has(new URL(input.url).pathname)) {
-    return response;
-  }
+  if (response.status === 401) return refreshAndRetry(response, retry, 'expired');
+  if (await isOnboardingRequired(response)) return refreshAndRetry(response, retry, 'claim');
+  return response;
+}
+
+async function refreshAndRetry(
+  response: Response,
+  retry: Request,
+  why: 'expired' | 'claim',
+): Promise<Response> {
   try {
     await ensureRefreshed();
   } catch (err) {
-    // A refresh that merely failed (offline, 5xx, 429) keeps the session: the caller gets
-    // that error, not the 401, so nothing treats it as signed out (AuthContext shows its
-    // retry screen instead of logging out, which would revoke the session).
-    if (!isSessionEnded(err)) throw err;
-    const { status, message } = resolveAuthExpiry(err);
-    dispatchAuthExpired(status, message);
+    if (isSessionEnded(err)) {
+      dispatchAuthExpired();
+      return response;
+    }
+    // A refresh that merely failed (offline, 503) keeps the session: after a 401 the caller
+    // gets that error, not the 401, so nothing treats it as signed out (AuthContext shows its
+    // retry screen instead); after a 403 it gets the 403, and the app isn't told, since the
+    // token wasn't renewed.
+    if (why === 'expired') throw err;
     return response;
   }
-  return fetch(retry);
+  const again = await fetch(retry);
+  if (await isOnboardingRequired(again)) dispatchOnboardingRequired();
+  return again;
+}
+
+async function isOnboardingRequired(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  try {
+    const body: unknown = await response.clone().json();
+    const detail = isObject(body) ? body['detail'] : undefined;
+    return isObject(detail) && detail['code'] === 'onboarding_required';
+  } catch {
+    return false; // not JSON: some other 403
+  }
 }
 
 function client<Paths extends object>() {
@@ -56,7 +79,6 @@ function client<Paths extends object>() {
 }
 
 export const services = {
-  auth: client<AuthPaths>(),
   users: client<UsersPaths>(),
   children: client<ChildrenPaths>(),
   onboarding: client<OnboardingPaths>(),

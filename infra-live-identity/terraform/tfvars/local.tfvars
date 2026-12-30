@@ -1,0 +1,16 @@
+# local: the local stack's pools (docs/cognito-auth-plan.md 6.3, mode 2), in dev's AWS
+# account, ap-south-1 only, each with only the local client (localhost URLs).
+user_pool_tier = "ESSENTIALS"
+mobile_callback_urls = {
+  callback_urls = []
+  logout_urls   = []
+}
+# dev's Atlas cluster is an M0, with no backups to outlive.
+deletion_ledger_retention_days = 1
+log_retention_days             = 30
+
+# No WAF in local (6.1).
+enable_waf = false
+
+# No Security Hub or Config: local shares dev's account (compliance.tf).
+enable_security_hub = false

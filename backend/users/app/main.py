@@ -4,42 +4,62 @@
 internal (port 8001, through Cloud Map only). Each endpoint is in
 docs/api.md:
 
+- `GET /api/v1/users/me`, `PUT …/me/onboarding`, `POST …/me/email`, `…/me/email/verify`,
+  `…/me/signout-everywhere` and `GET` / `PUT …/me/mfa`: the caller's own account, before the
+  first-run step too (docs/cognito-auth-plan.md 4.4, 4.7, 4.8, phase 3), and `DELETE /api/v1/users/me`, which starts the
+  account's deletion (4.9, users.app.deletion). The account record is made by `users.invite`.
 - `GET` / `PATCH /api/v1/users/{user_id}/profile` and `…/preferences`: the user themself
-  (`{user_id}` = their id or `me`), or an admin with `profiles:read:any` /
-  `profiles:write:any`, who must pass `?location=` (the owner's). Anyone else gets the same
-  `404 profile_not_found` as a missing profile, so ids can't be probed (11.2).
-- `GET /api/v1/users/profiles?ids=…`: names for a page of the admin account list.
-- `PUT` / `DELETE /internal/users/{user_id}`: auth's registration saga only (10.1).
+  only (`{user_id}` = their id or `me`); there are no admin APIs in the app
+  (docs/cognito-auth-plan.md 4.10). Anyone else gets the same `404 profile_not_found` as a
+  missing profile, so ids can't be probed. The profile is made by the first-run step.
+- `GET /internal/ping`: reachability inside the VPC. The export calls go the other way:
+  `users` asks every participant for its part (users.app.export).
 
-Every route declares an access policy: the routers refuse one without (11.2).
+Every route declares an access policy: the routers refuse one without (4.10).
 """
 
 from __future__ import annotations
 
-import re
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
-from typing import Annotated, Any
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse
 from limits import parse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pymongo import ReturnDocument
 from pymongo.asynchronous.client_session import AsyncClientSession
+from pymongo.errors import DuplicateKeyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from common.audit import AuditEvent, route_template, source_ip
-from common.authz import Access, Caller, current_caller, require, require_self_or
-from common.events import is_tombstoned, tombstone_key, write_guards, write_tombstone
-from common.internal_client import allow_callers
-from common.logging import current_request_id
+from common.audit import route_template
+from common.authz import (
+    Access,
+    Caller,
+    current_caller,
+    extract_token,
+    require_self,
+    signed_in_before_onboarding,
+)
+from common.cognito import account_not_linked
+from common.events import is_tombstoned, tombstone_key, write_guards
+from common.export import ServiceExport, plain
 from common.routers import PolicyRouter, public
+from users.app import deletion, withdrawal
+from users.app import export as account_export
+from users.app import identity as idp
+from users.app.consents import CURRENT_VERSIONS
+from users.app.countries import is_blocked, location_of
 from users.app.runtime import SERVICE, Runtime
 from users.app.store import (
+    ACCOUNTS,
     ADDRESS_MAX,
+    CONSENT_TYPES,
+    EMAIL_MAX,
     NAME_MAX,
     PROFILE_FIELDS,
     USERS,
@@ -48,12 +68,10 @@ from users.app.store import (
     profile_view,
 )
 
+_logger = logging.getLogger(__name__)
+
 _runtime: Runtime | None = None
 _users = 0
-
-LOCATION_PATTERN = r"^[a-z0-9_-]{1,16}$"
-_UUID4_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
-MAX_BATCH_IDS = 100
 
 PROFILE_NOT_FOUND = {"code": "profile_not_found", "msg": "Profile not found"}
 
@@ -97,6 +115,7 @@ app = FastAPI(
     servers=[{"url": "/", "description": "Current environment"}],
     openapi_tags=[
         {"name": "health", "description": "Service health"},
+        {"name": "account", "description": "Your account, its first-run step and sign-in email"},
         {"name": "profiles", "description": "Names and address"},
         {"name": "preferences", "description": "App preferences"},
     ],
@@ -117,7 +136,7 @@ configure(None)
 
 @app.exception_handler(StarletteHTTPException)
 async def _same_404_for_every_user(request: Request, exc: StarletteHTTPException) -> Response:
-    """Someone else's id (refused by require_self_or) and a missing profile look the same."""
+    """Someone else's id (refused by require_self) and a missing profile look the same."""
     if exc.status_code == 404 and "{user_id}" in route_template(request):
         return JSONResponse({"detail": PROFILE_NOT_FOUND}, status_code=404, headers=exc.headers)
     return await http_exception_handler(request, exc)
@@ -164,53 +183,8 @@ def _not_found() -> HTTPException:
     return HTTPException(status_code=404, detail=PROFILE_NOT_FOUND)
 
 
-# Read by require_self_or from the path; declared so the spec documents it.
+# Read by require_self from the path; declared so the spec documents it.
 UserIdPath = Annotated[str, Path(description="The user's id, or `me` for your own")]
-
-LocationQuery = Annotated[
-    str | None,
-    Query(
-        pattern=LOCATION_PATTERN,
-        description="The owner's location, from the account listing. Required when an "
-        "admin reads or changes someone else's data; ignored for your own.",
-    ),
-]
-
-
-def owner_location(access: Access, location: str | None) -> str:
-    """Where the subject's profile lives: the caller's own location, or `?location=`.
-
-    Every read is targeted by location, and an admin's token may be from another zone, so
-    an admin must say whose zone (docs/api.md, users: admin access).
-    """
-    if not access.privileged:
-        return access.caller.location
-    if location is None:
-        raise _error(422, "location_required", "Pass ?location= (the owner's location)")
-    return location
-
-
-def audit_change(request: Request, runtime: Runtime, access: Access, fields: list[str]) -> None:
-    """An admin's change to someone else's data, with the changed field names (11.3)."""
-    if not access.privileged:
-        return
-    runtime.authorizer.audit.record(
-        AuditEvent(
-            actor_id=access.caller.user_id,
-            actor_role=access.caller.role,
-            permission="profiles:write:any",
-            subject_id=access.subject_id,
-            privileged=True,
-            outcome="allowed",
-            status=200,
-            method=request.method,
-            route=route_template(request),
-            request_id=current_request_id(request.headers),
-            source_ip=source_ip(request),
-            changed_fields=tuple(sorted(fields)),
-        )
-    )
-
 
 # ── models ─────────────────────────────────────────────────────────────────────
 
@@ -226,17 +200,6 @@ class Profile(BaseModel):
     location: str
     created_at: datetime
     updated_at: datetime
-
-
-class ProfileName(BaseModel):
-    id: str
-    first_name: str
-    middle_name: str | None
-    last_name: str | None
-
-
-class ProfileNames(BaseModel):
-    items: list[ProfileName]
 
 
 class Preferences(BaseModel):
@@ -283,26 +246,6 @@ class PreferencesPatch(BaseModel):
     tts_enabled: bool
 
 
-class ProfileIn(BaseModel):
-    """The profile auth creates at registration (10.1)."""
-
-    model_config = _Strict
-
-    first_name: str = Field(min_length=1, max_length=NAME_MAX)
-    middle_name: OptionalName
-    last_name: OptionalName
-    location: str = Field(pattern=LOCATION_PATTERN)
-    address_line_one: OptionalAddress
-    address_line_two: OptionalAddress
-    address_line_three: OptionalAddress
-
-    def fields(self) -> dict[str, str | None]:
-        return {
-            name: getattr(self, name) if name == "first_name" else (getattr(self, name) or None)
-            for name in PROFILE_FIELDS
-        }
-
-
 # ── public routes ──────────────────────────────────────────────────────────────
 
 health_router = PolicyRouter()
@@ -320,57 +263,18 @@ def health() -> dict[str, str]:
 
 
 @router.get(
-    "/profiles",
-    tags=["profiles"],
-    description="Names for a page of accounts, for the admin account list. Ids with no "
-    "profile are left out. Admins only (`profiles:read:any`); audited with the ids.",
-    dependencies=[Depends(per_user("60/minute"))],
-)
-async def list_profile_names(
-    request: Request,
-    runtime: Ready,
-    caller: Annotated[Caller, Depends(require("profiles:read:any"))],
-    ids: Annotated[str, Query(description="1–100 comma-separated user ids")],
-) -> ProfileNames:
-    wanted = list(dict.fromkeys(part.strip() for part in ids.split(",")))
-    if not 1 <= len(wanted) <= MAX_BATCH_IDS or not all(_UUID4_RE.fullmatch(i) for i in wanted):
-        raise _error(422, "invalid_ids", f"ids must be 1–{MAX_BATCH_IDS} user ids")
-    for subject in wanted:
-        runtime.authorizer.record(request, caller, "profiles:read:any", subject, privileged=True)
-    # Reads every zone once sharded, which is accepted for an admin screen. No address
-    # lines: the list doesn't need them.
-    projection = {"first_name": 1, "middle_name": 1, "last_name": 1}
-    docs = await runtime.db[USERS].find({"_id": {"$in": wanted}}, projection).to_list(None)
-    by_id = {doc["_id"]: doc for doc in docs}
-    return ProfileNames(
-        items=[
-            ProfileName(
-                id=i,
-                first_name=by_id[i]["first_name"],
-                middle_name=by_id[i].get("middle_name"),
-                last_name=by_id[i].get("last_name"),
-            )
-            for i in wanted
-            if i in by_id
-        ]
-    )
-
-
-@router.get(
     "/{user_id}/profile",
     tags=["profiles"],
-    description="A user's names and address: your own (`me`), or anyone's with "
-    "`profiles:read:any` and `?location=`.",
+    description="Your names and address (`{user_id}` = your id or `me`).",
     dependencies=[Depends(per_user("60/minute"))],
 )
 async def get_profile(
     user_id: UserIdPath,
     runtime: Ready,
-    access: Annotated[Access, Depends(require_self_or("profiles:read:any"))],
-    location: LocationQuery = None,
+    access: Annotated[Access, Depends(require_self())],
 ) -> Profile:
     doc = await runtime.db[USERS].find_one(
-        {"_id": access.subject_id, "location": owner_location(access, location)}
+        {"_id": access.subject_id, "location": access.caller.location}
     )
     if doc is None:
         raise _not_found()
@@ -381,45 +285,40 @@ async def get_profile(
     "/{user_id}/profile",
     tags=["profiles"],
     description="Change names and address. Each field sent is replaced; `null` clears an "
-    "optional one. Admins (`profiles:write:any`) are audited with the changed field names.",
+    "optional one.",
     dependencies=[Depends(per_user("30/minute"))],
 )
 async def update_profile(
     user_id: UserIdPath,
-    request: Request,
     body: ProfilePatch,
     runtime: Ready,
-    access: Annotated[Access, Depends(require_self_or("profiles:write:any"))],
-    location: LocationQuery = None,
+    access: Annotated[Access, Depends(require_self())],
 ) -> Profile:
     changes = body.changes()
     doc = await runtime.db[USERS].find_one_and_update(
-        {"_id": access.subject_id, "location": owner_location(access, location)},
+        {"_id": access.subject_id, "location": access.caller.location},
         {"$set": {**changes, "updated_at": datetime.now(UTC)}, "$inc": {"version": 1}},
         return_document=ReturnDocument.AFTER,
     )
     if doc is None:
         raise _not_found()
     # No event yet: user.profile_updated is reserved until connect exists (7.6).
-    audit_change(request, runtime, access, list(changes))
     return Profile(**profile_view(doc))
 
 
 @router.get(
     "/{user_id}/preferences",
     tags=["preferences"],
-    description="App preferences: your own (`me`), or anyone's with `profiles:read:any` "
-    "and `?location=`.",
+    description="Your app preferences (`{user_id}` = your id or `me`).",
     dependencies=[Depends(per_user("60/minute"))],
 )
 async def get_preferences(
     user_id: UserIdPath,
     runtime: Ready,
-    access: Annotated[Access, Depends(require_self_or("profiles:read:any"))],
-    location: LocationQuery = None,
+    access: Annotated[Access, Depends(require_self())],
 ) -> Preferences:
     doc = await runtime.db[USERS].find_one(
-        {"_id": access.subject_id, "location": owner_location(access, location)},
+        {"_id": access.subject_id, "location": access.caller.location},
         {"preferences": 1},
     )
     if doc is None:
@@ -435,14 +334,12 @@ async def get_preferences(
 )
 async def update_preferences(
     user_id: UserIdPath,
-    request: Request,
     body: PreferencesPatch,
     runtime: Ready,
-    access: Annotated[Access, Depends(require_self_or("profiles:write:any"))],
-    location: LocationQuery = None,
+    access: Annotated[Access, Depends(require_self())],
 ) -> Preferences:
     doc = await runtime.db[USERS].find_one_and_update(
-        {"_id": access.subject_id, "location": owner_location(access, location)},
+        {"_id": access.subject_id, "location": access.caller.location},
         {
             "$set": {"preferences.tts_enabled": body.tts_enabled, "updated_at": datetime.now(UTC)},
             "$inc": {"version": 1},
@@ -452,8 +349,532 @@ async def update_preferences(
     )
     if doc is None:
         raise _not_found()
-    audit_change(request, runtime, access, ["tts_enabled"])
     return Preferences(**preferences_view(doc))
+
+
+# ── the account (before the first-run step too) ────────────────────────────────
+
+# How often GET /me records `last_seen_at`, which the inactive-account job reads (14.2).
+LAST_SEEN_EVERY = timedelta(days=1)
+
+SignedInBeforeOnboarding = Annotated[Caller, Depends(signed_in_before_onboarding())]
+
+
+def _identity(runtime: Runtime, caller: Caller) -> idp.Identity:
+    if runtime.identity is None or not runtime.identity.has(caller.location):
+        raise _identity_unavailable()
+    return runtime.identity
+
+
+def _identity_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail={"code": "identity_unavailable", "msg": "Sign-in service unavailable, try again"},
+        headers={"Retry-After": "5"},
+    )
+
+
+def _token(request: Request) -> str:
+    # The authorizer has already checked it, so it's there.
+    token = extract_token(request)
+    if token is None:  # pragma: no cover - the policy refused it already
+        raise _signed_out()
+    return token
+
+
+def _signed_out() -> HTTPException:
+    """The token was revoked (a sign-out everywhere) or its user is gone: sign in again."""
+    return HTTPException(
+        status_code=401, detail="Not authenticated", headers={"WWW-Authenticate": "Bearer"}
+    )
+
+
+async def _account(runtime: Runtime, caller: Caller) -> dict[str, Any]:
+    account = await runtime.db[ACCOUNTS].find_one(
+        {"_id": caller.user_id, "location": caller.location}
+    )
+    if account is None:
+        # A Cognito user without a record here wasn't invited by users.invite.
+        raise account_not_linked()
+    if account.get("deletion"):
+        # Being deleted (4.9): the Cognito user is disabled or about to be.
+        raise _signed_out()
+    return account
+
+
+async def _username(
+    runtime: Runtime, identity: idp.Identity, caller: Caller, account: dict[str, Any], token: str
+) -> str:
+    """The stored Cognito username, or GetUser's when users.invite stopped before saving it."""
+    if account.get("username"):
+        return str(account["username"])
+    user = await _cognito(identity.get_user(caller.location, token))
+    await runtime.db[ACCOUNTS].update_one(
+        {"_id": caller.user_id, "location": caller.location, "username": None},
+        {"$set": {"username": user.username}, "$inc": {"version": 1}},
+    )
+    return user.username
+
+
+def _cognito_error(exc: idp.IdentityError) -> HTTPException:
+    """A refused token is a 401, Cognito's rate limit a 429, anything else a 503."""
+    if isinstance(exc, idp.NotAuthorized | idp.UserGone):
+        return _signed_out()
+    if isinstance(exc, idp.TooManyRequests):
+        return HTTPException(
+            status_code=429, detail="Too many requests", headers={"Retry-After": "60"}
+        )
+    _logger.warning("cognito call failed", extra={"error_type": type(exc).__name__})
+    return _identity_unavailable()
+
+
+async def _cognito[T](call: Awaitable[T]) -> T:
+    try:
+        return await call
+    except idp.IdentityError as exc:
+        raise _cognito_error(exc) from None
+
+
+class Consent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["terms", "privacy", "child_data"]
+    version: str = Field(min_length=1, max_length=32)
+
+
+class AcceptedConsent(BaseModel):
+    type: str
+    version: str
+    accepted_at: datetime
+
+
+class Account(BaseModel):
+    """Your account: what the apps need at start-up to choose the first-run step or home."""
+
+    id: str
+    location: str
+    email: str
+    onboarded: bool
+    country_code: str | None
+    consents: list[AcceptedConsent]
+    # What the first-run step must accept now: a newer version is asked for again (4.8).
+    consent_versions: dict[str, str]
+    profile: Profile | None
+    preferences: Preferences | None
+
+
+class OnboardingIn(BaseModel):
+    """The first-run step (4.8): where you live, your name and address, and the consents."""
+
+    model_config = _Strict
+
+    country_code: str = Field(pattern=r"^[A-Z]{2}$")
+    first_name: str = Field(min_length=1, max_length=NAME_MAX)
+    middle_name: OptionalName
+    last_name: OptionalName
+    address_line_one: OptionalAddress
+    address_line_two: OptionalAddress
+    address_line_three: OptionalAddress
+    # You're an adult and the parent or guardian of the children you'll add (Article 8).
+    adult_and_guardian: Literal[True]
+    consents: list[Consent] = Field(min_length=1, max_length=len(CONSENT_TYPES))
+
+    def fields(self) -> dict[str, str | None]:
+        return {
+            name: getattr(self, name) if name == "first_name" else (getattr(self, name) or None)
+            for name in PROFILE_FIELDS
+        }
+
+
+class EmailIn(BaseModel):
+    model_config = _Strict
+
+    email: str = Field(min_length=3, max_length=EMAIL_MAX)
+
+
+class CodeIn(BaseModel):
+    model_config = _Strict
+
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class EmailOut(BaseModel):
+    email: str
+
+
+class MfaIn(BaseModel):
+    """`PUT /users/me/mfa`: whether sign-in asks for a code sent to your email."""
+
+    model_config = _Strict
+
+    email: bool = Field(strict=True)  # true or false, not "yes" or 1
+
+
+class MfaOut(BaseModel):
+    """Your MFA (phase 3): `email`, whether sign-in asks for a code sent to your email."""
+
+    email: bool
+
+
+class DeleteMeIn(BaseModel):
+    """`DELETE /users/me`: the account's sign-in email, typed again."""
+
+    model_config = _Strict
+
+    confirm_email: str = Field(min_length=3, max_length=EMAIL_MAX)
+
+
+async def _account_view(runtime: Runtime, account: dict[str, Any]) -> Account:
+    profile = await runtime.db[USERS].find_one(
+        {"_id": account["_id"], "location": account["location"]}
+    )
+    return Account(
+        id=account["_id"],
+        location=account["location"],
+        email=account["email"],
+        onboarded=account.get("onboarded_at") is not None,
+        country_code=account.get("country_code"),
+        consents=[AcceptedConsent(**c) for c in account.get("consents", [])],
+        consent_versions=dict(CURRENT_VERSIONS),
+        profile=Profile(**profile_view(profile)) if profile else None,
+        preferences=Preferences(**preferences_view(profile)) if profile else None,
+    )
+
+
+async def _follow_email(runtime: Runtime, account: dict[str, Any], email: str) -> dict[str, Any]:
+    """Keep the record's email Cognito's verified one (4.7): users.recover_pool reads it."""
+    if email == account["email"]:
+        return account
+    try:
+        updated = await runtime.db[ACCOUNTS].find_one_and_update(
+            {"_id": account["_id"], "location": account["location"]},
+            {"$set": {"email": email}, "$inc": {"version": 1}},
+            return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError:
+        # Another record holds it: one Cognito freed and another took (4.9). Kept as it was,
+        # and logged without the address.
+        _logger.warning("verified email held by another account", extra={"user_id": account["_id"]})
+        return account
+    return updated if updated is not None else account
+
+
+@router.get(
+    "/me",
+    tags=["account"],
+    description="Your account: whether the first-run step is done, the consents you accepted "
+    "and the versions now in force, your profile and preferences once you have them. Allowed "
+    "before the first-run step.",
+    dependencies=[Depends(per_user("60/minute"))],
+)
+async def get_me(request: Request, runtime: Ready, caller: SignedInBeforeOnboarding) -> Account:
+    account = await _account(runtime, caller)
+    now = datetime.now(UTC)
+    seen = account.get("last_seen_at")
+    if seen is None or now - seen >= LAST_SEEN_EVERY or account.get("inactivity_warned_at"):
+        # Back: an inactive-account warning no longer applies (users.app.inactivity). An
+        # account the rule already decided to delete stays decided.
+        await runtime.db[ACCOUNTS].update_one(
+            {"_id": caller.user_id, "location": caller.location},
+            {"$set": {"last_seen_at": now, "inactivity_warned_at": None}},
+        )
+    # A changed email is verified in Cognito first (4.7); follow it here. Cognito being
+    # unreachable doesn't stop the app starting: the stored email is shown meanwhile.
+    if runtime.identity is not None and runtime.identity.has(caller.location):
+        try:
+            user = await runtime.identity.get_user(caller.location, _token(request))
+        except (idp.NotAuthorized, idp.UserGone):
+            raise _signed_out() from None
+        except idp.IdentityError as exc:
+            _logger.warning("cognito get_user failed", extra={"error_type": type(exc).__name__})
+        else:
+            if user.email and user.email_verified:
+                account = await _follow_email(runtime, account, user.email.lower())
+    return await _account_view(runtime, account)
+
+
+@router.put(
+    "/me/onboarding",
+    tags=["account"],
+    description="The first-run step (4.8): your country (in your sign-in location), name, "
+    "address, that you're an adult and the children's parent or guardian, and the consents "
+    "in force. Safe to repeat. Afterwards refresh your tokens: the new access token carries "
+    "`onboarded`, which every other route needs.",
+    dependencies=[Depends(per_user("10/minute"))],
+)
+async def put_onboarding(
+    body: OnboardingIn, request: Request, runtime: Ready, caller: SignedInBeforeOnboarding
+) -> Account:
+    if is_blocked(body.country_code):
+        raise _error(403, "country_not_supported", "The app isn't available in this country")
+    if location_of(body.country_code) != caller.location:
+        raise _error(
+            422, "country_not_in_location", "This country is served by another sign-in location"
+        )
+    sent = {c.type: c.version for c in body.consents}
+    if len(sent) != len(body.consents) or set(sent) != set(CONSENT_TYPES):
+        raise _error(422, "consents_required", "Accept each of the terms, once")
+    if sent != CURRENT_VERSIONS:
+        raise _error(409, "consent_outdated", "The terms changed: read and accept them again")
+    identity = _identity(runtime, caller)
+    account = await _account(runtime, caller)
+    token = _token(request)
+    if account.get("onboarded_at") is None:
+        account = await _onboard(runtime, caller, body)
+    username = await _username(runtime, identity, caller, account, token)
+    # After the record, so a failure here leaves a retry that only sets the attribute.
+    await _cognito(identity.set_onboarded(caller.location, username, True))
+    return await _account_view(runtime, account)
+
+
+async def _onboard(runtime: Runtime, caller: Caller, body: OnboardingIn) -> dict[str, Any]:
+    stone = [tombstone_key("user", caller.user_id)]
+    result: dict[str, Any] = {}
+    now = datetime.now(UTC)
+    key = {"_id": caller.user_id, "location": caller.location}
+
+    async def write(session: AsyncClientSession) -> None:
+        # Behind the user's guard: account deletion writing the tombstone and this write
+        # conflict, so a deleted account isn't set up again (7.4).
+        await write_guards(runtime.db, stone, location=caller.location, session=session)
+        if await is_tombstoned(runtime.db, stone, session, location=caller.location):
+            raise _signed_out()
+        if await runtime.db[USERS].find_one(key, {"_id": 1}, session=session) is None:
+            doc = new_profile(caller.user_id, caller.location, body.fields(), now)
+            await runtime.db[USERS].insert_one(doc, session=session)
+        result["account"] = await runtime.db[ACCOUNTS].find_one_and_update(
+            {**key, "onboarded_at": None},
+            {
+                "$set": {
+                    "onboarded_at": now,
+                    "country_code": body.country_code,
+                    "adult_confirmed_at": now,
+                    "consents": [
+                        {"type": c.type, "version": c.version, "accepted_at": now}
+                        for c in body.consents
+                    ],
+                },
+                "$inc": {"version": 1},
+            },
+            return_document=ReturnDocument.AFTER,
+            session=session,
+        )
+
+    async with runtime.client.start_session() as session:
+        await session.with_transaction(write)
+    # None: a concurrent request finished first; its record is the one to show.
+    return result["account"] or await _account(runtime, caller)
+
+
+@router.post(
+    "/me/email",
+    status_code=202,
+    tags=["account"],
+    description="Change your sign-in email: Cognito sends a code to the new address, and the "
+    "old one stays in use until it's verified (4.7).",
+    dependencies=[Depends(per_user("5/hour"))],
+)
+async def change_email(
+    body: EmailIn, request: Request, runtime: Ready, caller: SignedInBeforeOnboarding
+) -> Response:
+    identity = _identity(runtime, caller)
+    await _account(runtime, caller)
+    email = body.email.lower()
+    if not idp.EMAIL_RE.fullmatch(email):
+        raise _error(422, "invalid_email", "Not an email address")
+    try:
+        await identity.change_email(caller.location, _token(request), email)
+    except idp.AlreadyExists:
+        raise _error(409, "email_in_use", "Another account uses this email") from None
+    except idp.InvalidInput:
+        raise _error(422, "invalid_email", "Not an email address") from None
+    except idp.IdentityError as exc:
+        raise _cognito_error(exc) from None
+    return Response(status_code=202)
+
+
+@router.post(
+    "/me/email/verify",
+    tags=["account"],
+    description="Verify the new email with the code Cognito sent; it becomes your sign-in email.",
+    dependencies=[Depends(per_user("10/hour"))],
+)
+async def verify_email(
+    body: CodeIn, request: Request, runtime: Ready, caller: SignedInBeforeOnboarding
+) -> EmailOut:
+    identity = _identity(runtime, caller)
+    account = await _account(runtime, caller)
+    token = _token(request)
+    try:
+        await identity.verify_email(caller.location, token, body.code)
+    except idp.InvalidCode:
+        raise _error(422, "invalid_code", "That code isn't right") from None
+    except idp.CodeExpired:
+        raise _error(422, "code_expired", "That code has expired: ask for a new one") from None
+    except idp.IdentityError as exc:
+        raise _cognito_error(exc) from None
+    user = await _cognito(identity.get_user(caller.location, token))
+    if user.email and user.email_verified:
+        account = await _follow_email(runtime, account, user.email.lower())
+    return EmailOut(email=account["email"])
+
+
+@router.post(
+    "/me/signout-everywhere",
+    status_code=204,
+    tags=["account"],
+    description="Sign out on every device: every refresh token is revoked (4.4). Access "
+    "tokens already issued last until they expire.",
+    dependencies=[Depends(per_user("10/hour"))],
+)
+async def signout_everywhere(
+    request: Request, runtime: Ready, caller: SignedInBeforeOnboarding
+) -> Response:
+    identity = _identity(runtime, caller)
+    account = await _account(runtime, caller)
+    username = await _username(runtime, identity, caller, account, _token(request))
+    # AdminUserGlobalSignOut on the account's own username, not GlobalSignOut with the
+    # caller's token: the same revocation in Cognito, and Moto's GlobalSignOut refuses every
+    # token, so only this one runs on the local stack (cognito-auth-plan.md 6.3).
+    await _cognito(identity.sign_out_user_everywhere(caller.location, username))
+    return Response(status_code=204)
+
+
+@router.get(
+    "/me/mfa",
+    tags=["account"],
+    description="Your MFA: whether sign-in asks for a code sent to your email (phase 3). "
+    "Passkeys are added on managed login's own page.",
+    dependencies=[Depends(per_user("60/minute"))],
+)
+async def get_mfa(request: Request, runtime: Ready, caller: SignedInBeforeOnboarding) -> MfaOut:
+    identity = _identity(runtime, caller)
+    account = await _account(runtime, caller)
+    username = await _username(runtime, identity, caller, account, _token(request))
+    mfa = await _cognito(identity.get_mfa(caller.location, username))
+    return MfaOut(email=mfa.email)
+
+
+@router.put(
+    "/me/mfa",
+    tags=["account"],
+    description="Turn the email code at sign-in on or off (AdminSetUserMFAPreference). On, "
+    "it's your preferred second step.",
+    dependencies=[Depends(per_user("10/hour"))],
+)
+async def set_mfa(
+    body: MfaIn, request: Request, runtime: Ready, caller: SignedInBeforeOnboarding
+) -> MfaOut:
+    identity = _identity(runtime, caller)
+    account = await _account(runtime, caller)
+    username = await _username(runtime, identity, caller, account, _token(request))
+    await _cognito(identity.set_email_mfa(caller.location, username, body.email))
+    # What Cognito accepted; Moto (the local stack) takes the call but keeps no email MFA.
+    return MfaOut(email=body.email)
+
+
+class AccountExport(BaseModel):
+    """`GET /users/me/export`: everything Superpower holds about you, as one JSON document."""
+
+    exported_at: str
+    location: str
+    account: dict[str, Any]
+    profile: dict[str, Any] | None
+    cognito: dict[str, Any]
+    services: dict[str, ServiceExport]
+
+
+@router.get(
+    "/me/export",
+    tags=["account"],
+    description="A copy of all your data, as one JSON file (4.6): your account, profile and "
+    "consents, your sign-in record (never your password or passkeys), and every service's "
+    "data about you and your children, with links to download their photos (valid for a "
+    "short time). Allowed before the first-run step.",
+    dependencies=[Depends(per_user("3/hour"))],
+)
+async def export_me(
+    request: Request, response: Response, runtime: Ready, caller: SignedInBeforeOnboarding
+) -> AccountExport:
+    identity = _identity(runtime, caller)
+    account = await _account(runtime, caller)
+    username = await _username(runtime, identity, caller, account, _token(request))
+    cognito = await _cognito(identity.export_user(caller.location, username))
+    try:
+        parts = await account_export.services(runtime, caller.location, caller.user_id)
+    except account_export.ExportUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "export_unavailable", "msg": "Couldn't gather your data: try again"},
+            headers={"Retry-After": "30"},
+        ) from None
+    profile = await account_export.profile_of(runtime, account)
+    now = datetime.now(UTC)
+    response.headers["Content-Disposition"] = (
+        f'attachment; filename="superpower-export-{now:%Y-%m-%d}.json"'
+    )
+    own = account_export.own_records(account, profile)
+    return AccountExport(
+        exported_at=plain(now),
+        location=caller.location,
+        account=own["account"],
+        profile=own["profile"],
+        cognito=plain(cognito),
+        services=parts,
+    )
+
+
+@router.delete(
+    "/me/consents/child_data",
+    status_code=202,
+    tags=["account"],
+    description="Withdraw your consent to the processing of your children's data (4.8). Your "
+    "account stays; every child and all their data are deleted. You're back at the first-run "
+    "step within 5 minutes, at your next token refresh; consenting again is that step again. "
+    "Safe to repeat. Allowed before the first-run step.",
+    dependencies=[Depends(per_user("5/hour"))],
+)
+async def withdraw_child_data(
+    request: Request, runtime: Ready, caller: SignedInBeforeOnboarding
+) -> Response:
+    identity = _identity(runtime, caller)
+    account = await _account(runtime, caller)
+    username = await _username(runtime, identity, caller, account, _token(request))
+    # Cognito first: a token issued from now on lacks `onboarded`, so if the record below
+    # fails, the parent is only asked to consent again (withdrawal.py).
+    await _cognito(identity.set_onboarded(caller.location, username, False))
+    await withdrawal.withdraw(runtime, account, datetime.now(UTC))
+    return Response(status_code=202)
+
+
+@router.delete(
+    "/me",
+    status_code=202,
+    tags=["account"],
+    description="Delete your account and all your data (4.9). The body repeats your sign-in "
+    "email. You're signed out on every device at once; every service then deletes your data, "
+    "and the account goes last. Safe to repeat. Allowed before the first-run step.",
+    dependencies=[Depends(per_user("5/hour"))],
+)
+async def delete_me(body: DeleteMeIn, runtime: Ready, caller: SignedInBeforeOnboarding) -> Response:
+    account = await runtime.db[ACCOUNTS].find_one(
+        {"_id": caller.user_id, "location": caller.location}
+    )
+    if account is None:
+        raise account_not_linked()
+    # Typed by the person: a stray or forged request can't delete an account.
+    if body.confirm_email.lower() != account["email"]:
+        raise _error(400, "confirmation_mismatch", "The email doesn't match your account")
+    try:
+        await deletion.start(deletion.Deleter.from_runtime(runtime), account)
+    except deletion.DeletionUnavailable as exc:
+        _logger.warning("deletion: ledger unavailable", extra={"error_type": type(exc).__name__})
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "deletion_unavailable", "msg": "Couldn't start that: try again"},
+            headers={"Retry-After": "5"},
+        ) from None
+    return Response(status_code=202)
 
 
 app.include_router(health_router)
@@ -465,12 +886,6 @@ app.include_router(router)
 internal_router = PolicyRouter(prefix="/internal")
 
 
-def _user_id(user_id: str) -> str:
-    if not _UUID4_RE.fullmatch(user_id):
-        raise _error(422, "invalid_user_id", "user_id must be a UUIDv4")
-    return user_id
-
-
 @internal_router.get(
     "/ping",
     tags=["internal"],
@@ -479,114 +894,6 @@ def _user_id(user_id: str) -> str:
 )
 def ping() -> dict[str, str]:
     return {"status": "ok", "service": SERVICE}
-
-
-@internal_router.put(
-    "/users/{user_id}",
-    tags=["internal"],
-    description="Create or replace a profile: auth's registration saga (10.1). A retry with "
-    "the same body changes nothing; the location never changes. Refused (409 "
-    "`profile_deleted`) once the id was deleted, by account deletion or by `DELETE`.",
-    responses={201: {"description": "Created"}, 200: {"description": "Already existed"}},
-)
-async def put_profile(
-    user_id: str,
-    body: ProfileIn,
-    response: Response,
-    runtime: Ready,
-    _caller: Annotated[str, Depends(allow_callers("auth"))],
-) -> Profile:
-    user_id = _user_id(user_id)
-    users = runtime.db[USERS]
-    fields = body.fields()
-    stone = [tombstone_key("user", user_id)]
-    result: dict[str, Any] = {}
-    # Another location's profile or tombstone for this id, read before the transaction so
-    # the transaction stays on this location's shard (14). A plain read is enough: inside
-    # the transaction it was only a snapshot read too, which a concurrent write to another
-    # location never conflicted with. Auth sends one location per id for good (it's the
-    # account's), so these catch a caller's mistake, not a race; the race that matters (a
-    # PUT and the DELETE undoing it) is in this location, behind the guard below.
-    if await users.find_one({"_id": user_id, "location": {"$ne": body.location}}, {"_id": 1}):
-        raise _error(409, "location_mismatch", "A profile's location never changes")
-    # A deleted account's id never comes back (7.4), whichever location it was in.
-    if await is_tombstoned(runtime.db, stone):
-        raise _error(409, "profile_deleted", "This account was deleted")
-
-    async def write(session: AsyncClientSession) -> None:
-        # Behind the user's guard, which DELETE writes with its tombstone: a PUT that auth
-        # gave up on and a DELETE undoing it conflict, and the one run again sees the
-        # other's write. So a profile can't be created after the undo answered (review).
-        await write_guards(runtime.db, stone, location=body.location, session=session)
-        if await is_tombstoned(runtime.db, stone, session, location=body.location):
-            raise _error(409, "profile_deleted", "This account was deleted")
-        existing = await users.find_one(
-            {"_id": user_id, "location": body.location}, session=session
-        )
-        if existing is None:
-            doc = new_profile(user_id, body.location, fields, datetime.now(UTC))
-            await users.insert_one(doc, session=session)
-            result.update(doc=doc, created=True)
-            return
-        if any(existing.get(name) != value for name, value in fields.items()):
-            updated = await users.find_one_and_update(
-                {"_id": user_id, "location": body.location},
-                {"$set": {**fields, "updated_at": datetime.now(UTC)}, "$inc": {"version": 1}},
-                return_document=ReturnDocument.AFTER,
-                session=session,
-            )
-            existing = updated if updated is not None else existing
-        result.update(doc=existing, created=False)
-
-    # with_transaction runs it again after a conflict (a concurrent retry or the DELETE).
-    async with runtime.client.start_session() as session:
-        await session.with_transaction(write)
-    if result["created"]:
-        response.status_code = 201
-    return Profile(**profile_view(result["doc"]))
-
-
-@internal_router.delete(
-    "/users/{user_id}",
-    status_code=204,
-    tags=["internal"],
-    description="Delete a profile: auth undoing a failed registration, or its reaper (10.1). "
-    "Writes the id's tombstone, so a `PUT` still in flight can't create it again; safe to "
-    "repeat. Not account deletion, which is event-driven (10.3).",
-)
-async def delete_profile(
-    user_id: str,
-    runtime: Ready,
-    _caller: Annotated[str, Depends(allow_callers("auth"))],
-    location: Annotated[str, Query(pattern=LOCATION_PATTERN)],
-) -> Response:
-    user_id = _user_id(user_id)
-    stone = tombstone_key("user", user_id)
-
-    # The wrong location: this id lives in another, so nothing here to undo. Read before
-    # the transaction, which then stays on this location's shard (14); as in put_profile, a
-    # snapshot read inside it never conflicted with a write elsewhere either.
-    elsewhere = await runtime.db[USERS].find_one(
-        {"_id": user_id, "location": {"$ne": location}}, {"_id": 1}
-    )
-    if elsewhere is not None:
-        return Response(status_code=204)
-
-    async def write(session: AsyncClientSession) -> None:
-        deleted = await runtime.db[USERS].find_one_and_delete(
-            {"_id": user_id, "location": location}, {"version": 1}, session=session
-        )
-        # The user id is never used again (a new registration mints a new one), so a
-        # tombstone keeps a PUT that was still in flight from creating the profile after
-        # this answer (put_profile). It touches the guard the PUT writes too.
-        await write_tombstone(
-            runtime.db, stone, location=location,
-            version=deleted["version"] + 1 if deleted else 1, session=session,
-        )  # fmt: skip
-
-    async with runtime.client.start_session() as session:
-        await session.with_transaction(write)
-    return Response(status_code=204)
 
 
 internal_app.include_router(internal_router)

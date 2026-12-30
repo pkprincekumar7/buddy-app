@@ -1,4 +1,4 @@
-"""common.regions: region scoping for workers and relays, and the token location check."""
+"""common.regions: region scoping for workers and relays."""
 
 import json
 from pathlib import Path
@@ -6,10 +6,8 @@ from pathlib import Path
 import pytest
 
 from common.regions import (
-    ATLAS_ZONE_FOR_REGION,
     REGION_TO_LOCATIONS,
     SERVED_FROM,
-    location_from_claims,
     locations_for_region,
 )
 
@@ -53,34 +51,8 @@ def test_each_location_belongs_to_exactly_one_region():
     assert len(all_locations) == len(set(all_locations))
 
 
-def test_every_region_has_an_atlas_zone():
-    assert set(ATLAS_ZONE_FOR_REGION) == set(REGION_TO_LOCATIONS)
-
-
-@pytest.mark.parametrize("location", ["in", "eu", "us", "a-b_1"])
-def test_valid_location_claim_is_returned(location):
-    assert location_from_claims({"location": location}) == location
-
-
-@pytest.mark.parametrize(
-    "claims",
-    [
-        {},
-        {"location": None},
-        {"location": 7},
-        {"location": ""},
-        {"location": "EU"},
-        {"location": "in\n"},
-        {"location": "x" * 17},
-    ],
-)
-def test_missing_or_malformed_location_claim_is_none(claims):
-    assert location_from_claims(claims) is None
-
-
 @needs_repo
 def test_generated_data_matches_shared_json():
     data = json.loads(ROUTING_JSON.read_text(encoding="utf-8"))
     assert {r: v["locations"] for r, v in data["regions"].items()} == REGION_TO_LOCATIONS
-    assert {r: v["atlas_zone"] for r, v in data["regions"].items()} == ATLAS_ZONE_FOR_REGION
     assert data.get("served_from", {}) == SERVED_FROM

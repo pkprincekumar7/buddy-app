@@ -1,4 +1,4 @@
-"""The personality's generation (docs/auth-users-split.md, 8; job type `generate_personality_analysis`).
+"""The personality's generation (docs/backend-design.md, 8; job type `generate_personality_analysis`).
 
 - `start`: one job per child, through common.generation.jobs.start_job, which takes the
   `active_job_id` lock and inserts the job in one transaction. Only from `not_started` or

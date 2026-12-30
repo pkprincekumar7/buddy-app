@@ -12,7 +12,6 @@ the topology scripts/local-aws-setup.py creates), and records every audit event.
 from __future__ import annotations
 
 import os
-import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -21,17 +20,16 @@ from typing import Any
 
 import boto3
 import httpx
-import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+from cryptography.hazmat.primitives.asymmetric import ed25519
 from moto import mock_aws
 from pymongo import AsyncMongoClient
 
 from children.app import main
 from children.app.runtime import ChildrenSettings, Runtime
 from common.audit import AuditEvent, AuditLog
-from common.authz import Authorizer, AuthzConfig, AuthzEntry
+from common.cognito_testing import TestPools
 from common.events import topology
 from common.internal_client import InternalClient, ServiceTokenSigner, ServiceTokenVerifier
 from common.limiter import RateLimits
@@ -42,11 +40,9 @@ MONGO_URI = os.environ.get("MONGODB_TEST_URI")
 
 REGION = "ap-south-1"
 LOCATION = "in"
-KID = "k1"
 PARENT = str(uuid.uuid4())
 OTHER = str(uuid.uuid4())
-ADMIN = str(uuid.uuid4())
-ROLES = {PARENT: "parent", OTHER: "parent", ADMIN: "admin"}
+POOLS = TestPools()
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -85,14 +81,6 @@ def fake_aws_credentials(monkeypatch, tmp_path):
 # ── keys and tokens (generated per run, never real) ────────────────────────────
 
 
-def _rsa() -> tuple[Any, str]:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    public = key.public_key().public_bytes(
-        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-    )
-    return key, public.decode()
-
-
 def _ed() -> tuple[str, str]:
     key = ed25519.Ed25519PrivateKey.generate()
     private = key.private_bytes(
@@ -104,7 +92,6 @@ def _ed() -> tuple[str, str]:
     return private, public.decode()
 
 
-JWT_PRIVATE, JWT_PUBLIC = _rsa()
 CHILDREN_PRIVATE, CHILDREN_PUBLIC = _ed()
 ONBOARDING_PRIVATE, ONBOARDING_PUBLIC = _ed()
 USERS_PRIVATE, USERS_PUBLIC = _ed()
@@ -116,23 +103,10 @@ SERVICE_KEYS = {
 BUCKET = "superpower-uploads-test"
 
 
-def token(sub: str = PARENT, location: str = LOCATION) -> str:
-    now = int(time.time())
-    claims = {
-        "sub": sub,
-        "iat": now,
-        "iat_ms": now * 1000,
-        "exp": now + 600,
-        "type": "access",
-        "location": location,
-        "iss": "superpower-local",
-        "aud": "superpower-api",
-    }
-    return jwt.encode(claims, JWT_PRIVATE, algorithm="RS256", headers={"kid": KID})
-
-
-def auth_header(sub: str = PARENT, location: str = LOCATION) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token(sub, location)}"}
+def auth_header(
+    uid: str = PARENT, location: str = LOCATION, *, onboarded: bool = True
+) -> dict[str, str]:
+    return POOLS.header(uid, location, onboarded=onboarded)
 
 
 def service_header(caller: str = "onboarding") -> dict[str, str]:
@@ -140,17 +114,6 @@ def service_header(caller: str = "onboarding") -> dict[str, str]:
     kid, private = keys[caller]
     token = ServiceTokenSigner(caller, kid, private).token_for("children")
     return {"Authorization": f"Bearer {token}"}
-
-
-async def _fill(user_id: str) -> AuthzEntry | None:
-    role = ROLES.get(user_id)
-    return None if role is None else AuthzEntry(ver=1, role=role, locked=False, deleting=False)
-
-
-def authz_config() -> AuthzConfig:
-    return AuthzConfig(
-        public_keys={KID: JWT_PUBLIC}, issuer="superpower-local", audience="superpower-api"
-    )
 
 
 def settings(db_name: str, mongo_uri: str, **extra: str) -> ChildrenSettings:
@@ -233,9 +196,7 @@ async def running(mongo_uri: str, *, uploads: bool = True) -> AsyncIterator[Runn
         runtime = Runtime(
             settings=configured,
             client=client,
-            authorizer=Authorizer(
-                authz_config(), cache=None, fill=_fill, audit=AuditLog(sinks=[audit.append])
-            ),
+            authorizer=POOLS.authorizer(AuditLog(sinks=[audit.append])),
             verifier=ServiceTokenVerifier("children", SERVICE_KEYS),
             internal=InternalClient(
                 ServiceTokenSigner("children", "c1", CHILDREN_PRIVATE),

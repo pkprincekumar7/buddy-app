@@ -100,7 +100,7 @@ test.describe('a failed main request shows its error, and Try again loads the pa
   test('ALL-03 signing in: the account check', async ({ api, page }) => {
     await failThenRetry(api, page, {
       path: '/',
-      key: 'GET /auth/me',
+      key: 'GET /users/me',
       error: 'Something went wrong',
       retry: 'Retry',
       loaded: 'Continue Your Journey',

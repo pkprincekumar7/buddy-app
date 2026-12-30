@@ -1,4 +1,4 @@
-"""Settings every service shares (docs/auth-users-split.md, sections 4, 9.3, 13.2, 15).
+"""Settings every service shares (docs/backend-design.md, sections 4, 9.3, 13.2, 15).
 
 A service subclasses `ServiceSettings` and adds its own fields. Values come from the
 environment (in AWS, the task definition and its secrets); a `.env` in the working
@@ -153,8 +153,8 @@ class ServiceSettings(BaseSettings):
     def valkey_client(self) -> Any:
         """The service's async Valkey client, or None without REDIS_URL.
 
-        Short timeouts, so an unreachable Valkey fails at once and the authz check falls back
-        to auth and its local cache (9.3) instead of hanging every request.
+        Short timeouts, so an unreachable Valkey fails at once and the rate limits fall back
+        to counting per task instead of hanging every request.
         """
         if not self.redis_url:
             return None

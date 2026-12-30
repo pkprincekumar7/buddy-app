@@ -2,7 +2,7 @@
 
 The contract tests build throwaway packages shaped like the real backend (common and two
 services), lint them with the generated config, and check that each import the design forbids
-(docs/auth-users-split.md, section 2) breaks the right contract.
+(docs/backend-design.md, section 2) breaks the right contract.
 """
 
 import json
@@ -37,9 +37,12 @@ def _service(name: str, http: bool = True) -> dict[str, str]:
 
 
 def test_the_real_tree_has_the_services():
-    assert {"auth", "users", "children", "shared"} <= set(services.discover())
-    assert services.serves_http("auth")
+    assert {"users", "children", "shared"} <= set(services.discover())
+    assert services.serves_http("users")
     assert services.problems() == []
+    # auth was deleted, and its spec with it once both apps moved to Cognito (2c, 2d).
+    assert "auth" not in services.discover()
+    assert not (services.BACKEND / "openapi" / "auth.json").exists()
 
 
 def test_a_service_needs_requirements_and_an_init(tmp_path: Path):
@@ -69,6 +72,17 @@ def test_problems_reports_a_spec_without_a_service(tmp_path: Path):
     assert services.problems(tmp_path) == [
         "backend/openapi/beta.json: no service backend/beta/app/main.py",
         "backend/openapi/gone.json: no service backend/gone/app/main.py",
+    ]
+
+
+def test_a_retired_spec_needs_no_service_but_mustnt_have_one(tmp_path: Path):
+    _write(tmp_path, {**_service("alpha"), "openapi/alpha.json": "{}", "openapi/old.json": "{}"})
+    assert services.problems(tmp_path, retired={"old": "until 2c"}) == []
+    assert services.problems(tmp_path, retired={}) == [
+        "backend/openapi/old.json: no service backend/old/app/main.py"
+    ]
+    assert services.problems(tmp_path, retired={"alpha": "until 2c", "old": "until 2c"}) == [
+        "backend/alpha: in tools/services.py's RETIRED_SPECS, but a service again"
     ]
 
 

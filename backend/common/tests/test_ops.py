@@ -672,7 +672,7 @@ def test_per_ip_and_per_user_dependencies():
     app = FastAPI()
 
     async def fake_caller() -> Caller:
-        return Caller("3f6c2a1e-8b7d-4c5e-9f10-2a3b4c5d6e7f", "parent", "in", 1, frozenset())
+        return Caller("3f6c2a1e-8b7d-4c5e-9f10-2a3b4c5d6e7f", "in", 1, onboarded=True)
 
     from common.authz import current_caller
 

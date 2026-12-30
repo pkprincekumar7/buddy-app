@@ -96,6 +96,14 @@ run env FAKE_SSM_FAILS=1 bash -c "source '$HERE/drift.sh'; drift_backend_regions
   && fail "an SSM error isn't taken as not deployed" \
   || { [[ "$OUT" == *"AccessDeniedException"* ]] && ok "an SSM error isn't taken as not deployed" || fail "ssm error" "$OUT"; }
 
+# -- identity_regions ------------------------------------------------------------------------
+printf '%s\n' /superpower/dev/identity/ap-south-1/deletion_ledger_bucket /superpower/dev/backend/eu-west-1/alb_internal_fqdn > "$FAKE/ssm"
+check "the regions with an identity stack" "$(identity_regions superpower dev ap-south-1 eu-west-1)" '["ap-south-1"]'
+check "the backend's parameter isn't an identity stack" "$(identity_regions superpower dev eu-west-1)" '[]'
+run env FAKE_SSM_FAILS=1 bash -c "source '$HERE/drift.sh'; identity_regions superpower dev ap-south-1" \
+  && fail "an SSM error isn't taken as no identity stack" \
+  || { [[ "$OUT" == *"identity in ap-south-1"* ]] && ok "an SSM error isn't taken as no identity stack" || fail "identity ssm error" "$OUT"; }
+
 # -- drift_plan: no drift ---------------------------------------------------------------------
 reset
 run drift_plan "backend / prod / ap-south-1" -var-file=tfvars/prod.tfvars && ok "no drift passes" || fail "no drift passes" "$OUT"

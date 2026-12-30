@@ -49,7 +49,7 @@ GRACEFUL_SHUTDOWN_SECONDS = 25
 _SERVICE_RE = re.compile(r"[a-z][a-z0-9_]{0,30}")
 # The variable whose absence leaves a service in its unconfigured mode (503 to everything
 # but /health). A service names another with `CONFIGURED_BY` in its app.main: shared, which
-# has no database, is configured by JWT_PUBLIC_KEYS.
+# has no database, is configured by COGNITO_POOLS.
 DEFAULT_CONFIGURED_BY = "MONGODB_URI"
 
 

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// Generates every code copy of the country → location → AWS region → Atlas zone
+// Generates every code copy of the country → location → AWS region
 // mapping from the single source of truth, shared/routing.json.
 //
 //   node scripts/sync-routing.mjs          rewrite the generated files
 //   node scripts/sync-routing.mjs --check  exit 1 if any generated file is stale (CI)
 //
 // Generated (do not edit by hand):
-//   backend/common/regions_data.py      region → locations and Atlas zones (every service)
-//   backend/auth/countries_data.py      country → location, blocked countries (auth only)
+//   backend/common/regions_data.py      region → locations, served_from (every service)
+//   backend/users/app/countries_data.py country → location, blocked countries, for the users
+//                                       first-run step (docs/cognito-auth-plan.md 4.8)
 //   frontend/src/lib/countries.ts       frontend-app/src/lib/countries.ts
 //   frontend/src/lib/locationHint.ts    frontend-app/src/lib/locationHint.ts
 //
@@ -43,26 +44,21 @@ try {
 const { regions, blocked_countries: blocked, countries, served_from: servedFrom = {} } = data;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 if (!isObject(regions))
-  fail('"regions" must be an object of AWS region → { atlas_zone, locations }');
+  fail('"regions" must be an object of AWS region → { locations }');
 if (!Array.isArray(blocked)) fail('"blocked_countries" must be an array of country codes');
 if (!Array.isArray(countries)) fail('"countries" must be an array of { code, location, label }');
 
 const LOCATION_RE = /^[a-z0-9_-]{1,16}$/; // same as LOCATION_RE in backend/common/regions.py
 const CODE_RE = /^[A-Z]{2}$/;
 const REGION_RE = /^[a-z]{2}-[a-z]+-\d$/;
-const ZONE_RE = /^[A-Za-z0-9_]+$/;
 // Labels are embedded in Python comments and TS string literals.
 const LABEL_RE = /^[^"\\\n\r]+$/;
 
 const locationToRegion = new Map();
-const zones = new Set();
 for (const [region, cfg] of Object.entries(regions)) {
   if (!isObject(cfg)) fail(`region ${region}: must be an object`);
-  const { atlas_zone: zone, locations } = cfg;
+  const { locations } = cfg;
   if (!REGION_RE.test(region)) fail(`invalid AWS region ${JSON.stringify(region)}`);
-  if (!ZONE_RE.test(zone ?? '')) fail(`region ${region}: invalid atlas_zone`);
-  if (zones.has(zone)) fail(`atlas_zone ${zone} used by more than one region`);
-  zones.add(zone);
   if (!Array.isArray(locations) || locations.length === 0) fail(`region ${region}: no locations`);
   for (const loc of locations) {
     if (!LOCATION_RE.test(loc)) fail(`region ${region}: invalid location ${JSON.stringify(loc)}`);
@@ -160,25 +156,16 @@ function pyServedFrom() {
   ];
 }
 
-function pyZones() {
-  return [
-    '# AWS region → Atlas Global Cluster zone holding its locations (backend/tools/atlas_zone_ranges.py).',
-    'ATLAS_ZONE_FOR_REGION: dict[str, str] = {',
-    ...Object.entries(regions).map(([r, v]) => `    "${r}": "${v.atlas_zone}",`),
-    '}',
-  ];
-}
-
 const pyFile = (...blocks) =>
   [...pyHeader(), ...blocks.flatMap((b) => ['', ...b])].join('\n') + '\n';
 
-// Every service: region scoping for workers and relays (docs/auth-users-split.md, 4.1).
+// Every service: region scoping for workers and relays (docs/backend-design.md, 4.1).
 function renderCommonRegions() {
-  return pyFile(pyRegions(), pyServedFrom(), pyZones());
+  return pyFile(pyRegions(), pyServedFrom());
 }
 
-// auth only: registration resolves a location from the country (section 16).
-function renderAuthCountries() {
+// users only: the first-run step resolves a location from the country (4.8).
+function renderUsersCountries() {
   return pyFile(pyCountries(), pyBlocked());
 }
 
@@ -202,25 +189,19 @@ function renderLocationHint() {
     `// ${EDIT_NOTE}`,
     '',
     '/**',
-    ' * Location per country, used only to compute the X-Client-Location header sent',
-    " * on registration (see api/client.ts's `register` call). This is NEVER",
-    " * authoritative — the account's real `location` field is always computed",
-    " * server-side from the validated country_code, on whichever region's backend",
-    " * actually receives the request (see Lambda@Edge's jwt-validator-lambda.js.tpl",
-    ' * for how the header is consumed). A wrong hint only costs latency (the',
-    ' * registration call lands on a sub-optimal region), never incorrect data.',
+    ' * Location per country: the location, and so the user pool, a country signs in to',
+    ' * (docs/cognito-auth-plan.md 4.1). The sign-in screen picks it from the country the',
+    " * person chooses, before anyone is signed in. It decides nothing on its own: the users",
+    " * service accepts only a country whose location is the token's pool.",
     ' */',
     'const COUNTRY_TO_LOCATION_HINT: Record<string, string> = {',
     ...byCode.map((c) => `  ${c.code}: '${c.location}',`),
     '};',
     '',
     '/**',
-    ' * Returns a best-effort location hint for the given country code, or',
-    ' * `undefined` if unrecognised. Deliberately does NOT fall back to a default',
-    " * location the way the backend's resolve_region() does — sending no header",
-    ' * at all is safer than a wrong guess, since the Lambda@Edge treats a missing',
-    ' * hint as "use the bootstrap region" (always reachable) rather than risking',
-    " * a guess that resolves to a region that isn't deployed.",
+    ' * The location for a country code, or `undefined` for one the app does not serve',
+    " * (a blocked country, or a code that isn't one). No default: a guessed location would",
+    " * send the person to a pool their account isn't in.",
     ' */',
     'export function locationHint(countryCode: string): string | undefined {',
     '  return COUNTRY_TO_LOCATION_HINT[countryCode.trim().toUpperCase()];',
@@ -233,7 +214,7 @@ function renderLocationHint() {
 
 const outputs = {
   'backend/common/regions_data.py': renderCommonRegions(),
-  'backend/auth/countries_data.py': renderAuthCountries(),
+  'backend/users/app/countries_data.py': renderUsersCountries(),
   'frontend/src/lib/countries.ts': renderCountries(),
   'frontend-app/src/lib/countries.ts': renderCountries(),
   'frontend/src/lib/locationHint.ts': renderLocationHint(),

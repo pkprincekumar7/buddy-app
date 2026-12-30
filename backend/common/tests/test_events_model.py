@@ -20,9 +20,9 @@ CHILD = "9b1c6f64-2f4e-4d0e-8e2a-6c1f0d3a7b55"
 
 def test_the_catalogue_matches_the_design():
     cat = catalogue.load()
-    assert len(cat.events) == 18  # the design's 7.6, plus child view's two (grow, transform)
+    # The design's 7.6, plus child view's two (grow, transform) and consent withdrawal (4.8).
+    assert len(cat.events) == 18
     assert {e for e, s in cat.events.items() if s.reserved} == {
-        "user.role_changed",
         "user.profile_updated",
         "connect.visited",
     }
@@ -33,9 +33,8 @@ def test_the_catalogue_matches_the_design():
         "transform",
         "release",
     )
-    # One topic per producing service (7.2): the design's 8; connect isn't built.
+    # One topic per producing service (7.2); connect isn't built.
     assert cat.producers() == [
-        "auth",
         "children",
         "discover",
         "grow",
@@ -72,19 +71,22 @@ def test_subscriptions_skip_reserved_events():
         "release.completed",
         "transform.completed",
         "transform.quest_logged",
+        "user.child_data_withdrawn",
         "user.deletion_requested",
     ]
     assert cat.subscriptions("shared") == []
+    # Withdrawing consent reaches only children; the circles follow its child.deleted.
+    assert "user.child_data_withdrawn" not in cat.subscriptions("discover")
 
 
 def test_data_deleted_comes_from_every_data_service_topic():
     cat = catalogue.load()
-    topics = cat.topics_for("auth")
+    topics = cat.topics_for("users")
     assert set(topics) == cat.data_services
     assert all(types == ["user.data_deleted"] for types in topics.values())
     spec = cat.spec("user.data_deleted")
     assert spec.produced_by("grow", cat.data_services)
-    assert not spec.produced_by("auth", cat.data_services)
+    assert not spec.produced_by("users", cat.data_services)  # it runs the deletion
     assert not spec.produced_by("shared", cat.data_services)
 
 
@@ -179,8 +181,8 @@ def test_new_event():
     [
         ("child.exploded", {}, InvalidEvent, "unknown"),
         (
-            "user.role_changed",
-            {"producer": "auth", "payload": {"role": "admin"}},
+            "user.profile_updated",
+            {"producer": "users", "payload": {"first_name": "Jane"}},
             ReservedEvent,
             "reserved",
         ),

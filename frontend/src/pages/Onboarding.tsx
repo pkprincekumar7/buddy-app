@@ -243,11 +243,7 @@ export default function Onboarding() {
           <AnimatePresence mode="wait">
             {step === 1 ? (
               <motion.div key="step1" exit={{ opacity: 0, x: -40 }} transition={{ duration: 0.3 }}>
-                <WelcomePhase
-                  onContinue={handleWelcomeContinue}
-                  isAuthenticated={isAuthenticated}
-                  user={user}
-                />
+                <WelcomePhase onContinue={handleWelcomeContinue} user={user} />
               </motion.div>
             ) : (
               <motion.div key="step2">

@@ -35,6 +35,32 @@ check_environment() {
   return 1
 }
 
+# check_identity_environment VALUE → check_environment, plus `local`: the identity stack's
+# extra environment, the local stack's user pools in dev's AWS account
+# (infra-live-identity, docs/cognito-auth-plan.md 6.3).
+check_identity_environment() {
+  [[ "$1" =~ ^(local|dev|sbx|stg|prod)$ ]] && return 0
+  echo "::error::environment must be local, dev, sbx, stg or prod, not '$1'."
+  return 1
+}
+
+# check_identity_action VALUE → error unless plan, apply or drift. The identity stack is
+# never destroyed by a workflow: its pools hold every account, and their passwords can't
+# be restored (docs/cognito-auth-plan.md 6.2).
+check_identity_action() {
+  [[ "$1" =~ ^(plan|apply|drift)$ ]] && return 0
+  echo "::error::the identity stack's action must be plan, apply or drift, not '$1': it's never destroyed by a workflow (docs/cognito-auth-plan.md 6.2)."
+  return 1
+}
+
+# check_identity_regions ENVIRONMENT REGIONS_JSON → `local` runs in ap-south-1 only (its
+# pools are the in location's); every other environment takes any checked regions.
+check_identity_regions() {
+  [[ "$1" != "local" || "$2" == '["ap-south-1"]' ]] && return 0
+  echo "::error::local's identity stack is in ap-south-1 only, not $2."
+  return 1
+}
+
 # check_deploy_environment VALUE → check_environment, and refuse prod: prod gets
 # only what promote-live-backend/-frontend bring from stg, never a fresh build
 # (production-readiness review, CI-03).
@@ -108,6 +134,15 @@ regions_json() {
   jq -c . <<<"$json"
 }
 
+# identity_pool_regions → the regions whose identity stack a full stack reads, as a sorted
+# JSON array: every region of routing.json, whatever the backend regions. The edge's two
+# Lambda@Edge functions take every location's pool (infra-live-edge/terraform/identity.tf),
+# and every backend region trusts every pool too, refusing the locations it doesn't serve
+# (infra-live-backend/terraform/identity.tf, docs/cognito-auth-plan.md 6.5).
+identity_pool_regions() {
+  jq -c '.regions | keys' "$WORKFLOW_INPUTS_ROUTING"
+}
+
 # check_bootstrap_region VALUE REGIONS_JSON → error unless VALUE is "auto" or
 # one of REGIONS_JSON (which check_regions has already checked).
 check_bootstrap_region() {
@@ -130,6 +165,8 @@ stg_apply_titles() {
     backend)  echo "Terraform Live Backend (apply, stg," ;;
     edge)     echo "Terraform Live Edge (apply, stg," ;;
     frontend) echo "Terraform Live Frontend (apply, stg)" ;;
+    # Only its own workflow applies identity: the full stack never does.
+    identity) echo "Terraform Live Identity (apply, stg,"; return 0 ;;
     *) echo "::error::unknown stack '$1'." >&2; return 1 ;;
   esac
   echo "Full Stack (apply, stg,"
@@ -159,7 +196,9 @@ check_stg_first() {
     return 1
   }
   stg_applied_in "$runs" "$stack" && return 0
-  echo "::error::prod applies only what stg applied first: no successful stg apply of the $stack stack at ${sha:0:12}. Apply this commit to stg (terraform-live-$stack or terraform-live-all), then prod."
+  local how="terraform-live-$stack or terraform-live-all"
+  [[ "$stack" == "identity" ]] && how="terraform-live-identity"
+  echo "::error::prod applies only what stg applied first: no successful stg apply of the $stack stack at ${sha:0:12}. Apply this commit to stg ($how), then prod."
   return 1
 }
 

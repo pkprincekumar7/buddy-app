@@ -94,17 +94,9 @@ const CASES: DialogCase[] = [
     dialog: (p) => p.getByRole('alertdialog'),
   },
   {
-    name: "the admin's Add email",
-    path: '/Admin',
-    scenario: 'admin',
-    opener: (p) => p.getByRole('button', { name: 'Add email' }),
-    dialog: (p) => p.getByRole('dialog'),
-  },
-  {
-    name: "the admin's Remove",
-    path: '/Admin',
-    scenario: 'admin',
-    opener: (p) => p.getByRole('button', { name: 'Remove f***@example.test' }),
+    name: 'Withdraw consent',
+    path: '/AccountSettings',
+    opener: (p) => p.getByRole('button', { name: "Withdraw consent for my children's data" }),
     dialog: (p) => p.getByRole('alertdialog'),
   },
 ];

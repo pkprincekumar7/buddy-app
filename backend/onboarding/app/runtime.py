@@ -17,14 +17,13 @@ import boto3
 from pydantic import Field
 from pymongo import AsyncMongoClient
 
-from common.authz import Authorizer, AuthzConfig
+from common.cognito import CognitoAuthorizer, CognitoConfig
 from common.dependencies import start_dependency_probe, stop_dependency_probe
 from common.events.store import Db, ensure_outbox, ensure_tombstones
 from common.index_builds import Outcome, prepare_database, stop_index_build
 from common.internal_client import (
     InternalClient,
     ServiceTokenVerifier,
-    authz_fill,
     public_keys_from_env,
 )
 from common.limiter import RateLimits
@@ -48,7 +47,7 @@ class OnboardingSettings(ServiceSettings):
 class Runtime:
     settings: OnboardingSettings
     client: AsyncMongoClient[dict[str, Any]]
-    authorizer: Authorizer
+    authorizer: CognitoAuthorizer
     verifier: ServiceTokenVerifier
     internal: InternalClient
     limits: RateLimits
@@ -81,9 +80,7 @@ class Runtime:
         return cls(
             settings=settings,
             client=settings.mongo_client(),
-            authorizer=Authorizer(
-                AuthzConfig.from_env(environ), cache=cache, fill=authz_fill(internal)
-            ),
+            authorizer=CognitoAuthorizer(CognitoConfig.from_env(environ)),
             verifier=ServiceTokenVerifier(
                 SERVICE, public_keys_from_env(environ.get("INTERNAL_PUBLIC_KEYS", ""))
             ),

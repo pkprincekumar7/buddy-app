@@ -1,4 +1,4 @@
-"""`transform.plans`: one document per child (docs/auth-users-split.md, 12.1; today's
+"""`transform.plans`: one document per child (docs/backend-design.md, 12.1; today's
 `ninety_day_plans`).
 
 `_id` is the child id, so the unique `{location, _id}` index (the future shard key, 14)

@@ -17,11 +17,16 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import EmailSection from '@/components/account/EmailSection';
+import DataSection from '@/components/account/DataSection';
+import SecuritySection from '@/components/account/SecuritySection';
 import { useAuth } from '@/lib/AuthContext';
 import { httpErrorMessage } from '@/lib/apiError';
 
-// Account settings: the profile (names and address, GET / PATCH
-// /users/me/profile) and "Sign out of all devices" (POST /auth/logout-all).
+// Account settings, all through the users service: the profile (names and address, GET / PATCH
+// /users/me/profile), the sign-in email, the data export and the consent to the children's
+// data, "Sign out of all devices" (POST /users/me/signout-everywhere) and deleting the account
+// (DELETE /users/me). Signing out afterwards is the edge's (lib/signIn.ts).
 
 // The editable fields: the patch's.
 type Field = keyof ProfilePatch;
@@ -118,7 +123,9 @@ export default function AccountSettings() {
       await checkAppState({ withLoading: false }); // the header shows the new name
       toast.success('Profile saved.');
     } catch (e) {
-      toast.error(httpErrorMessage(e as Error | undefined, { fallback: 'Could not save.' }));
+      toast.error(
+        httpErrorMessage(e instanceof Error ? e : undefined, { fallback: 'Could not save.' }),
+      );
     } finally {
       setSaving(false);
     }
@@ -127,16 +134,17 @@ export default function AccountSettings() {
   const onSignOutAll = async () => {
     setSigningOutAll(true);
     try {
-      await account.logoutAll();
-      toast.success('Signed out on every device.');
-      await logout(true);
+      await account.signOutEverywhere();
+      logout(); // this device too: the page leaves for the sign-out
     } catch (e) {
       setSigningOutAll(false);
-      toast.error(httpErrorMessage(e as Error | undefined, { fallback: 'Could not sign out.' }));
+      toast.error(
+        httpErrorMessage(e instanceof Error ? e : undefined, { fallback: 'Could not sign out.' }),
+      );
     }
   };
 
-  // The auth service checks the email too (400 confirmation_mismatch); this only keeps the
+  // The users service checks the email too (400 confirmation_mismatch); this only keeps the
   // button off until it matches.
   const emailMatches =
     !!user?.email && confirmEmail.trim().toLowerCase() === user.email.trim().toLowerCase();
@@ -145,12 +153,11 @@ export default function AccountSettings() {
     setDeleting(true);
     try {
       await account.deleteAccount(confirmEmail.trim());
-      toast.success('Your account is being deleted.');
-      await logout(true);
+      logout(); // the page leaves for the sign-out
     } catch (e) {
       setDeleting(false);
       setDeleteError(
-        httpErrorMessage(e as Error | undefined, {
+        httpErrorMessage(e instanceof Error ? e : undefined, {
           fallback: 'Could not delete the account. Please try again.',
           codeMessages: { confirmation_mismatch: "The email doesn't match your account." },
         }),
@@ -214,6 +221,14 @@ export default function AccountSettings() {
           {saving ? 'Saving…' : 'Save'}
         </Button>
       </form>
+
+      {user && (
+        <EmailSection email={user.email} onChanged={() => checkAppState({ withLoading: false })} />
+      )}
+
+      <SecuritySection />
+
+      <DataSection onWithdrawn={() => checkAppState({ withLoading: false })} />
 
       <section className="space-y-3 rounded-2xl bg-card p-6 border-edge">
         <h2 className="text-lg font-semibold text-foreground">Sign out of all devices</h2>

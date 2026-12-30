@@ -1,4 +1,4 @@
-"""Event payload schemas: schemas/<event>.vN.json, JSON Schema 2020-12 (docs/auth-users-split.md, 7.8).
+"""Event payload schemas: schemas/<event>.vN.json, JSON Schema 2020-12 (docs/backend-design.md, 7.8).
 
 Producers validate before writing the outbox row; consumers validate before handling.
 """

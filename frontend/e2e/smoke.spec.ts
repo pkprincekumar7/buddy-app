@@ -58,16 +58,15 @@ test('tenChildren: Home offers each of the ten children', async ({ api, page }) 
   await expect(page.getByRole('button', { name: /^Continue with Child \d+$/ })).toHaveCount(10);
 });
 
-test('admin: the admin page lists the allowed emails', async ({ api, page }) => {
-  api.use('admin');
+test('firstRun: a first sign-in sees only the first-run step', async ({ api, page }) => {
+  api.use('firstRun');
   await page.goto('/');
-  await expect(page).toHaveURL(/\/Admin$/);
-  await expect(page.getByText('f***@example.test')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeVisible();
 });
 
 test('signedOut: a protected page sends you to sign in', async ({ api, page }) => {
   api.use('signedOut');
   await page.goto(`/Connect/${CHILD_ID}`);
   await expect(page).toHaveURL(/\/Login$/);
-  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue to sign in' })).toBeVisible();
 });

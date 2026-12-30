@@ -38,20 +38,21 @@ HOST=https://<SUBDOMAIN>-stg.<DOMAIN_NAME>
 - [ ] Each service's connection string is the cluster's **private-endpoint** one (`mongodb+srv://<cluster>-pl-0.<id>.mongodb.net/…`); Atlas shows it under Connect → Private Endpoint once the endpoint exists. Check it after step 3.
 
 ### GitHub Environment `stg`
-- [ ] Variables and secrets from [environments.md](environments.md) section 6: `ATLAS_PROJECT_ID` (stg's Atlas project ID), `ROLE_ARN`, `APP_NAME`, `STATE_BUCKET`, `DOMAIN_NAME`, `SUBDOMAIN`, `HOSTED_ZONE_ID`, `ASSETS_BUCKET_NAME`, `SPA_BUCKET_NAME`, `JWT_PUBLIC_KEYS` (and `JWT_KEY_ID` if not `key-v1`), the three `*_MODEL`s, `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID`; the three region maps `ACM_CERTIFICATE_ARNS`, `UPLOADS_BUCKET_NAMES`, `REGIONAL_LOGGING_BUCKET_NAMES`; `OPS_EMAIL` (alarms are on in stg).
-- [ ] Secrets: `JWT_PRIVATE_KEY`, `ORIGIN_VERIFY_SECRET` (`openssl rand -hex 32`; not `ORIGIN_VERIFY_SECRET_NEXT`), `MONGODB_URIS` (the private-endpoint strings), `EMAIL_HMAC_PEPPER` (back it up), at least one LLM key, and `MONGODB_ATLAS_PUBLIC_KEY` / `MONGODB_ATLAS_PRIVATE_KEY` (the API key above).
+- [ ] Variables and secrets from [environments.md](environments.md) section 6: `ATLAS_PROJECT_ID` (stg's Atlas project ID), `ROLE_ARN`, `APP_NAME`, `STATE_BUCKET`, `DOMAIN_NAME`, `SUBDOMAIN`, `HOSTED_ZONE_ID`, `ASSETS_BUCKET_NAME`, `SPA_BUCKET_NAME`, the three `*_MODEL`s, `GOOGLE_CLIENT_ID` (the mobile builds), `COGNITO_GOOGLE_CLIENT_ID` (for Google sign-in through the pools); the three region maps `ACM_CERTIFICATE_ARNS`, `UPLOADS_BUCKET_NAMES`, `REGIONAL_LOGGING_BUCKET_NAMES`; `OPS_EMAIL` (alarms are on in stg).
+- [ ] Secrets: `ORIGIN_VERIFY_SECRET` (`openssl rand -hex 32`; not `ORIGIN_VERIFY_SECRET_NEXT`), `MONGODB_URIS` (the private-endpoint strings), `COGNITO_GOOGLE_CLIENT_SECRET` (with the ID above), at least one LLM key, and `MONGODB_ATLAS_PUBLIC_KEY` / `MONGODB_ATLAS_PRIVATE_KEY` (the API key above).
 - [ ] Only if the daily start/stop schedule (stg: 15:00–22:00 IST) will be used: `GIT_ACTIONS_PAT`, a **fine-grained** token for this repository only with **Actions: Read and write** ([environments.md](environments.md) section 6). Note its expiry date.
 
 ### Outside AWS
-- [ ] Google Cloud OAuth client: add `$HOST` to Authorized JavaScript origins.
+- [ ] Google Cloud OAuth client: add `$HOST` to Authorized JavaScript origins. For the pools' Google sign-in, stg's own OAuth client lists each pool's `https://<auth domain>/oauth2/idpresponse` as an authorized redirect URI ([cognito-auth-plan.md](cognito-auth-plan.md) 6.1).
 
 ---
 
 ## 2. Plan
 
+- [ ] Apply the identity stack first ([cognito-auth-plan.md](cognito-auth-plan.md) 6.5): **terraform-live-identity**, `environment = stg`, `action = plan`, then `apply`, with `aws_regions` = `ap-south-1`, `eu-west-1` and `us-east-1` (the pools stay in their own regions while the backend runs in ap-south-1 only). terraform-live-all stops an apply while one is missing. Request SES production access in each of those regions; the workflow warns until it's granted.
 - [ ] Run **terraform-live-all**: `action = plan`, `environment = stg`, `backend_regions = ap-south-1`.
   The backend plans fully. Edge and frontend show **Partial plan** warnings: they can't plan until
-  the stack before them is applied (CI-17). Read the backend plan: 18 ECS services, Valkey, ALB, VPC.
+  the stack before them is applied (CI-17). Read the backend plan: 16 ECS services, Valkey, ALB, VPC.
   The run also creates the service-token key pairs in SSM (SEC-01); that's expected.
 
 ## 3. Apply the backend; check the private endpoint
@@ -69,9 +70,9 @@ HOST=https://<SUBDOMAIN>-stg.<DOMAIN_NAME>
   Confirm the second `OPS_EMAIL` subscription (the edge stack's, `us-east-1`).
 - [ ] `curl -s "$HOST/api/health"` answers with `"status": "ok"`, and `$HOST` loads the web app.
 
-## 5. First admin
+## 5. First user
 
-- [ ] Follow [infra-operations.md](infra-operations.md), "First admin of an environment": allow-list your email, register on `$HOST`, then promote the account with the one-off `auth.promote_admin` task.
+- [ ] Follow [infra-operations.md](infra-operations.md), "Inviting users to an environment": invite your email with the one-off `users.invite` task, then sign in on the location's managed login and set your password.
 - [ ] Sign in, add a child and go through onboarding once. (This makes real LLM calls.)
 
 ---
@@ -116,25 +117,22 @@ The scheduler's topic is tested with its failure alarm in the SCH-01 steps below
 - [ ] Rotate `ORIGIN_VERIFY_SECRET` once, following [infra-operations.md](infra-operations.md#rotating-the-origin-verify-secret), while a loop runs `curl -s -o /dev/null -w '%{http_code}\n' "$HOST/api/health"` every second. No `403` should appear.
 
 ### APP-01: rate limits use the real client address
-- [ ] Send 11 bad logins within a minute, each with a different forged `X-Forwarded-For` and a
-  different email (one email would hit the login throttle first: 5 failures per email and
-  address, then `429 too_many_attempts`, `backend/auth/app/throttle.py`):
+- [ ] Send 31 requests to `/api/health` within a minute, each with a different forged
+  `X-Forwarded-For` (its limit is 30 a minute per address, `backend/shared/app/main.py`):
 
   ```bash
-  for i in $(seq 1 11); do
-    curl -s -o /dev/null -w '%{http_code} ' -X POST "$HOST/api/v1/auth/login" \
-      -H 'Content-Type: application/json' -H "X-Forwarded-For: 10.0.0.$i" \
-      -d "{\"email\":\"nobody$i@example.com\",\"password\":\"wrong\"}"
+  for i in $(seq 1 31); do
+    curl -s -o /dev/null -w '%{http_code} ' "$HOST/api/health" -H "X-Forwarded-For: 10.0.0.$i"
   done; echo
   ```
 
-  Ten `401`s, then `429`: the limit (10 a minute per address) counted the requests together,
-  so the forged header didn't split them (the backend never reads `X-Forwarded-For`). If every
-  answer is `401`, they weren't counted together: check that auth reaches Valkey (on a
-  fallback each task counts in its own memory, so auth's tasks split the count). A `429` doesn't
-  show which address was counted: without `CloudFront-Viewer-Address` the backend counts the
-  ALB's, which groups everyone. Check that the API's origin request policy forwards it
-  (`infra-live-edge/terraform/cloudfront.tf`).
+  Thirty `200`s, then `429`: the limit counted the requests together, so the forged header
+  didn't split them (the backend never reads `X-Forwarded-For`). If every answer is `200`, they
+  weren't counted together: check that shared reaches Valkey (on a fallback each task counts in
+  its own memory, so the tasks split the count). Run it away from the EDGE-02 loop, which uses
+  the same limit. A `429` doesn't show which address was counted: without
+  `CloudFront-Viewer-Address` the backend counts the ALB's, which groups everyone. Check that
+  the API's origin request policy forwards it (`infra-live-edge/terraform/cloudfront.tf`).
 
 ### CI-11: a broken release fails the deploy
 - [ ] On a throwaway branch, make one service's `/health` return 500, then run **deploy-live-backend** for `stg` with `service = users`. The run must **fail**, the ECS circuit breaker rolls `users` back, and the service keeps answering. Delete the branch.
@@ -158,12 +156,12 @@ Only if the schedule will be used:
 
 ### TF-03 and TF-04: load
 - [ ] Pause LLM generation first, so the test costs nothing ([infra-operations.md](infra-operations.md), "Pausing LLM generation").
-- [ ] Load the read paths (`/api/health`, `/api/v1/auth/me`, a child's profile) with a load tool (k6, Locust) up to the point stg scales to its `max_capacity`, and watch:
+- [ ] Load the read paths (`/api/health`, `/api/v1/users/me`, a child's profile) with a load tool (k6, Locust) up to the point stg scales to its `max_capacity`, and watch:
   - ECS CPU and memory per service, and that scaling settles at or below `max_capacity`;
-  - Atlas connections staying under the budget, 1050 (70% of M10's 1500; 836 at peak);
+  - Atlas connections staying under the budget, 1050 (70% of M10's 1500; 759 at peak);
   - ALB 5xx and p95 latency, and the alarms that fire;
   - Valkey `DatabaseMemoryUsagePercentage` and evictions (TF-04's working set).
-- [ ] A burst of logins, for auth's bcrypt cost (TF-03 fix 9).
+- [ ] Sign-in load is Cognito's, not the backend's: check the pools' Cognito quotas in Service Quotas before inviting many users ([cognito-auth-plan.md](cognito-auth-plan.md) section 10).
 - [ ] Turn generation back on. Write the numbers into the TF-03 and TF-04 entries.
 
 ### L12: read-only root filesystem on Fargate

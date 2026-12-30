@@ -1,0 +1,23 @@
+# Chooses COUNTRY (its name as listed) in the country picker whose testID is FIELD
+# (signin-country on Login, firstrun-country on the first-run step).
+appId: com.superpowerapp
+---
+- tapOn:
+    id: ${FIELD}
+- extendedWaitUntil:
+    visible: Select your country…
+    timeout: 30000
+# The list is A to Z, about 15 screens. Centred, as a scroll can stop with the country on the
+# screen's bottom edge, where iOS keeps the tap for its home-indicator gesture (run
+# 50614258329: India at y 827-872 of 874, no country chosen).
+- scrollUntilVisible:
+    element: ${COUNTRY}
+    direction: DOWN
+    timeout: 90000
+    centerElement: true
+- tapOn: ${COUNTRY}
+# The list closed and the field shows the country: the list's title and the field's empty
+# label are both "Select your country…".
+- extendedWaitUntil:
+    notVisible: Select your country…
+    timeout: 30000

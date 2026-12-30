@@ -1,11 +1,11 @@
-"""The custom CloudWatch metrics, published straight to CloudWatch (docs/auth-users-split.md, 15.5).
+"""The custom CloudWatch metrics, published straight to CloudWatch (docs/backend-design.md, 15.5).
 
 Only metrics an alarm or a scaling policy needs, 20 per environment per region:
 - `PendingJobCount` (4 generating services): worker scaling and the "pending high" alarm;
   published by one leader per region in the circle's HTTP service (`RegionLeader`);
 - `OldestPendingJobAgeSeconds` (4): the "jobs waiting" alarm (OBS-02);
 - `OldestRunningJobAgeSeconds` (4): the "processing stuck" alarm;
-- `OldestUnpublishedOutboxAgeSeconds` (8): the "outbox stale" alarm, published by the relay;
+- `OldestUnpublishedOutboxAgeSeconds` (7): the "outbox stale" alarm, published by the relay;
   it publishes 0 when idle, so a missing datapoint means a dead relay.
 
 They don't go through the OpenTelemetry collector, so losing it loses traces, not scaling

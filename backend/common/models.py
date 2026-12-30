@@ -1,4 +1,4 @@
-"""The shared collections that several services keep with one shape (docs/auth-users-split.md, 4.1, 14).
+"""The shared collections that several services keep with one shape (docs/backend-design.md, 4.1, 14).
 
 - `child_access`: every circle's copy of the child, fed by `child.changed` / `child.deleted`;
 - `onboarding_inputs`, `personality_inputs`, `growth_inputs`: copies of other circles' data;

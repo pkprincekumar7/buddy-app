@@ -1,30 +1,9 @@
 import { useLocation, useNavigate } from 'react-router';
-import { account, type Me } from '@/api/account';
-import { useQuery } from '@tanstack/react-query';
-
-const USER_ROLES = { ADMIN: 'admin' };
-
-interface AuthData {
-  user: Me | null;
-  isAuthenticated: boolean;
-}
 
 export default function PageNotFound() {
   const location = useLocation();
   const navigate = useNavigate();
   const pageName = location.pathname.substring(1);
-
-  const { data: authData, isFetched } = useQuery<AuthData>({
-    queryKey: ['user'],
-    queryFn: async () => {
-      try {
-        const user = await account.me();
-        return { user, isAuthenticated: true };
-      } catch {
-        return { user: null, isAuthenticated: false };
-      }
-    },
-  });
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-6">
@@ -44,24 +23,6 @@ export default function PageNotFound() {
               be found in this application.
             </p>
           </div>
-
-          {/* Admin Note */}
-          {isFetched && authData?.isAuthenticated && authData.user?.role === USER_ROLES.ADMIN && (
-            <div className="mt-8 rounded-lg bg-surface-elevated p-4 border-edge">
-              <div className="flex items-start space-x-3">
-                <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-warning-orange/10">
-                  <div className="h-2 w-2 rounded-full bg-warning-orange" />
-                </div>
-                <div className="space-y-1 text-left">
-                  <p className="text-sm font-medium text-foreground">Admin Note</p>
-                  <p className="text-sm leading-relaxed text-muted-foreground">
-                    This could mean that the AI hasn't implemented this page yet. Ask it to
-                    implement it in the chat.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* Action Button */}
           <div className="pt-6">

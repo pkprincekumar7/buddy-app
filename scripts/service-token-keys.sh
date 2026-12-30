@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 #
-# The service-token key pairs (docs/auth-users-split.md, 13.2), made outside Terraform so
+# The service-token key pairs (docs/backend-design.md, 13.2), made outside Terraform so
 # no private key is ever in Terraform state or a plan (production-readiness review, SEC-01).
 # One Ed25519 pair per service and kid (`<service>-v<N>`, N from
 # infra-live-backend/terraform/service-token-versions.json), in the backend region's SSM:

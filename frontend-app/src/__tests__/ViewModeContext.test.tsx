@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Child } from '@/api/children';
 
 let mockAuth: {
-  user: { id: string; role: string } | null;
+  user: { id: string; onboarded: boolean } | null;
   isLoadingAuth: boolean;
   authError?: { type: string; message: string } | null;
 };
@@ -26,7 +26,7 @@ const setup = async () => {
 };
 
 beforeEach(async () => {
-  mockAuth = { user: { id: 'u1', role: 'parent' }, isLoadingAuth: false };
+  mockAuth = { user: { id: 'u1', onboarded: true }, isLoadingAuth: false };
   mockKids = { list: [kid('a')], isLoading: false, isLoadingError: false };
   await AsyncStorage.removeItem(KEY);
 });
@@ -97,7 +97,7 @@ describe('ViewModeProvider', () => {
     };
     rerender({});
     // Then the retry succeeds: still the same child's view.
-    mockAuth = { user: { id: 'u1', role: 'parent' }, isLoadingAuth: false };
+    mockAuth = { user: { id: 'u1', onboarded: true }, isLoadingAuth: false };
     rerender({});
     expect(await AsyncStorage.getItem(KEY)).not.toBeNull();
   });
@@ -131,10 +131,10 @@ describe('ViewModeProvider', () => {
     expect(result.current.view).toEqual({ mode: 'child', childId: 'a' });
   });
 
-  it('stays in parent view for an admin', async () => {
-    mockAuth = { user: { id: 'u1', role: 'admin' }, isLoadingAuth: false };
-    const admin = await setup();
-    act(() => admin.result.current.enterChildView('a'));
-    expect(admin.result.current.view.mode).toBe('parent');
+  it('stays in parent view before the first-run step is done', async () => {
+    mockAuth = { user: { id: 'u1', onboarded: false }, isLoadingAuth: false };
+    const fresh = await setup();
+    act(() => fresh.result.current.enterChildView('a'));
+    expect(fresh.result.current.view.mode).toBe('parent');
   });
 });

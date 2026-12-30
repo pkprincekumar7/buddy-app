@@ -24,7 +24,7 @@
   fixing those skills by hand, in the same change:
   `local.split_services` (`add-backend-service`), `runtime_sizes` and its tiers
   (`add-backend-service`, `scale-service`), `desired_count` and `worker_spot` (`scale-service`),
-  `mongodb_connection_budget` and the
+  `mongodb_connection_budget`, `region_capacity` (`capacity.tf`) and the
   peak-connections check in `ecs.tf` (`scale-service`, `new-environment`, `destroy-environment`),
   and `service-token-versions.json` (`rotate-secret`).
 - **A destroy refuses a region that the edge stack still routes to.** To drop a region, apply

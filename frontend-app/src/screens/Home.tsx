@@ -24,6 +24,8 @@ import { useChildren } from '@/hooks/useChildren';
 import { childPath } from '@/lib/childPaths';
 import PageLoader from '@/components/shared/PageLoader';
 import ChildViewNews from '@/components/home/ChildViewNews';
+import PasskeyPrompt from '@/components/home/PasskeyPrompt';
+import { useAuth } from '@/lib/AuthContext';
 import PageScroll from '@/components/layout/PageScroll';
 import {
   Reveal,
@@ -213,6 +215,7 @@ export default function Home() {
   const enter = useEntering();
   const navigate = useNavigate();
   const { notify, value: revealCtx } = useRevealNotifier();
+  const { user } = useAuth();
 
   const {
     list: children,
@@ -281,6 +284,10 @@ export default function Home() {
         }}
       >
         <PageScroll onScroll={notify} scrollEventThrottle={32}>
+          {/* Once on this device, above everything so it's seen: the prompt to add a
+              passkey (13.1 item 1). */}
+          {user ? <PasskeyPrompt location={user.location} /> : null}
+
           {/* Hero */}
           <View className="relative overflow-hidden">
             {/* Ambient glows */}

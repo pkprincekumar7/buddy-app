@@ -13,6 +13,8 @@
 # missing regions' edge config, not just leave it alone.
 #
 # Apply order (plan / apply):
+#   0. the identity stack       checks each region's is applied (terraform-live-identity,
+#                               applied on its own and never destroyed here)
 #   1. terraform-live-backend   VPC / ECS / ALB / Redis / ECR / Secrets Manager (per region, matrix)
 #   2. terraform-live-edge      CloudFront / WAF / public DNS (all regions at once)
 #   3. terraform-live-frontend  S3 bucket policy (OAC)
@@ -142,10 +144,13 @@ jobs:
       - name: Check regions
         id: check
         env:
-          REGIONS: ${{ inputs.backend_regions }}
+          REGIONS:     ${{ inputs.backend_regions }}
+          ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
           source scripts/workflow-inputs.sh
+          # Checked here too: the identity check below loads the environment.
+          check_environment "$ENVIRONMENT"
           echo "regions=$(regions_json "$REGIONS")" >> "$GITHUB_OUTPUT"
 
       # Before D1, so an unconfirmed prod destroy stops with nothing removed. The stack
@@ -159,6 +164,59 @@ jobs:
           set -euo pipefail
           source scripts/workflow-inputs.sh
           check_destroy_confirmation "$ACTION" "$ENVIRONMENT" "$CONFIRM"
+
+  # ---------------------------------------------------------------------------
+  # Step 0 — The identity stack is applied (docs/cognito-auth-plan.md 6.5)
+  # infra-live-identity is long-lived and applied on its own (terraform-live-identity),
+  # never by this workflow. The backend reads every location's pool, and the ledgers of the
+  # locations it serves, from its SSM parameters (infra-live-backend's identity.tf), and the
+  # edge reads every location's pool too: so every region's. An apply stops here when
+  # one of those regions' identity stack is missing (its deletion_ledger_bucket parameter,
+  # written last); a plan only warns.
+  # ---------------------------------------------------------------------------
+  identity:
+    permissions:
+      contents: read
+      id-token: write
+    name: "0 · Identity stack applied"
+    needs: regions
+    if: inputs.action == 'plan' || inputs.action == 'apply'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.ROLE_ARN }}
+          role-session-name: terraform-live-all-identity-${{ inputs.environment }}
+          aws-region: us-east-1
+
+      - name: Check each region's identity stack
+        env:
+          APP_NAME:    ${{ vars.APP_NAME }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          ACTION:      ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          source scripts/drift.sh
+          source scripts/workflow-inputs.sh
+          needed=$(identity_pool_regions)
+          read -ra wanted <<<"$(jq -r 'join(" ")' <<<"$needed")"
+          applied=$(identity_regions "$APP_NAME" "$ENVIRONMENT" "${wanted[@]}")
+          missing=$(jq -rn --argjson w "$needed" --argjson a "$applied" '$w - $a | join(", ")')
+          [ -z "$missing" ] && { echo "Identity stack applied in every region."; exit 0; }
+          msg="the identity stack isn't applied in ${ENVIRONMENT} (${missing}): run terraform-live-identity (apply) for these regions first."
+          if [ "$ACTION" = "apply" ]; then
+            echo "::error::${msg}"
+            exit 1
+          fi
+          echo "::warning::${msg}"
 
   # ---------------------------------------------------------------------------
   # Step 1 — Backend infrastructure (one independent stack per region)
@@ -175,7 +233,7 @@ jobs:
       actions: read
       id-token: write
     name: "1 · Terraform Backend (${{ matrix.region }})"
-    needs: regions
+    needs: [regions, identity]
     if: inputs.action == 'plan' || inputs.action == 'apply'
     strategy:
       fail-fast: false

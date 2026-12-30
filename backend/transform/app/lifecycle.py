@@ -1,4 +1,4 @@
-"""What the transform worker does with others' events (docs/auth-users-split.md, 7.4, 7.7, 10).
+"""What the transform worker does with others' events (docs/backend-design.md, 7.4, 7.7, 10).
 
 - **`child.changed`:** the `child_access` copy. When it changes the child's `age` or
   `gender`, every Life Pathway milestone is cleared (as today's `_LIFE_PATHWAY_INPUTS`), so

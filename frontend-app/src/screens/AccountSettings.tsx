@@ -8,13 +8,18 @@ import PageLoader from '@/components/shared/PageLoader';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import DataSection from '@/components/account/DataSection';
+import EmailSection from '@/components/account/EmailSection';
+import SecuritySection from '@/components/account/SecuritySection';
 import { useAuth } from '@/lib/AuthContext';
 import { httpErrorMessage } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 
-// Account settings: the profile (names and address, GET / PATCH
-// /users/me/profile) and "Sign out of all devices" (POST /auth/logout-all). The same
-// screen as the web's pages/AccountSettings.tsx.
+// Account settings, all through the users service: the profile (names and address, GET / PATCH
+// /users/me/profile), the sign-in email, the data export and the consent to the children's
+// data, "Sign out of all devices" (POST /users/me/signout-everywhere) and deleting the account
+// (DELETE /users/me), each followed by signing out here (api/session.ts). The same screen as
+// the web's pages/AccountSettings.tsx.
 
 // The editable fields: the patch's.
 type Field = keyof ProfilePatch;
@@ -124,7 +129,7 @@ export default function AccountSettings() {
       toast.success('Profile saved.');
     } catch (e) {
       toast.error(
-        httpErrorMessage(e as Error | undefined, {
+        httpErrorMessage(e instanceof Error ? e : undefined, {
           fallback: 'Could not save.',
         }),
       );
@@ -133,7 +138,7 @@ export default function AccountSettings() {
     }
   };
 
-  // The auth service checks the email too (400 confirmation_mismatch); this only keeps the
+  // The users service checks the email too (400 confirmation_mismatch); this only keeps the
   // button off until it matches.
   const emailMatches =
     !!user?.email &&
@@ -151,11 +156,11 @@ export default function AccountSettings() {
       await account.deleteAccount(confirmEmail.trim());
       setDeleteOpen(false);
       toast.success('Your account is being deleted.');
-      await logout(true);
+      await logout();
     } catch (e) {
       setDeleting(false);
       setDeleteError(
-        httpErrorMessage(e as Error | undefined, {
+        httpErrorMessage(e instanceof Error ? e : undefined, {
           fallback: 'Could not delete the account. Please try again.',
           codeMessages: {
             confirmation_mismatch: "The email doesn't match your account.",
@@ -168,14 +173,14 @@ export default function AccountSettings() {
   const onSignOutAll = async () => {
     setSigningOutAll(true);
     try {
-      await account.logoutAll();
+      await account.signOutEverywhere();
       setConfirming(false);
       toast.success('Signed out on every device.');
-      await logout(true);
+      await logout(); // this device too
     } catch (e) {
       setSigningOutAll(false);
       toast.error(
-        httpErrorMessage(e as Error | undefined, {
+        httpErrorMessage(e instanceof Error ? e : undefined, {
           fallback: 'Could not sign out.',
         }),
       );
@@ -244,6 +249,17 @@ export default function AccountSettings() {
           {saving ? 'Saving…' : 'Save'}
         </Button>
       </View>
+
+      {user ? (
+        <EmailSection
+          email={user.email}
+          onChanged={() => checkAppState({ withLoading: false })}
+        />
+      ) : null}
+
+      {user ? <SecuritySection location={user.location} /> : null}
+
+      <DataSection onWithdrawn={() => checkAppState({ withLoading: false })} />
 
       <View className="gap-3 rounded-2xl border border-edge bg-card p-6">
         <Text className="text-lg font-semibold text-foreground">

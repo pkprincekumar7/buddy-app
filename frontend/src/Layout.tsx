@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from '@/lib/AuthContext';
 import { useTts } from '@/lib/TtsContext';
-import { account, displayName } from '@/api/account';
+import { displayName } from '@/api/account';
 import { unlockIOSSpeechSynthesis } from '@/lib/tts';
 import { getInitials } from '@/lib/avatarUtils';
 import { ArrowLeft, Home, LogOut, VolumeX, Volume2, RotateCcw, Settings } from 'lucide-react';
@@ -55,8 +55,8 @@ export default function Layout({ children, currentPageName }: LayoutProps) {
   const [confirmingStartOver, setConfirmingStartOver] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
-  // The Children group is for parents; admins have no children.
-  const isParent = isAuthenticated && user?.role === 'parent';
+  // Every signed-in account is a parent (docs/cognito-auth-plan.md 4.10): no roles.
+  const isParent = isAuthenticated;
   const kids = useChildren(isParent);
   const currentChild = kids.list.find((c) => c.id === navChildId);
   const { deleteChild, deletingId } = useDeleteChild();
@@ -70,7 +70,7 @@ export default function Layout({ children, currentPageName }: LayoutProps) {
   const parentName = displayName(user) ?? 'You';
   const profileName = childView ? (viewChild?.name ?? 'Child') : parentName;
   const profileInitial = getInitials(profileName).charAt(0);
-  const viewLabel = childView ? 'Child view' : isParent ? 'Parent view' : 'Admin';
+  const viewLabel = childView ? 'Child view' : 'Parent view';
 
   // Global TTS control and cleanup on load
   useEffect(() => {
@@ -140,7 +140,7 @@ export default function Layout({ children, currentPageName }: LayoutProps) {
   }, [profileOpen]);
 
   const handleLogout = useCallback(() => {
-    void logout(true);
+    logout();
   }, [logout]);
 
   const circleLabel = currentPageName ? CIRCLE_LABELS[currentPageName] : undefined;
@@ -336,9 +336,7 @@ export default function Layout({ children, currentPageName }: LayoutProps) {
                             </span>
                             <span className="min-w-0">
                               <span className="profile-name block">{profileName}</span>
-                              <span className="profile-desc block">
-                                {isParent ? 'Parent · sees everything' : 'Admin'}
-                              </span>
+                              <span className="profile-desc block">Parent · sees everything</span>
                             </span>
                           </div>
 
@@ -399,20 +397,6 @@ export default function Layout({ children, currentPageName }: LayoutProps) {
                     </div>
                   )}
                 </div>
-              )}
-
-              {/* Sign In — unauthenticated only */}
-              {!isAuthenticated && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    void account.redirectToLogin();
-                  }}
-                  className="border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  Sign In
-                </Button>
               )}
             </div>
           </div>
