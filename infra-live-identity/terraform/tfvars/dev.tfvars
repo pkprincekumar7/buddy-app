@@ -13,3 +13,6 @@ enable_waf = false
 
 # No Security Hub, Config or Audit Manager in dev (compliance.tf: cost, like GuardDuty).
 enable_security_hub = false
+
+# No trigger alarms here (alarms.tf); stg and prod email OPS_EMAIL.
+enable_alarms = false

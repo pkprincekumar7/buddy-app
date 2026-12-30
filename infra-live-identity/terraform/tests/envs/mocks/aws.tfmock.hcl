@@ -38,3 +38,10 @@ mock_resource "aws_secretsmanager_secret" {
 mock_data "aws_iam_role" {
   defaults = { arn = "arn:aws:iam::111111111111:role/aws-service-role/config.amazonaws.com/AWSServiceRoleForConfig" }
 }
+# The trigger alarms' topic (alarms.tf, ../../modules/alerts-topic).
+mock_resource "aws_kms_key" {
+  defaults = { arn = "arn:aws:kms:ap-south-1:111111111111:key/00000000-0000-0000-0000-000000000000", key_id = "00000000-0000-0000-0000-000000000000" }
+}
+mock_resource "aws_sns_topic" {
+  defaults = { arn = "arn:aws:sns:ap-south-1:111111111111:superpower-stg-identity-alerts" }
+}

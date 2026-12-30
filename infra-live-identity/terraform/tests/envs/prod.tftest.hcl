@@ -21,10 +21,16 @@ variables {
   subdomain                     = "superpower"
   hosted_zone_id                = "Z0000000000000"
   acm_certificate_arn_us_east_1 = "arn:aws:acm:us-east-1:111111111111:certificate/00000000-0000-0000-0000-000000000000"
+  ops_email                     = "ops@example.com"
 }
 
 run "prod_ap_south_1_plans" {
   command = plan
+
+  assert {
+    condition     = join(",", keys(aws_cloudwatch_metric_alarm.pre_token)) == "errors,throttles" && length(aws_sns_topic_subscription.identity_ops_email) == 1
+    error_message = "prod emails OPS_EMAIL on the Pre token generation trigger's errors and throttles (alarms.tf)."
+  }
 
   variables {
     aws_region = "ap-south-1"
@@ -63,6 +69,11 @@ run "prod_ap_south_1_plans" {
 run "prod_eu_west_1_plans" {
   command = plan
 
+  assert {
+    condition     = join(",", keys(aws_cloudwatch_metric_alarm.pre_token)) == "errors,throttles" && length(aws_sns_topic_subscription.identity_ops_email) == 1
+    error_message = "prod emails OPS_EMAIL on the Pre token generation trigger's errors and throttles (alarms.tf)."
+  }
+
   variables {
     aws_region = "eu-west-1"
   }
@@ -99,6 +110,11 @@ run "prod_eu_west_1_plans" {
 
 run "prod_us_east_1_plans" {
   command = plan
+
+  assert {
+    condition     = join(",", keys(aws_cloudwatch_metric_alarm.pre_token)) == "errors,throttles" && length(aws_sns_topic_subscription.identity_ops_email) == 1
+    error_message = "prod emails OPS_EMAIL on the Pre token generation trigger's errors and throttles (alarms.tf)."
+  }
 
   variables {
     aws_region = "us-east-1"

@@ -40,7 +40,7 @@
 | CloudTrail (backend regional trail / edge us-east-1 trail) | off / off | off / off | on / off | on / on | `enable_cloudtrail` (backend, edge tfvars) |
 | VPC flow logs (S3, Parquet) | off | off | off | on | `enable_vpc_flow_logs` (backend tfvars, L10) |
 | ECR enhanced scanning (Amazon Inspector, continuous) | off (basic scan on push) | off | off | on | `enable_ecr_enhanced_scanning` (backend tfvars, L19) |
-| KMS keys for the alert topics (backend / edge / scheduler) | 1 / 0 / 0 | 1 / 0 / 0 | 1 / 1 / 1 | 1 / 1 / none | `modules/alerts-topic` (L11); edge and scheduler topics only with `enable_alarms` |
+| KMS keys for the alert topics (backend / edge / scheduler; identity's three, stg and prod, are in its own cost) | 1 / 0 / 0 | 1 / 0 / 0 | 1 / 1 / 1 | 1 / 1 / none | `modules/alerts-topic` (L11); edge and scheduler topics only with `enable_alarms` |
 | ALB access logs | off | off | on | on | `enable_alb_access_logs` |
 | WAF / WAF logging (Firehose) | off / off | off / off | on / off | on / on | `enable_waf`, `enable_waf_logging` (edge) |
 | CloudFront price class | `PriceClass_100` | `PriceClass_100` | `PriceClass_100` | `PriceClass_All` | `cloudfront_price_class` (edge) |
@@ -396,7 +396,7 @@ Prices (list prices, not yet checked against the Price List API): $1 per custome
 | 15. KMS (alert topics) | $1 | $1 | $3 | $2 | $2 | $2 | $2 | $2 | $2 |
 | **Grand Total** | **$253** | **$253** | **$646** | **$1,486** | **$1,494** | **$1,610** | **$2,958** | **$17,071** | **$155,597** |
 
-> **Not in these totals: Amazon Cognito.** Sign-in runs in the long-lived `infra-live-identity` stack, whose fixed cost is about $3–5 a month in dev and sbx and $31 in stg and prod, and prod's Cognito Plus charges ($0.02 per MAU, from the first user: $20 at 1K MAU, $20,000 at 1M) come on top. See `docs/cognito-auth-plan.md` section 11 (11.2 for prod, 11.3 for the fixed costs).
+> **Not in these totals: Amazon Cognito.** Sign-in runs in the long-lived `infra-live-identity` stack, whose fixed cost is about $3–5 a month in dev and sbx and $35 in stg and prod (including its trigger alarms' three alert topics and their KMS keys), and prod's Cognito Plus charges ($0.02 per MAU, from the first user: $20 at 1K MAU, $20,000 at 1M) come on top. See `docs/cognito-auth-plan.md` section 11 (11.2 for prod, 11.3 for the fixed costs).
 
 ---
 

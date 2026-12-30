@@ -1227,9 +1227,10 @@ go on one branch and are merged with 2b to 2d.
    `new-environment` and `docs/environments.md` apply the identity stack in every pool region
    first; "First admin of an environment" became "Inviting users to an environment"
    (`users.invite` as a one-off task). The cost estimate is recomputed without auth (prod
-   $1,486 at 1K MAU, 11.2 updated). **Open:** the alarm on the Pre token generation trigger's
-   errors and throttles (section 10) isn't built; until it is, `diagnose-incident` sends people
-   to the Lambda metrics.
+   $1,486 at 1K MAU, 11.2 updated). The alarm on the Pre token generation trigger's errors and
+   throttles (section 10), open here, was built after phase 5: `infra-live-identity/terraform/alarms.tf`
+   (`enable_alarms` in stg and prod, emailing `OPS_EMAIL` through each region's alert topic),
+   with its row in `diagnose-incident`.
 
 Between steps 2 and 4 the local stack and the e2e walks couldn't sign in: the services refused
 `auth`'s tokens, and the dev-only form wasn't built yet.
@@ -1646,7 +1647,7 @@ their ECR, secret and alarm costs: $265 a month more. "Change" compares with tha
 
 Formulas: Essentials = (MAU − 10,000) × $0.015; Plus = MAU × $0.02; replica on Plus = MAU × $0.006
 per replica region. **Prod's bill is the "Total with Plus" row** (decision 1; no replica, decision 5).
-These rows leave out identity's fixed costs, about $31 a month in prod (11.3).
+These rows leave out identity's fixed costs, about $35 a month in prod (11.3).
 
 - **Up to about 10,000 users the bill goes down,** even on Plus and with identity's fixed costs,
   because there's no auth service.
@@ -1671,22 +1672,24 @@ These rows leave out identity's fixed costs, about $31 a month in prod (11.3).
 **Fixed identity cost per environment** (list prices, before per-MAU charges; every identity stack
 stays up all month, 6.2):
 
-| Environment | Pools and regions | WAF | Secrets | Logs, Lambda, S3 | **About a month** |
+| Environment | Pools and regions | WAF | Secrets | Logs, Lambda, S3, trigger alarms | **About a month** |
 |---|---|---|---|---|---|
 | local | 3, ap-south-1 | — | — | <$1 | **<$1** |
 | dev | 6, three regions | — | $2.40 | <$2 | **$3–5** |
 | sbx | 6, three regions | — | $2.40 | <$2 | **$3–5** |
-| stg | 6, three regions | $27 | $2.40 | ~$2 | **$31** |
-| prod | 6, three regions | $27 | $2.40 | ~$2 | **$31** |
-| **All five** | | | | | **About $70** |
+| stg | 6, three regions | $27 | $2.40 | ~$6 | **$35** |
+| prod | 6, three regions | $27 | $2.40 | ~$6 | **$35** |
+| **All five** | | | | | **About $78** |
 
 - **WAF:** 3 web ACLs in stg and in prod (one per region) at about $9 each (one web ACL and four
   rules), plus $0.60 per million requests and the request log.
+- **Trigger alarms** (stg and prod, `alarms.tf`): in each region an alert topic with its own KMS
+  key ($1) and two alarms ($0.20), so about $3.60 a month per environment.
 - **Secrets:** six web client secrets ($2.40); `local` has no web clients. The Google client
   secrets are GitHub environment secrets, at no cost.
 - **Per-MAU charges come on top:** Essentials is free under 10,000 MAU, so local, dev, sbx and stg
   pay none at test volumes. prod's Plus charges are the rows in 11.2, which leave out these fixed
-  costs; add about $31.
+  costs; add about $35.
 - prod's Plus user activity logs add CloudWatch Logs ingestion and storage, which grow with sign-ins.
 
 **Compliance evidence (14.3, phase 4b; `infra-live-identity/terraform/compliance.tf`):** usage-based,

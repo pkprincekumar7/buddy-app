@@ -26,6 +26,11 @@ variables {
 run "local_ap_south_1_plans" {
   command = plan
 
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.pre_token) == 0 && length(module.identity_alerts) == 0
+    error_message = "local has no trigger alarms (alarms.tf: stg and prod only)."
+  }
+
   variables {
     aws_region = "ap-south-1"
   }

@@ -14,3 +14,6 @@ enable_waf = false
 
 # No Security Hub or Config: local shares dev's account (compliance.tf).
 enable_security_hub = false
+
+# No trigger alarms here (alarms.tf); stg and prod email OPS_EMAIL.
+enable_alarms = false

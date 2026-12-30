@@ -18,3 +18,6 @@ waf_block  = false
 # protection isn't ENFORCED (compliance.tf, 14.3).
 enable_security_hub  = true
 enable_audit_manager = true
+
+# The Pre token generation trigger's errors and throttles email OPS_EMAIL (alarms.tf).
+enable_alarms = true

@@ -21,7 +21,8 @@
 - **The triggers' code is `modules/cognito/functions/`**, with its tests
   (`test_pre_signup.py`, `test_pre_token.py`, `./check.sh scripts`). Pre token generation runs
   on every token, so it stays a copy of two attributes (`uid`, `onboarded`): a failure stops
-  every sign-in and refresh in the region (section 10).
+  every sign-in and refresh in the region (section 10). Its errors and throttles alarm in stg
+  and prod (`alarms.tf`, `enable_alarms`), emailing `OPS_EMAIL` through the region's alert topic.
 - **`custom:uid` and `custom:onboarded` are permanent.** Custom attributes can't be changed or
   removed once added; never edit their schema in `modules/cognito/main.tf` (4.8, 5.3).
 - **The tests plan, never apply** (`command = plan` with `override_during = plan` mocks): the

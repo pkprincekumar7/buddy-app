@@ -143,3 +143,19 @@ variable "enable_audit_manager" {
     error_message = "enable_audit_manager needs enable_security_hub: Audit Manager's evidence comes from Config and Security Hub."
   }
 }
+
+variable "enable_alarms" {
+  description = "Email ops_email when the Pre token generation trigger errors or is throttled (alarms.tf, docs/cognito-auth-plan.md section 10): it runs on every token, so either stops sign-ins and refreshes in this region. true in stg and prod, false in local, dev and sbx."
+  type        = bool
+}
+
+variable "ops_email" {
+  description = "Operator email for this region's identity alert topic (the OPS_EMAIL GitHub environment variable, which the workflow passes). Must be set when enable_alarms = true."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_alarms || length(var.ops_email) > 0
+    error_message = "ops_email must be set when enable_alarms = true (the OPS_EMAIL GitHub environment variable)."
+  }
+}

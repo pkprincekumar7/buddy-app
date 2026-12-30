@@ -28,6 +28,7 @@ variables {
   deletion_ledger_retention_days = 1
   enable_waf                     = false
   enable_security_hub            = false
+  enable_alarms                  = false
   mobile_callback_urls = {
     callback_urls = ["com.superpowerapp://auth/callback"]
     logout_urls   = ["com.superpowerapp://auth/signout"]
@@ -275,6 +276,55 @@ run "no_waf_outside_stg_and_prod" {
     condition     = length(aws_wafv2_web_acl.pools) == 0 && length(aws_wafv2_web_acl_association.pools) == 0 && length(aws_cloudwatch_log_group.waf) == 0
     error_message = "enable_waf false: no web ACL, association or log."
   }
+}
+
+# The Pre token generation trigger's alarms (alarms.tf, section 10): none unless enable_alarms.
+run "no_trigger_alarms_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(module.identity_alerts) == 0 && length(aws_sns_topic_subscription.identity_ops_email) == 0 && length(aws_cloudwatch_metric_alarm.pre_token) == 0
+    error_message = "enable_alarms false: no topic, subscription or trigger alarm."
+  }
+}
+
+run "trigger_alarms_email_ops" {
+  command = plan
+
+  variables {
+    enable_alarms = true
+    ops_email     = "ops@example.com"
+  }
+
+  assert {
+    condition     = join(",", keys(aws_cloudwatch_metric_alarm.pre_token)) == "errors,throttles"
+    error_message = "One alarm on the Pre token generation trigger's errors and one on its throttles."
+  }
+  assert {
+    condition = alltrue([
+      for k, a in aws_cloudwatch_metric_alarm.pre_token :
+      a.namespace == "AWS/Lambda" && a.metric_name == { errors = "Errors", throttles = "Throttles" }[k]
+      && a.dimensions.FunctionName == "superpower-dev-cognito-pre-token" && a.statistic == "Sum" && a.threshold == 1
+      && a.comparison_operator == "GreaterThanOrEqualToThreshold" && a.treat_missing_data == "notBreaching"
+      && a.alarm_name == "superpower-dev-cognito-pre-token-${k}-ap-south-1"
+      && a.alarm_actions == toset([module.identity_alerts[0].topic_arn]) && a.ok_actions == toset([module.identity_alerts[0].topic_arn])
+    ])
+    error_message = "Each alarm fires on a single error or throttle of this region's Pre token function in 5 minutes, and tells the topic when it clears."
+  }
+  assert {
+    condition     = aws_sns_topic_subscription.identity_ops_email[0].protocol == "email" && aws_sns_topic_subscription.identity_ops_email[0].endpoint == "ops@example.com"
+    error_message = "The topic emails ops_email."
+  }
+}
+
+run "trigger_alarms_need_ops_email" {
+  command = plan
+
+  variables {
+    enable_alarms = true
+  }
+
+  expect_failures = [var.ops_email]
 }
 
 # Compliance evidence (compliance.tf, 14.3): Config records the global resources once, in
