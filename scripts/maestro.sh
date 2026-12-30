@@ -117,8 +117,13 @@ echo "Maestro: $SUITE${SHARD:+ (shard $SHARD)} on $PLATFORM ($DEVICE), $BUILD bu
 
 # ── the stand-in API ──────────────────────────────────────────────────────────
 pids=()
+AUTOFILL_WAS="" # the Android autofill service switched off for the run, put back on exit
 cleanup() {
   for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; done
+  if [ -n "$AUTOFILL_WAS" ]; then
+    adb -s "$DEVICE" shell settings put secure autofill_service "$AUTOFILL_WAS" </dev/null \
+      >/dev/null 2>&1 || echo "Couldn't turn autofill back on: adb -s $DEVICE shell settings put secure autofill_service $AUTOFILL_WAS"
+  fi
 }
 trap cleanup EXIT
 
@@ -206,6 +211,20 @@ else
 fi
 if [ "$PLATFORM" = android ] && [ "$BUILD" = debug ]; then
   adb -s "$DEVICE" reverse tcp:8081 tcp:8081 >/dev/null # Metro; the API goes to 10.0.2.2
+fi
+
+# ── Android: autofill off while the flows run ─────────────────────────────────
+# An emulator with Google Play services (a local Pixel AVD) fills in forms: its popup over
+# Login's email field hides the app from Maestro, which then can't find login-password, and
+# every flow that signs in fails there. So the autofill service is switched off for the run
+# and put back as it was on exit (cleanup). A device with none set ("null") is left alone.
+if [ "$PLATFORM" = android ]; then
+  autofill=$(adb -s "$DEVICE" shell settings get secure autofill_service </dev/null 2>/dev/null | tr -d '\r' || true)
+  if [ -n "$autofill" ] && [ "$autofill" != null ]; then
+    echo "Autofill ($autofill) is off for the run, and back on afterwards."
+    AUTOFILL_WAS=$autofill # first, so a run stopped right after the switch still puts it back
+    adb -s "$DEVICE" shell settings put secure autofill_service null </dev/null >/dev/null
+  fi
 fi
 
 # ── CI: other apps' "isn't responding" dialogs ────────────────────────────────
