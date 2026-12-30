@@ -40,6 +40,7 @@ import json
 import math
 import struct
 import sys
+import time
 import uuid
 import wave
 from typing import Any
@@ -326,6 +327,7 @@ def _children_left(user_id: str) -> int:
 def withdrawal(j: Journey) -> None:
     step("users: withdrawing consent to the children's data purges them, keeps the account")
     check(j.http.delete(f"{API}/users/me/consents/child_data"), 202)
+    withdrawn = time.time()
     poll(lambda: _children_left(j.user_id), lambda n: n == 0, "every child purged", 120)
     me = check(j.http.get(f"{API}/users/me"), 200)
     if me["onboarded"] or any(c["type"] == "child_data" for c in me["consents"]):
@@ -337,6 +339,10 @@ def withdrawal(j: Journey) -> None:
         raise WalkFailed(f"a child added after the withdrawal: {again}")
 
     step("users: the first-run step again, then a child can be added")
+    # A token's `iat` is in whole seconds, so one from the withdrawal's own second can't be
+    # told apart from an older one, and children refuses it (withdrawals.py). A parent takes
+    # longer than that to consent again; the walk waits for the next second.
+    time.sleep(max(0.0, math.floor(withdrawn) + 1 - time.time()))
     j.use(refresh(j.tokens))
     j.use(journey.first_run(j.http, j.tokens))
     check(j.http.post(f"{API}/children", json=body), 201)

@@ -8,7 +8,9 @@ checks it in its transaction, behind the user's guard: a token issued before the
 still claims `onboarded` for up to 5 minutes, and is refused (`403 onboarding_required`). A
 token issued since carries
 onboarded=false until the parent consents again, so the policy already refuses it; once they
-have, their new token is newer than the withdrawal and is let through.
+have, their new token is newer than the withdrawal and is let through. A token's `iat` is in
+whole seconds, so one issued in the withdrawal's own second counts as older and is refused too:
+it can't be told apart from one issued just before.
 
 The document holds ids and a time, nothing about the family, and expires after a day (TTL),
 long after the last token from before the withdrawal.
