@@ -67,7 +67,7 @@ run "stg_ap_south_1_plans" {
   }
   assert {
     condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Non-production, Essentials") && length(aws_auditmanager_account_registration.main) == 0
-    error_message = "stg has Security Hub (FSBP) and Config, Cognito.1 suppressed as Essentials by design, and no Audit Manager (14.3)."
+    error_message = "stg has Security Hub (FSBP) and Config, Cognito.1 suppressed as Essentials by design, and no Audit Manager (compliance.md 6)."
   }
 }
 
@@ -109,7 +109,7 @@ run "stg_eu_west_1_plans" {
   }
   assert {
     condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Non-production, Essentials") && length(aws_auditmanager_account_registration.main) == 0
-    error_message = "stg has Security Hub (FSBP) and Config, Cognito.1 suppressed as Essentials by design, and no Audit Manager (14.3)."
+    error_message = "stg has Security Hub (FSBP) and Config, Cognito.1 suppressed as Essentials by design, and no Audit Manager (compliance.md 6)."
   }
 }
 
@@ -151,6 +151,6 @@ run "stg_us_east_1_plans" {
   }
   assert {
     condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Non-production, Essentials") && length(aws_auditmanager_account_registration.main) == 0
-    error_message = "stg has Security Hub (FSBP) and Config, Cognito.1 suppressed as Essentials by design, and no Audit Manager (14.3)."
+    error_message = "stg has Security Hub (FSBP) and Config, Cognito.1 suppressed as Essentials by design, and no Audit Manager (compliance.md 6)."
   }
 }

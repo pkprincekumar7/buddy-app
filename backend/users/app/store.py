@@ -111,7 +111,7 @@ ACCOUNTS_VALIDATOR: dict[str, Any] = {
                 },
             },
             "last_seen_at": {"bsonType": ["date", "null"]},
-            # The inactive-account rule (users.app.inactivity, section 15): when the warning
+            # The inactive-account rule (users.app.inactivity, plan decision 11): when the warning
             # was sent for this idle spell (cleared when the user comes back), and when the
             # rule decided to delete the account (kept: the deletion follows).
             "inactivity_warned_at": {"bsonType": ["date", "null"]},

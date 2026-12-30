@@ -1,4 +1,4 @@
-# Compliance evidence (docs/cognito-auth-plan.md 14.3, phase 4b): AWS Security Hub with the AWS
+# Compliance evidence (docs/compliance.md 6, phase 4b): AWS Security Hub with the AWS
 # Foundational Security Best Practices standard, the AWS Config recorder its checks run on, and
 # AWS Audit Manager. Each is one per account and region, so they sit in this stack: it runs in
 # every region and is never destroyed by the environment workflows or the scheduler, so the
@@ -17,13 +17,13 @@ locals {
 
   # Security Hub's Cognito.1 asks for threat protection in full-function mode. Until a pool has
   # it, the finding is suppressed with the reason: Essentials pools can't have it (stg), and prod
-  # starts in audit-only mode for two weeks from the first invitation (14.3). The rule goes once
+  # starts in audit-only mode for two weeks from the first invitation (compliance.md 6). The rule goes once
   # threat_protection_mode is ENFORCED.
   suppress_cognito_1 = var.enable_security_hub && var.threat_protection_mode != "ENFORCED"
   cognito_1_note = var.user_pool_tier == "ESSENTIALS" ? (
-    "Non-production, Essentials by design: threat protection needs Plus (docs/cognito-auth-plan.md 14.3)."
+    "Non-production, Essentials by design: threat protection needs Plus (docs/compliance.md 6)."
     ) : (
-    "Dated exception: threat protection in ${var.threat_protection_mode} mode for two weeks from the first invitation, then ENFORCED (docs/cognito-auth-plan.md 14.3)."
+    "Dated exception: threat protection in ${var.threat_protection_mode} mode for two weeks from the first invitation, then ENFORCED (docs/compliance.md 6)."
   )
 }
 
@@ -50,7 +50,7 @@ resource "aws_s3_bucket_versioning" "compliance" {
 }
 
 # Config's files are kept log_retention_days (365 in stg and prod: a SOC 2 Type II period is 3 to
-# 12 months, 14.4); the assessment reports are kept until removed by hand.
+# 12 months, compliance.md 8); the assessment reports are kept until removed by hand.
 resource "aws_s3_bucket_lifecycle_configuration" "compliance" {
   #checkov:skip=CKV_AWS_300:Incomplete uploads are aborted under AWSLogs/, where Config writes; Audit Manager's reports, the only other writer, are single uploads made by hand
   count  = var.enable_security_hub ? 1 : 0

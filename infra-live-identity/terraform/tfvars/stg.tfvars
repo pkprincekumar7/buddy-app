@@ -14,7 +14,7 @@ log_retention_days             = 365
 enable_waf = true
 waf_block  = false
 
-# Security Hub and Config in every region; Cognito.1 suppressed (Essentials) (compliance.tf, 14.3).
+# Security Hub and Config in every region; Cognito.1 suppressed (Essentials) (compliance.tf, compliance.md 6).
 enable_security_hub = true
 
 # The Pre token generation trigger's errors and throttles email OPS_EMAIL (alarms.tf).

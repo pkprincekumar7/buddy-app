@@ -1,4 +1,4 @@
-"""Inactive accounts (docs/cognito-auth-plan.md section 15, GDPR 5(1)(e) storage limitation).
+"""Inactive accounts (docs/cognito-auth-plan.md decision 11; GDPR 5(1)(e) storage limitation, docs/compliance.md).
 
 An account unused for WARN_AFTER gets one warning email (users.app.mailer, SES in the pool's
 region); one unused for DELETE_AFTER, and warned at least MIN_NOTICE before, is deleted like

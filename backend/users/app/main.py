@@ -355,7 +355,7 @@ async def update_preferences(
 
 # ── the account (before the first-run step too) ────────────────────────────────
 
-# How often GET /me records `last_seen_at`, which the inactive-account job reads (14.2).
+# How often GET /me records `last_seen_at`, which the inactive-account job reads (plan decision 11).
 LAST_SEEN_EVERY = timedelta(days=1)
 
 SignedInBeforeOnboarding = Annotated[Caller, Depends(signed_in_before_onboarding())]

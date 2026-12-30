@@ -1,4 +1,4 @@
-"""Email from users itself (docs/cognito-auth-plan.md section 15, 5(1)(e)): the inactive-account
+"""Email from users itself (docs/cognito-auth-plan.md decision 11, GDPR 5(1)(e)): the inactive-account
 warning. Cognito sends everything else (invitations, codes, resets).
 
 Sent through Amazon SES in the pool's own region (2.1 rule 4), from the identity the identity

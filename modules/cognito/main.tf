@@ -162,7 +162,7 @@ resource "aws_cognito_user_pool" "this" {
   }
 }
 
-# Plus user activity logs (6.1, 14.3): each sign-in with its risk decision, wherever threat
+# Plus user activity logs (6.1; compliance.md 6): each sign-in with its risk decision, wherever threat
 # protection is on (prod), so its audit-only period's decisions are kept to review before
 # ENFORCED. Cognito delivers them as vended logs, under /aws/vendedlogs/. Each line holds the
 # user's sub and username, the IP, the device and the risk decision.

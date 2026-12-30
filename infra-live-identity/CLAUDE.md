@@ -32,7 +32,7 @@
   always blocks. Never rate-limit the token requests per IP: the web app's come from Lambda@Edge.
 - **SES production access** is a request to AWS in each stg and prod region, not Terraform; the
   workflow warns while a region is still in the sandbox.
-- **Compliance evidence (`compliance.tf`, `docs/cognito-auth-plan.md` 14.3):** Security Hub
+- **Compliance evidence (`compliance.tf`, `docs/compliance.md` 6):** Security Hub
   (the AWS Foundational Security Best Practices standard) and the AWS Config recorder in stg and
   prod (`enable_security_hub`), Audit Manager in prod (`enable_audit_manager`). Each is one per
   account and region, which is why they're here, and why `local` (in dev's account) never has

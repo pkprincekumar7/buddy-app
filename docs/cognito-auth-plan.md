@@ -26,6 +26,8 @@ run in ap-south-1 only), an EU user's personal data stays in the EU region (2.2)
 the user pools are new and start empty.
 
 The pricing is in [section 11](#11-pricing). The decisions are in [section 13](#13-decisions).
+This plan is how sign-in is built; what it means for compliance in each market, and the owner's
+checklist, is [compliance.md](compliance.md).
 
 ---
 
@@ -242,7 +244,7 @@ custom authentication code to own and defend.
 | Account settings | `users` service | Email change and sign out everywhere, with the user's access token (4.4, 4.7) |
 | Account deletion | `users` service | Orchestrates the services' deletion, then deletes the Cognito user (4.9) |
 | One account per email | Pre sign-up trigger | Links a first Google sign-in to the existing account and refuses duplicates (4.11) |
-| Inactive accounts | `users` worker | Warns at 23 months without activity, deletes at 24 (section 15) |
+| Inactive accounts | `users` worker | Warns at 23 months without activity, deletes at 24 (decision 11) |
 | Admin operations | `users` one-off tasks; AWS console or CLI with IAM | `users.invite`, `users.lock`, `users.delete` and `users.recover_pool`, and Cognito admin actions; no admin APIs in the app (4.10) |
 
 ### 3.3 What's central and what's per location
@@ -677,7 +679,7 @@ rebuilt (6.6) and a move away from Cognito needs no ID map (13.3).
 | Pre sign-up and Pre token generation triggers | `modules/cognito/functions/pre_signup.py` (4.11) and `modules/cognito/functions/pre_token.py` (5.3, v2 event, adds the `uid` and `onboarded` claims): one Lambda function of each per region, attached to every pool there. Pre sign-up's role: `ListUsers` and `AdminLinkProviderForUser` on that region's pools only; Pre token generation's needs no permissions beyond writing its logs, since the event carries `custom:uid` and `custom:onboarded`. Both are in `infra-live-identity` in every environment, because a pool can't sign anyone in without them |
 | `infra-live-edge` | Lambda@Edge reads every pool's issuer, JWKS and client IDs (from SSM) and the location → region map. The token handler's paths (`/auth/signin`, `/auth/callback`, `/auth/refresh`, `/auth/signout`) as their own cache behaviour with caching off; the handler's role may read the web clients' secrets, which `infra-live-identity` keeps in Secrets Manager in us-east-1 (6.2). The validator's `jwt_public_keys`, `jwt_issuer` and `jwt_audience` template inputs (`lambda_edge.tf`) and the `jwt_public_keys` variable are removed |
 | `services.tf` | Every service gets `COGNITO_ISSUERS` (issuer → location) and the client IDs. Today's token wiring is removed: the `JWT_KEY_ID`, `JWT_PUBLIC_KEYS`, `JWT_ISSUER` and `JWT_AUDIENCE` environment variables (`jwt_environment`), auth's secret keys `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID` and `EMAIL_HMAC_PEPPER` (`secret_keys`), and the `jwt_key_id` and `jwt_public_keys` variables |
-| Compliance evidence (`compliance.tf`) | Security Hub with the AWS Foundational Security Best Practices standard, the AWS Config recorder (global resources in us-east-1 only) and an evidence bucket per region, with `enable_security_hub` (stg and prod); Audit Manager registration with `enable_audit_manager` (prod). Here because each is one per account and region and must outlive the nightly destroys (14.3) |
+| Compliance evidence (`compliance.tf`) | Security Hub with the AWS Foundational Security Best Practices standard, the AWS Config recorder (global resources in us-east-1 only) and an evidence bucket per region, with `enable_security_hub` (stg and prod); Audit Manager registration with `enable_audit_manager` (prod). Here because each is one per account and region and must outlive the nightly destroys ([compliance.md](compliance.md) 6) |
 | CloudTrail | Cognito management events are in each account's CloudTrail event history (90 days, every region, no trail needed); a trail keeps them longer where `enable_cloudtrail` is on (stg and prod backend), and is destroyed with the environment (6.2, deferred SEC-09) |
 
 **Per-environment defaults** (`infra-live-identity/terraform/tfvars/`):
@@ -724,7 +726,7 @@ the domains and SES identities every day.
 | SES domain identities, DKIM and DMARC records and configuration sets | Verification and reset emails; DKIM keys and the sending reputation stay stable |
 | The AWS WAF web ACLs on the pools (stg and prod) | Managed login stays reachable while the rest of the environment is down, so it stays protected |
 | The log groups for Plus user activity logs (prod) | Sign-in audit history, with its retention period |
-| Security Hub, AWS Config and its evidence bucket, Audit Manager (stg and prod, 14.3) | The findings and the configuration record are the compliance evidence; disabling Security Hub deletes its findings |
+| Security Hub, AWS Config and its evidence bucket, Audit Manager (stg and prod, [compliance.md](compliance.md) 6) | The findings and the configuration record are the compliance evidence; disabling Security Hub deletes its findings |
 
 Each pool, in every environment, also has `deletion_protection = ACTIVE` and Terraform
 `prevent_destroy`, so neither a mistaken workflow run nor a console click can delete it.
@@ -872,7 +874,7 @@ addresses.
 Check early: the cookies use the `__Host-` and `__Secure-` prefixes, which need `Secure`. Chrome
 and Firefox accept `Secure` cookies on `http://localhost`; Safari may not, so try Safari first.
 
-Plus features are first seen in prod (section 12, 14.3).
+Plus features are first seen in prod (section 12; [compliance.md](compliance.md) 6).
 
 ### 6.4 Edge and network layout
 
@@ -1037,8 +1039,9 @@ the backup Cognito doesn't have (in prod, with Atlas backups behind it).
 
 ## 8. Control checklist
 
-Security and privacy controls at a glance. The article-by-article GDPR review is in
-[section 15](#15-gdpr-review).
+Security and privacy controls at a glance. Compliance (the laws in each market, the standards
+the design follows, the certifications, the evidence and the owner's checklist) is in
+[compliance.md](compliance.md).
 
 | Control | How this plan meets it |
 |---|---|
@@ -1078,22 +1081,12 @@ Security and privacy controls at a glance. The article-by-article GDPR review is
 | Risk-based sign-in | **Plus only** | Adaptive authentication. Doesn't apply to Google (federated) sign-ins |
 | Sign-in event logs | **Plus for detail** | CloudTrail records Cognito API calls on any plan; user activity logs with risk, IP and device detail need Plus with threat protection on |
 | AWS security patching | **Yes, for AWS's part** | AWS runs and patches Cognito under the shared responsibility model. **You own:** the pool and app client settings, IAM and key policies, SES, WAF rules, and the app's token checks and libraries |
-| AWS's reports cover buddy-app | **No** | They cover only what AWS runs. An auditor still reviews your configuration, the app and your processes ([section 14](#14-compliance-ownership)) |
+| AWS's reports cover buddy-app | **No** | They cover only what AWS runs. An auditor still reviews your configuration, the app and your processes ([compliance.md](compliance.md), sections 5 and 8) |
 
 ### 8.2 Standards the design follows
 
-| Standard | What it asks | This plan |
-|---|---|---|
-| OAuth 2.0 Security Best Current Practice (RFC 9700) | Authorization code with PKCE, no implicit flow, refresh tokens rotated or sender-bound, exact redirect URIs | Code + PKCE only, rotation on, fixed callback and sign-out URLs (6.1) |
-| OAuth 2.0 for Browser-Based Applications (IETF draft) | Tokens out of the page's JavaScript. In a strict backend-for-frontend they stay on the server; the token-mediating variant hands them to the browser only in `HttpOnly` cookies | The edge token handler (5.1): BFF-style, with the tokens themselves in `HttpOnly` cookies, since Lambda@Edge keeps no session store |
-| OAuth 2.0 for Native Apps (RFC 8252) | The system browser, never an embedded web view; PKCE | ASWebAuthenticationSession and Custom Tabs through Amplify (4.3) |
-| NIST SP 800-63B-4 | Long passwords, breached-password checks, phishing-resistant options, throttling | Passkeys, lockout and WAF; breached-password checks on Plus (prod). Passwords match Rev 4: 15+ characters with no class rules (decision 9), as it asks while a password can be the only factor |
-| OWASP ASVS (sessions and tokens) | Short-lived tokens checked on every request (signature, issuer, audience, expiry); CSRF defence; secure cookie attributes | 5-minute access tokens checked at the edge and in every service, `client_id` for audience; `SameSite`, `__Host-` prefix and the `Origin` check (5.1) |
-| Defence in depth, least privilege | No single layer trusted alone; narrow roles | WAF → edge check → ALB locked to CloudFront → service check → `{uid, location}` on every query; an account per environment; the Pre sign-up trigger's two-action role (4.11); the Pre token generation trigger's role only writes its logs |
-
-Following these standards makes the design audit-ready; it doesn't make buddy-app compliant by itself.
-That also needs the evidence and runbooks in section 14, the owner's steps in section 15 and 15.1,
-and the deferred findings in 14.4.
+Moved to [compliance.md](compliance.md), section 7 (OAuth 2.0 BCP, browser-based and native apps, NIST SP
+800-63B-4, OWASP ASVS, defence in depth).
 
 ---
 
@@ -1114,8 +1107,8 @@ that branch, applied to dev. Section 7 lists the same work by area, with its pha
 | 2c. Web app | Location picker, managed login through the token handler, first-run step, export, account deletion, sign out everywhere and email change; the admin screens deleted | `./check.sh frontend playwright` passes; in dev, invitation, sign-in, export and deletion work on the web in every location |
 | 2d. Mobile app | Amplify Auth with managed login (13.1, item 3 decided first) and the same screens as 2c; the admin screens deleted | `./check.sh app` and the Maestro flows pass; the same dev checks on iOS and Android |
 | 3. MFA, passkeys, Google | MFA as decided in 13.1 and passkeys in every pool; Google sign-in in every pool, for invited users only, with the Pre sign-up trigger in place since phase 1a (4.2, 4.11); the apps' settings screens (links to managed login) | Playwright and Maestro flows for each in dev, including Google linking to an invited account and refusing an uninvited one (4.11) |
-| 4a. Rollout | Promote to sbx, stg, then prod with the usual workflows, each after its identity stack (1b). Each environment's full apply removes the `auth` ECS services; then, by hand, its `auth` database is dropped in Atlas and its GitHub environment loses the JWT and pepper secrets and variables (section 7); dev's go once 2a is applied there. The mobile app is released with each environment's pool settings (13.1, item 3), prod's through the app stores. No environment holds data to keep, so there's no migration and no period with both systems. Before the first invitation in prod: the checks in decision 6, and prod threat protection starts in audit-only mode (14.3). Run order: "How 4a is run" below | Every environment signs in through Cognito only, on the web and in the mobile app, with no `auth` service, database or JWT secrets left; the prod checks done before the first invitation |
-| 4b. Compliance evidence | Security Hub, AWS Config, Audit Manager, runbooks ([section 14](#14-compliance-ownership)), including the pool-recovery runbook (6.6) | Security Hub shows no unexplained failures; prod threat protection in full-function mode; each runbook exists; a pool destroyed in dev on purpose recovered with every user's data |
+| 4a. Rollout | Promote to sbx, stg, then prod with the usual workflows, each after its identity stack (1b). Each environment's full apply removes the `auth` ECS services; then, by hand, its `auth` database is dropped in Atlas and its GitHub environment loses the JWT and pepper secrets and variables (section 7); dev's go once 2a is applied there. The mobile app is released with each environment's pool settings (13.1, item 3), prod's through the app stores. No environment holds data to keep, so there's no migration and no period with both systems. Before the first invitation in prod: the checks in decision 6, and prod threat protection starts in audit-only mode ([compliance.md](compliance.md) 6). Run order: "How 4a is run" below | Every environment signs in through Cognito only, on the web and in the mobile app, with no `auth` service, database or JWT secrets left; the prod checks done before the first invitation |
+| 4b. Compliance evidence | Security Hub, AWS Config, Audit Manager, runbooks ([compliance.md](compliance.md) 6), including the pool-recovery runbook (6.6) | Security Hub shows no unexplained failures; prod threat protection in full-function mode; each runbook exists; a pool destroyed in dev on purpose recovered with every user's data |
 | 5. Per-location storage | The eu-west-1 and us-east-1 clusters (option B, decided 2026-12-30, 2.3) with the moved `eu`, `us` and `br` data and uploads; the four changes in 2.3 and DB-01's "What changes if B is chosen"; remove stg and prod from `served_from`; the edge routes each location to its region | Every location's API calls are handled, and its data stored, in its own region |
 
 **How 2a is built, in order.** Each step passes its own checks before the next starts; the steps
@@ -1154,7 +1147,7 @@ go on one branch and are merged with 2b to 2d.
      auth has no topic or queue. `DELETION_PARTICIPANTS` and the stuck-deletion alarm moved to
      `users` in Compose and `infra-live-backend`. The apps' account screens still call the old
      route until 2c and 2d.
-   - **3c. Done** (not yet applied). The data export (4.6, 14.2):
+   - **3c. Done** (not yet applied). The data export (4.6; [compliance.md](compliance.md) 5):
      `GET /api/v1/users/me/export` (3/hour, allowed before the first-run step) returns one
      JSON file, as a download: the account record and profile, the Cognito record from
      `AdminGetUser` (attributes with the linked Google identity parsed, status, dates and MFA
@@ -1168,7 +1161,7 @@ go on one branch and are merged with 2b to 2d.
      documents in one collection (`413 export_too_large`) makes the export
      `503 export_unavailable`, never a partial copy. Step 6 adds `cognito-idp:AdminGetUser`
      to the `users` task role; step 4 added the export to `scripts/e2e/full-journey.py`.
-   - **3d. Done** (not yet applied). Inactive accounts and consent withdrawal (14.2), on
+   - **3d. Done** (not yet applied). Inactive accounts and consent withdrawal ([compliance.md](compliance.md) 5), on
      decisions 11 and 12. The `users` worker applies the inactive-account rule hourly
      (`users/app/inactivity.py`): one warning email through the region's SES
      (`users/app/mailer.py`, `MAIL_FROM`) after 700 days unused, then the usual deletion (4.9)
@@ -1490,12 +1483,12 @@ merged and the full `./check.sh` passes on that commit.
    it isn't): invitations and emailed codes go to real addresses.
 4. **prod, before the first invitation** (before prod's step 2.3):
    - decision 6's checks (13): the privacy notice, processor agreements and records of
-     processing (PRIV-03), the DPIA and the breach runbook (section 15); for `eu`, the EU
+     processing (PRIV-03), the DPIA and the breach runbook ([compliance.md](compliance.md) 3.1); for `eu`, the EU
      representative (and a UK one if UK users are invited); the Standard Contractual Clauses and
      transfer risk assessment while `served_from` is in force;
    - threat protection is in audit-only mode (`threat_protection_mode = "AUDIT"`,
      `infra-live-identity/terraform/tfvars/prod.tfvars`): note the date of the first invitation,
-     since the switch to full function comes two weeks later (14.3, phase 4b);
+     since the switch to full function comes two weeks later ([compliance.md](compliance.md) 6, phase 4b);
    - the WAF stays in Count mode (`waf_block = false`) for prod's first days, then `true` once
      its log is clean.
 5. **Done** (4a's done-when): every environment signs in through Cognito only, on the web and on
@@ -1508,7 +1501,7 @@ runbooks run).
 
 - **Decided 2026-12-30:** the identity stack owns the compliance services (each is one per
   account and region, and the stack runs in every region and outlives the nightly destroys), in
-  stg and prod only, with Audit Manager in prod only. 14.3 said "every account": dev and sbx stay
+  stg and prod only, with Audit Manager in prod only. The compliance section first said "every account": dev and sbx stay
   off for cost, like GuardDuty, and `local` can't have them (it shares dev's account).
 - **Terraform** (`infra-live-identity/terraform/compliance.tf`, `enable_security_hub` and
   `enable_audit_manager` in each environment's tfvars): Security Hub with only the AWS
@@ -1518,7 +1511,7 @@ runbooks run).
   by hand, since the regions apply in parallel: `docs/environments.md` section 4), and its
   delivery channel; an evidence bucket per region (versioned, Config's files kept
   `log_retention_days`, Audit Manager's reports under `audit-manager/`); the Cognito.1
-  automation rule (14.3); Audit Manager's registration. Tests: `tests/stack.tftest.hcl` (the
+  automation rule ([compliance.md](compliance.md) 6); Audit Manager's registration. Tests: `tests/stack.tftest.hcl` (the
   recorder's regions and role, the bucket and its policy, the standard, the rule going with
   `ENFORCED`, both validations) and every environment's runs.
 - **Deviation, recorded: the Audit Manager assessments are made by hand.** Each names a person's
@@ -1607,7 +1600,7 @@ and the cutover are the owner's, in the runbook,
 | Same email in two locations | Two separate accounts by design (decision 3); the screens in 4.1 keep people in their location; the administrator deletes an unwanted second account (4.9) |
 | Cognito API and managed login rate limits | Check Service Quotas in each region before the first invitation; raise them for the expected invitation and sign-in rate as the user count grows |
 | Cost grows with users | A billing alarm on Cognito in each account; volume pricing from AWS before 1M MAU; alternatives in 11.4 |
-| Moto doesn't cover managed login, passkeys or Plus features | Managed login and passkeys tested in dev and by hand in mode 2 (6.3); Plus features first seen in prod's audit-only period (14.3) |
+| Moto doesn't cover managed login, passkeys or Plus features | Managed login and passkeys tested in dev and by hand in mode 2 (6.3); Plus features first seen in prod's audit-only period ([compliance.md](compliance.md) 6) |
 | The Pre token generation trigger is on every token | A failure, timeout or throttle stops every sign-in and refresh in that region. Keep it tiny (it copies two attributes), alarm on its errors and throttles, and check Lambda concurrency in each region |
 | Access stays valid up to 5 minutes after revocation | Accepted. That's the shortest access-token lifetime Cognito allows |
 | Refresh-token reuse goes undetected | Today's `auth` service revokes a token's whole family and alarms when an old refresh token is reused (production-readiness-review.md, AUTH-02). Cognito's documentation describes its rotation invalidating the old token (after a grace period), but not revoking the whole family when an old token is reused, so whoever refreshes first with a stolen refresh token gets a new, valid chain that lasts until it expires or a global sign-out, and the other party (often the real owner) is the one signed out. Mitigated by `HttpOnly` cookies scoped to `/auth/` (web), the Keychain or Keystore (mobile), and on Plus, adaptive authentication and activity logs. Confirm Cognito's behaviour in dev |
@@ -1704,7 +1697,7 @@ stays up all month, 6.2):
   costs; add about $35.
 - prod's Plus user activity logs add CloudWatch Logs ingestion and storage, which grow with sign-ins.
 
-**Compliance evidence (14.3, phase 4b; `infra-live-identity/terraform/compliance.tf`):** usage-based,
+**Compliance evidence ([compliance.md](compliance.md) 6, phase 4b; `infra-live-identity/terraform/compliance.tf`):** usage-based,
 so these are estimates to check against Cost Explorer after the first month, not list totals.
 
 | Service | Price (list prices as last known: check the pricing pages before relying on them) | stg | prod |
@@ -1787,7 +1780,7 @@ is in 13.2.
   users are invited, 4.2), no WAF and no replicas.
 - **stg** mirrors prod's setup, WAF and invite-only included, on Essentials. The Plus-only
   checks (compromised credentials, adaptive authentication, activity logs) are first seen in prod,
-  during its two-week audit-only period (14.3).
+  during its two-week audit-only period ([compliance.md](compliance.md) 6).
 
 ---
 
@@ -1796,7 +1789,7 @@ is in 13.2.
 1. **Feature plan — decided 2026-12-20: Plus in prod, Essentials in local, dev, sbx and stg.** Plus
    is the most Cognito can do for compliance: compromised-credential detection, risk-based sign-in,
    sign-in event logs, and Security Hub's Cognito.1 check passes in prod. The non-production pools
-   stay inside the free tier, with Cognito.1 suppressed there (14.3). Prod cost: the "Total with
+   stay inside the free tier, with Cognito.1 suppressed there ([compliance.md](compliance.md) 6). Prod cost: the "Total with
    Plus" row in 11.2. The tier is the `user_pool_tier` variable of `modules/cognito`,
    set per environment.
 2. **Web tokens — decided 2026-12-20: `HttpOnly` cookies set by a token handler at the edge** (5.1),
@@ -1838,7 +1831,7 @@ is in 13.2.
    collection and no sign-up code in buddy-app.
    - **Before the first invitation in prod (phase 4a):** invitees are real users, so GDPR applies in
      full. The privacy notice, processor agreements and records of processing (PRIV-03), the DPIA
-     and the breach runbook exist (section 15). For `eu`, the EU representative is appointed
+     and the breach runbook exist ([compliance.md](compliance.md) 3.1). For `eu`, the EU representative is appointed
      (Article 27), with a UK representative too if UK users are invited (UK GDPR Article 27;
      Switzerland's revised FADP can also require one), and, while `served_from` is in force,
      Standard Contractual Clauses and a transfer risk assessment cover EU data in ap-south-1
@@ -1853,7 +1846,7 @@ is in 13.2.
    pool is rebuilt from `users` (6.6), and leaving Cognito needs no ID map (13.3). The cost is a
    second trigger per region.
 9. **Password policy — decided 2026-12-28: 15+ characters with no character-class rules**, as NIST
-   SP 800-63B-4 asks while a password can be the only factor (8.2), with a history of 5 and
+   SP 800-63B-4 asks while a password can be the only factor ([compliance.md](compliance.md) 7), with a history of 5 and
    temporary passwords valid for 7 days. Set in `modules/cognito`, the same in every pool.
 10. **Onboarding gate — decided 2026-12-28: a claim in the access token** (4.8). `users` sets the
     mutable `custom:onboarded` attribute once the first-run step is done, the Pre token generation
@@ -1862,8 +1855,11 @@ is in 13.2.
     The cost is a second attribute in the trigger and one token refresh after the step. The
     attribute is in the pool schema from the start, since custom attributes can't be added to a
     user's token any other way and can't be removed once added.
-11. **Inactive-account warning — decided 2026-12-28: SES from `users`** (section 15). The `users`
-    worker sends it through the region's SES identity that `infra-live-identity` verifies for the
+11. **Inactive-account warning — decided 2026-12-28: SES from `users`** (GDPR 5(1)(e), storage
+    limitation; [compliance.md](compliance.md) 10). The `users` worker emails a warning after 23
+    months (700 days) without activity and runs the deletion (4.9) at 24 months (730 days), never
+    sooner than 30 days after the warning; a locked account (4.10) is left alone. It sends the
+    warning through the region's SES identity that `infra-live-identity` verifies for the
     pools. Cognito has no API for an arbitrary message: its emails are only invitations,
     verification codes and password resets. The warning is in English only for now.
 12. **Consent withdrawal — decided 2026-12-28: purge the children's data, keep the account**
@@ -1915,7 +1911,7 @@ would cost to keep extending it.
 | Stronger sign-in | Password and Google only; passkeys, TOTP or email codes are new code to build and secure | Passkeys, TOTP and email codes built in; on Plus, breached-password checks and adaptive authentication (3.1) | Cognito |
 | Session security | Refresh-token reuse revokes the whole family and alarms (AUTH-02) | Rotation, but no documented family revocation (section 10) | Today's service |
 | Security fixes | buddy-app's: every auth flaw, key rotation, edge case | AWS's, for the identity layer | Cognito |
-| Compliance evidence | buddy-app proves every control | AWS's SOC, ISO 27001 and PCI DSS reports, CloudTrail on admin actions; the rest is still buddy-app's (section 14) | Cognito |
+| Compliance evidence | buddy-app proves every control | AWS's SOC, ISO 27001 and PCI DSS reports, CloudTrail on admin actions; the rest is still buddy-app's ([compliance.md](compliance.md) 5) | Cognito |
 | Data residency | One global set of collections, which needs a Global Cluster or keeps everything in ap-south-1 | A pool per location keeps credentials in their jurisdiction and makes option B possible (2.3) | Cognito |
 | Running it | Collections, a worker, the signing-key pipeline, alarms | Terraform and pool settings | Cognito |
 | Cost up to 10,000 MAU | The ECS tasks it already uses | Essentials is free; Plus costs extra (11.2) | Even |
@@ -1987,144 +1983,12 @@ MongoDB or S3 moves.
 
 ---
 
-## 14. Compliance ownership
+## 14. Compliance
 
-AWS's reports cover what AWS runs. Everything else is buddy-app's to set up, run and prove.
-
-```
- 100% compliance for buddy-app's sign-in
- ├─ AWS's part     → inherited: AWS's SOC 2 / ISO 27001 reports, downloaded from AWS Artifact
- ├─ Your part      → the controls in 14.2, with evidence (14.3)
- └─ Your own audit → an independent auditor tests both and issues buddy-app's own report (14.4)
-```
-
-Because Cognito does almost all of authentication, most sign-in controls sit in AWS's part. What's
-left for buddy-app is configuration, the token checks, the two triggers, data subject rights and
-processes.
-
-### 14.1 What AWS covers (inherited)
-
-Cognito's, SES's and WAF's servers, storage, encryption, patching, physical security, network
-protection and availability; Cognito's own credential storage, token signing and key rotation.
-Evidence: AWS's SOC 1/2/3 reports, ISO 27001/27017/27018 certificates and PCI DSS attestation,
-downloaded from **AWS Artifact**.
-
-**Read the "Complementary User Entity Controls" section of AWS's SOC 2 report.** It lists the
-controls AWS assumes each customer runs. Map each one to a row in 14.2; any without a row is a gap.
-
-### 14.2 What buddy-app owns
-
-| Area | Control | Where |
-|---|---|---|
-| Cognito configuration | Password policy, MFA, passkeys, token lifetimes, rotation, revocation, enumeration protection, threat protection mode, the Pre sign-up and Pre token generation triggers | `modules/cognito`, reviewed in Terraform plans |
-| Token checks | Edge and service verification of issuer, client, token use, expiry and signature; the web token handler and its cookies | Section 5, 5.1 |
-| Access control | Admin actions through IAM with MFA only; no person has standing access to app databases; least-privilege roles | `iam.tf`, 4.10 |
-| Residency | Pool per location, regional SES, WAF in stg and prod | 2.1 |
-| Resilience | Each pool in one region, no replica for now (decision 5); a lost pool rebuilt from `users`, tested in dev (6.6, phase 4b) | 6.6, section 10, the pool recovery drill ([compliance-runbooks.md](compliance-runbooks.md)) |
-| Data subject rights | Export, email change, consent record, deletion, inactive accounts | 4.6–4.9, section 15 |
-| Personal data in logs | The WAF logs (stg and prod, 6.1) keep each request's client IP, which is personal data: list them in the records of processing and the privacy notice (purpose: protecting sign-in; legal basis: legitimate interests; kept `log_retention_days`, 365 in stg and prod, unless a shorter period is chosen for these logs). The query string, `authorization` and `cookie` are redacted | Owner (PRIV-03), `infra-live-identity/terraform/waf.tf` |
-| Logging | CloudTrail event history in every account, a trail in stg and prod; Plus activity logs; retention set | CloudTrail design is deferred (SEC-09) |
-| Change management | Every change through Terraform and CI with plans and tests | `.github/workflows`, `check.sh` |
-| Vulnerability management | Dependency and image scanning (SBOMs, Trivy, CodeQL); patching the token-check libraries | Existing CI |
-| Backup and teardown | Every environment's pools excluded from destroy (`infra-live-identity`); Atlas backups in-region; the deletion ledger with Object Lock (4.9); pool recovery from `users` (6.6) | 4.9, 6.2, 6.6, `infra-operations.md` |
-| Incident response | Breach runbook with the GDPR 72-hour clock (section 15, Article 33) | [compliance-runbooks.md](compliance-runbooks.md), "Personal data breach" |
-| Access reviews | Quarterly review of IAM users and roles, the GitHub admin, Atlas and Google | [compliance-runbooks.md](compliance-runbooks.md), "Access review" |
-| Vendor management | AWS, MongoDB Atlas, Google, the AI providers: agreements and reports on file | Owner (PRIV-03) |
-
-### 14.3 Prove it continuously
-
-| Tool | What it does | Setup |
-|---|---|---|
-| **AWS Security Hub** | Automatic checks against the AWS Foundational Security Best Practices standard (Cognito, IAM, S3, ECS and more) | stg and prod, every region, in Terraform (`infra-live-identity/terraform/compliance.tf`; decided 2026-12-30: not dev or sbx, for cost). The console may call it Security Hub CSPM |
-| **AWS Config** | Records configuration and runs the rules behind Security Hub's checks | With Security Hub; the account's global resources (IAM) recorded in us-east-1 only |
-| **AWS Audit Manager** | Prebuilt SOC 2, GDPR and ISO 27001 frameworks; evidence from CloudTrail, Config and Security Hub | prod, per region: the account registered in Terraform, the SOC 2 and GDPR assessments made by hand ([compliance-runbooks.md](compliance-runbooks.md)). Its SOC 2 framework automates 15 of 61 controls; the other 46 need uploaded evidence |
-| AWS Artifact | AWS's reports and agreements (the GDPR data processing addendum) | Download yearly, or when an auditor asks |
-| Optional: Vanta or Drata | Evidence collection, policies, audit workflow | Paid; worth it once an audit is booked |
-
-Security Hub, Config and Audit Manager charge by usage: the estimates are in 11.3 ("Compliance
-evidence"), and `aws-cost-estimate.md` points there. Artifact is free.
-
-**Security Hub check Cognito.1** requires threat protection in full-function enforcement mode.
-
-- **prod (Plus):** run threat protection in audit-only mode for two weeks from the first invitation,
-  as AWS advises, then switch to full function. Cognito.1 passes from then on; until the switch,
-  the audit-only period is a dated exception: a Security Hub automation rule (`compliance.tf`,
-  while `threat_protection_mode` isn't `ENFORCED`) suppresses the finding with that note, and the
-  switch's runbook records the dates ([compliance-runbooks.md](compliance-runbooks.md)).
-- **stg (Essentials):** the same rule suppresses Cognito.1 with the note "Non-production, Essentials
-  by design". local, dev and sbx have no Security Hub.
-
-### 14.4 Your own audit
-
-Only an independent auditor can give buddy-app its own **SOC 2 Type II** report (controls tested over
-3–12 months) or **ISO 27001** certificate (audited yearly). They rely on AWS's reports for the
-AWS-run parts and test 14.2 for the rest.
-
-Before booking one, finish the deferred findings an auditor will raise: **SEC-04** (the deploy role
-trusts any branch and has AdministratorAccess), **SEC-09** (CloudTrail design) and **DR-01** (destroy
-safety), all in `docs/production-readiness-review.md`.
-
----
-
-## 15. GDPR review
-
-✅ covered by this plan · 📋 the owner's (policy, contract or legal step) · ⚠️ open, with when it
-closes.
-
-**GDPR doesn't require residency.** It allows transfers outside the EU with safeguards (Articles
-44–49). Keeping EU data in eu-west-1 is a stronger choice that makes transfers rare and easier to
-defend; it doesn't replace the other articles.
-
-| Article | Requirement | Status |
-|---|---|---|
-| 5(1)(c) Minimisation | Only the data needed | ✅ Cognito holds email, credentials, MFA settings, linked Google identities and `custom:uid` only (2.1 rule 3) |
-| 5(1)(e) Storage limitation | Don't keep data longer than needed | ✅ The `users` worker emails a warning through SES after 23 months (700 days) without activity and runs the deletion (4.9) at 24 months (730 days), never sooner than 30 days after the warning (decision 11). A locked account (Article 18) is left alone. 📋 State the 24-month period in the privacy policy |
-| 6, 7 Lawful basis and consent | A basis for each purpose; consent provable | ✅ Consent record (4.8); withdrawing `child_data` consent (Article 7(3)) purges the children's data and keeps the account, with the withdrawal recorded (decision 12). 📋 The basis per purpose (contract for the account, consent for child data and AI generation) |
-| 8 Children | Parental responsibility for a child's data | ✅ Adult and parent confirmation (4.8). Children have no accounts, so Cognito holds no child data |
-| 12–14 Transparency | Privacy notice | 📋 PRIV-03. List Cognito, SES and WAF, each region, and Google sign-in |
-| 15, 20 Access and portability | Copy of the data, machine-readable | ✅ Account export (4.6) |
-| 16 Rectification | Correct the data | ✅ Email change in Cognito (4.7); names in the `users` profile |
-| 17 Erasure | Delete on request | ✅ Deletion across services and Cognito (4.9). Cognito keeps no backups. Atlas backups keep deleted data until they expire; state that period in the privacy policy. After a restore, the deletion ledger is replayed (`users.replay_deletions`, 4.9), so an erased user stays erased; the ledger keeps only the `uid`, location and time, for the backups' retention period |
-| 18, 21 Restriction and objection | Stop processing on request | ✅ `users.lock` restricts the account and records it (4.10); the request's runbook is in [compliance-runbooks.md](compliance-runbooks.md) |
-| 25 Privacy by design | Built in, not bolted on | ✅ Pool per jurisdiction, credentials only in Cognito, no global email index, `uid` in logs |
-| 27 EU representative | Needed with no EU establishment but EU users | 📋 Appoint one before the first `eu` invitation in prod (decision 6), unless the business sets up in the EU. The `eu` location also holds UK users, who need a UK representative (UK GDPR Article 27), and Swiss users, for whom the revised FADP can require one (15.1) |
-| 28 Processors | Agreement with every processor | ✅ AWS's GDPR data processing addendum covers Cognito, SES and WAF. 📋 Google (sign-in) and the AI providers (PRIV-03) |
-| 30 Records of processing | Written register | 📋 Rows for Cognito, SES and WAF per region, and Google sign-in |
-| 32 Security | Appropriate technical measures | ✅ Managed login, MFA, passkeys, short-lived tokens, rotation, encryption at rest, WAF, least privilege. Plus adds risk-based sign-in and leaked-credential checks. Article 32(1)(b)–(c) availability and resilience: AWS's regional SLA, and pool recovery from `users` (6.6); replicas deferred (decision 5) |
-| 33, 34 Breach notification | Tell the regulator within 72 hours | ✅ The breach runbook ([compliance-runbooks.md](compliance-runbooks.md)): detection, containment, the 72-hour clock, who decides, the user notice and the register. 📋 Confirm each location's authority and its own deadlines with the reviewer, before the first invitation there |
-| 35 DPIA | Impact assessment for high-risk processing | 📋 **Treat as required, beyond sign-in:** children's data and AI-generated personality and growth profiles. Do it before the first invitation in prod (decision 6); this plan's residency and security design are inputs |
-| 44–49 Transfers | Safeguards for data leaving the EU | ⚠️ **Open until phase 5.** Sign-in is in the EU from the start (2.2), but while `served_from` is in force, EU users' API calls and stored data are in ap-south-1 (India has no EU adequacy decision), so Standard Contractual Clauses and a transfer risk assessment are needed for that period, from the first `eu` invitation (decision 6). After phase 5, only the AI providers receive EU data outside the EU (PRIV-03). AWS's data processing addendum includes the Standard Contractual Clauses, and the EU–US Data Privacy Framework applies to US transfers. A customer who rules out any US-owned provider would need the AWS European Sovereign Cloud, which this plan doesn't cover |
-
-None of this is legal advice. Have someone qualified review the lawful bases, the DPIA, the
-retention periods and the transfer position before the first invitation in prod.
-
-### 15.1 Children's-data laws beyond GDPR
-
-The review above covers GDPR only. buddy-app keeps data about children (profiles, AI-generated
-personality and growth profiles), and child view records what children do themselves (moods and
-notes in their own words, game times and scores, `docs/data-residency.md`). The pools serve these
-markets too:
-
-| Law | Location | Why it matters here | Status |
-|---|---|---|---|
-| India: Digital Personal Data Protection Act 2023 and its rules | `in` | A child is anyone under 18; processing their data needs verifiable consent from a parent, and tracking, behavioural monitoring and targeted advertising aimed at children are restricted. The AI profiles and child view's activity are what to check | 📋 Likely the largest market: review before the first `in` invitation in prod |
-| US: COPPA | `us` | Applies to personal information collected from children under 13. Child view's notes and activity may count. It expects verifiable parental consent (more than a checkbox), parental access to and deletion of the child's data, and limited retention | 📋 Review before the first `us` invitation in prod |
-| Brazil: LGPD, Article 14 | `br` | Children's data processed in their best interest, with specific consent from at least one parent | 📋 Review before the first `br` invitation in prod |
-| UK GDPR and the ICO's Age Appropriate Design Code | `eu` (the United Kingdom is in `eu`, `shared/routing.json`) | The code applies to online services likely to be used by children, and child view is; high-privacy defaults, no nudging, a DPIA. UK GDPR also needs a UK representative (Article 27) | 📋 Review with the `eu` steps in decision 6 |
-| Switzerland: revised FADP | `eu` | Its own processor and transfer rules, and possibly a Swiss representative | 📋 Check with the `eu` steps |
-
-What the plan already gives these reviews:
-
-- **The first-run step (4.8)** records adult and parent confirmation and the consents, with their
-  versions and times. Whether that's *verifiable* parental consent under DPDP and COPPA is the
-  question for the reviewer; a stronger method may be needed in `in` and `us`.
-- **Export (4.6), deletion (4.9) and withdrawing `child_data` consent (4.8)** cover a parent's
-  access to and deletion of their child's data.
-- **Children have no accounts,** so Cognito holds no child data; the child data is in the services'
-  databases, in the location's region once `served_from` no longer applies.
-
-Each location's privacy notice, consent wording and DPIA should name the laws of that location. None
-of this is legal advice.
+Moved to [compliance.md](compliance.md), with the owner's clearance checklist: what AWS covers and what
+buddy-app owns, the evidence tools, the security standards, the SOC 2 and ISO 27001 audit, the
+transfers, the GDPR review article by article, the other laws in each location, the app stores and
+the accepted risks. This plan keeps how each control is built.
 
 ---
 
@@ -2172,9 +2036,6 @@ of this is legal advice.
 - [Pre token generation Lambda trigger](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-pre-token-generation.html)
 - [Amazon Verified Permissions](https://docs.aws.amazon.com/verifiedpermissions/latest/userguide/what-is-avp.html)
 - [CloudFront VPC origins](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html)
-- [India: Digital Personal Data Protection Act 2023](https://www.meity.gov.in/data-protection-framework)
-- [FTC: Children's Online Privacy Protection Rule (COPPA)](https://www.ftc.gov/legal-library/browse/rules/childrens-online-privacy-protection-rule-coppa)
-- [ICO: Age Appropriate Design Code](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/childrens-information/childrens-code-guidance-and-resources/)
 - [Supabase: monthly active users](https://supabase.com/docs/guides/platform/manage-your-usage/monthly-active-users)
 - [Supabase pricing](https://supabase.com/docs/pricing)
 - [Auth0 pricing](https://auth0.com/pricing)

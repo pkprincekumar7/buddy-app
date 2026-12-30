@@ -351,7 +351,7 @@ Cognito holds the credentials (password, Google link, MFA), in the user's own lo
 | `locked` | bool | ✅ | Locked with `users.lock` (the user is disabled in Cognito) |
 | `invited_at`, `onboarded_at` | date | ✅ | Sign-up is invite-only (plan 4.2); `onboarded_at` is the first-run step (4.8), also the token's `onboarded` claim |
 | `country_code`, `adult_confirmed_at`, `consents`, `consent_withdrawals` | | — | The first-run step's answers and the evidence of each consent and withdrawal (4.8) |
-| `last_seen_at`, `inactivity_warned_at`, `inactive_deletion_at` | date | — | The inactive-account rule (plan section 15) |
+| `last_seen_at`, `inactivity_warned_at`, `inactive_deletion_at` | date | — | The inactive-account rule (plan decision 11) |
 | `deletion` | object | — | Set once deletion starts: who must confirm, who has, and whether the Cognito user is disabled (10.3) |
 | `version`, `schema_version` | int | ✅ | |
 

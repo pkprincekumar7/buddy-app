@@ -20,6 +20,7 @@ Web frontend: **Tailwind CSS v4** + **shadcn/ui** (Radix UI primitives), **TanSt
 | Adding an environment (dev/qa/stg/perf/prod…) across AWS accounts and regions | [docs/environments.md](docs/environments.md) |
 | First stg apply and deploy, and the checks that need a running environment | [docs/stg-first-deploy.md](docs/stg-first-deploy.md) |
 | Where personal data is stored and which processors receive it (residency matrix) | [docs/data-residency.md](docs/data-residency.md) |
+| Compliance status: the laws in each market, standards, certifications, evidence, and the owner's clearance checklist | [docs/compliance.md](docs/compliance.md) |
 | Running tests and coverage | [docs/tests.md](docs/tests.md) |
 | Every command to run the web app's and the phone app's tests | [frontend/TESTING.md](frontend/TESTING.md), [frontend-app/TESTING.md](frontend-app/TESTING.md) |
 | The browser tests' plan: layout, stubbed API, conventions, pitfalls | [docs/web-ui-test-plan.md](docs/web-ui-test-plan.md) |

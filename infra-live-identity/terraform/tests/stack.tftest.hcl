@@ -373,7 +373,7 @@ run "trigger_alarms_need_ops_email" {
   expect_failures = [var.ops_email]
 }
 
-# Compliance evidence (compliance.tf, 14.3): Config records the global resources once, in
+# Compliance evidence (compliance.tf, compliance.md 6): Config records the global resources once, in
 # us-east-1; Cognito.1 is suppressed only while threat protection isn't ENFORCED.
 run "compliance_evidence_records_global_resources_in_us_east_1_only" {
   command = plan

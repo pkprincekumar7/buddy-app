@@ -1,5 +1,5 @@
 # prod: six pools in three regions on Plus, threat protection starting in audit-only mode
-# (14.3), with WAF. No replicas for now (docs/cognito-auth-plan.md, decision 5).
+# (compliance.md 6), with WAF. No replicas for now (docs/cognito-auth-plan.md, decision 5).
 user_pool_tier         = "PLUS"
 threat_protection_mode = "AUDIT"
 mobile_callback_urls = {
@@ -15,7 +15,7 @@ enable_waf = true
 waf_block  = false
 
 # Security Hub, Config and Audit Manager in every region; Cognito.1 suppressed while threat
-# protection isn't ENFORCED (compliance.tf, 14.3).
+# protection isn't ENFORCED (compliance.tf, compliance.md 6).
 enable_security_hub  = true
 enable_audit_manager = true
 

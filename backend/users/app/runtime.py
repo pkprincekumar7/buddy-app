@@ -105,7 +105,7 @@ class UsersSettings(ServiceSettings):
         if not self.mail_from:
             problems.append(
                 "MAIL_FROM is unset: inactive accounts would never be warned or deleted "
-                "(section 15, storage limitation)"
+                "(plan decision 11, storage limitation)"
             )
         return problems
 

@@ -1,12 +1,13 @@
 # Compliance runbooks
 
-The operator's procedures behind [cognito-auth-plan.md](cognito-auth-plan.md) section 14 (what
-buddy-app owns and how it proves it) and section 15 (GDPR), built in phase 4b. Each says when it
-runs and what record to keep. The records are the evidence an auditor asks for (14.4), so a step
-done without its record counts as not done.
+The operator's procedures behind [compliance.md](compliance.md) (what buddy-app owns and how
+it proves it, sections 5 and 6, and GDPR, section 10), built in phase 4b of
+[cognito-auth-plan.md](cognito-auth-plan.md). Each says when it runs and what record to keep;
+compliance.md's clearance checklist (section 3) names each one. The records are the evidence an
+auditor asks for (compliance.md 8), so a step done without its record counts as not done.
 
 None of this is legal advice. The breach and request runbooks name decisions the owner makes
-with someone qualified, before the first invitation in prod (decision 6).
+with someone qualified, before the first invitation in prod (cognito-auth-plan.md, decision 6).
 
 | Runbook | When | Record |
 |---|---|---|
@@ -59,8 +60,8 @@ The suppressions in place:
 
 | Control | Where | Reason |
 |---|---|---|
-| Cognito.1 (threat protection in full-function mode) | stg | Essentials by design: threat protection needs Plus (14.3) |
-| Cognito.1 | prod, while `threat_protection_mode` isn't `ENFORCED` | Audit-only for two weeks from the first invitation (14.3); the rule goes with the switch below |
+| Cognito.1 (threat protection in full-function mode) | stg | Essentials by design: threat protection needs Plus (compliance.md 6) |
+| Cognito.1 | prod, while `threat_protection_mode` isn't `ENFORCED` | Audit-only for two weeks from the first invitation (compliance.md 6); the rule goes with the switch below |
 
 ---
 
@@ -68,7 +69,7 @@ The suppressions in place:
 
 prod's pools start with threat protection in audit-only mode (`threat_protection_mode = "AUDIT"`,
 `infra-live-identity/terraform/tfvars/prod.tfvars`), as AWS advises, so its risk decisions can
-be checked before they block anyone (14.3).
+be checked before they block anyone (compliance.md 6).
 
 1. **Two weeks after the first invitation in prod**, look at what it would have blocked: in each
    prod region, Cognito → each pool → **Threat protection** → the risk events (and the Plus
@@ -80,12 +81,16 @@ be checked before they block anyone (14.3).
 3. Apply the commit through stg (stg's pools are unchanged), then `terraform-live-identity.yml`
    in prod. The apply removes the Cognito.1 automation rule; Security Hub marks Cognito.1
    passed at its next check.
-4. Record the commit and the date. The audit-only period is the dated exception 14.3 asks for:
+4. Record the commit and the date. The audit-only period is the dated exception compliance.md 6 asks for:
    from the first invitation to this date.
 
 ---
 
 ## Audit Manager assessments
+
+> **Don't use this runbook yet.** AWS Audit Manager hasn't accepted new accounts or regions
+> since 2026-04-30, so prod's registration will fail. [compliance.md](compliance.md) C-14
+> removes it and replaces this runbook (section 6 there).
 
 Terraform registers prod's account with AWS Audit Manager in each region
 (`enable_audit_manager`, `compliance.tf`). The assessments are made by hand, once, since each
@@ -102,10 +107,10 @@ names its owner (a person's role) and its scope:
 4. **Owner:** the role the owner signs in with (the process owner); there are no other
    delegates.
 5. Record the assessments' names. Evidence collection starts from creation, and a SOC 2 Type II
-   period (14.4) can only start once it runs, so create them as soon as prod's identity stack
+   period (compliance.md 8) can only start once it runs, so create them as soon as prod's identity stack
    is applied.
 
-Most controls need evidence uploaded by hand (the SOC 2 framework automates 15 of 61, 14.3): the
+Most controls need evidence uploaded by hand (the SOC 2 framework automates 15 of 61, compliance.md 6): the
 records from these runbooks are that evidence. Upload each to its control as manual evidence,
 or generate an assessment report into the bucket when an auditor asks.
 
@@ -152,7 +157,7 @@ count `users.recover_pool` reports, and what didn't go as 6.6 says (fix 6.6 in t
 
 ## Access review
 
-Quarterly. "Least privilege, no standing access" (14.2) is only true if someone checks.
+Quarterly. "Least privilege, no standing access" (compliance.md 5) is only true if someone checks.
 
 | Where | Check |
 |---|---|
@@ -171,8 +176,8 @@ Quarterly. "Least privilege, no standing access" (14.2) is only true if someone 
 
 Yearly, or when an auditor asks: download AWS's SOC 2 Type II report and ISO 27001 certificate
 from AWS Artifact in the prod account, and accept the GDPR data processing addendum there once.
-Read the report's "Complementary User Entity Controls" and map each to a row of 14.2; a control
-without a row is a gap to add (14.1). **Record:** the reports with their dates, and the mapping.
+Read the report's "Complementary User Entity Controls" and map each to a row of compliance.md 5; a control
+without a row is a gap to add (compliance.md 4). **Record:** the reports with their dates, and the mapping.
 
 ---
 

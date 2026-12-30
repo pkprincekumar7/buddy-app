@@ -123,7 +123,7 @@ locals {
   # worker finishes them, so both get it.
   deletion_participants = ["children", "onboarding", "discover", "grow", "transform", "release"]
   deletion_environment  = [{ name = "DELETION_PARTICIPANTS", value = join(",", local.deletion_participants) }]
-  # The inactive-account warning's sender (users.app.mailer, section 15 of the plan): the
+  # The inactive-account warning's sender (users.app.mailer, decision 11 of the plan): the
   # address infra-live-identity verifies in SES for the pools. Both runtimes read it, since
   # stg and prod refuse to start without it (unsafe_settings).
   # The admin calls go to each location's pool (users.app.identity) and deletion writes each

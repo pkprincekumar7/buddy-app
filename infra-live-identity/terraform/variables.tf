@@ -69,7 +69,7 @@ variable "user_pool_tier" {
 }
 
 variable "threat_protection_mode" {
-  description = "Plus threat protection: OFF, AUDIT or ENFORCED. prod starts in AUDIT (14.3)."
+  description = "Plus threat protection: OFF, AUDIT or ENFORCED. prod starts in AUDIT (compliance.md 6)."
   type        = string
   default     = "OFF"
 }
@@ -134,7 +134,7 @@ variable "waf_block" {
 }
 
 variable "enable_security_hub" {
-  description = "AWS Security Hub (the AWS Foundational Security Best Practices standard) and the AWS Config recorder its checks run on, in this region (compliance.tf, docs/cognito-auth-plan.md 14.3): true in stg and prod, false in local, dev and sbx."
+  description = "AWS Security Hub (the AWS Foundational Security Best Practices standard) and the AWS Config recorder its checks run on, in this region (compliance.tf, docs/compliance.md 6): true in stg and prod, false in local, dev and sbx."
   type        = bool
 
   validation {

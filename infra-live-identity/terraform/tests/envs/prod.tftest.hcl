@@ -38,7 +38,7 @@ run "prod_ap_south_1_plans" {
   }
   assert {
     condition     = alltrue([for l, p in module.pool : join(",", p.activity_log_delivery) == "userAuthEvents"])
-    error_message = "prod keeps every pool's user activity logs, for the audit-only period's risk decisions (6.1, 14.3)."
+    error_message = "prod keeps every pool's user activity logs, for the audit-only period's risk decisions (6.1; compliance.md 6)."
   }
 
   variables {
@@ -71,7 +71,7 @@ run "prod_ap_south_1_plans" {
   }
   assert {
     condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Dated exception: threat protection in AUDIT mode") && length(aws_auditmanager_account_registration.main) == 1
-    error_message = "prod has Security Hub (FSBP), Config and Audit Manager, with Cognito.1 a dated exception while threat protection is AUDIT (14.3)."
+    error_message = "prod has Security Hub (FSBP), Config and Audit Manager, with Cognito.1 a dated exception while threat protection is AUDIT (compliance.md 6)."
   }
 }
 
@@ -113,7 +113,7 @@ run "prod_eu_west_1_plans" {
   }
   assert {
     condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Dated exception: threat protection in AUDIT mode") && length(aws_auditmanager_account_registration.main) == 1
-    error_message = "prod has Security Hub (FSBP), Config and Audit Manager, with Cognito.1 a dated exception while threat protection is AUDIT (14.3)."
+    error_message = "prod has Security Hub (FSBP), Config and Audit Manager, with Cognito.1 a dated exception while threat protection is AUDIT (compliance.md 6)."
   }
 }
 
@@ -155,6 +155,6 @@ run "prod_us_east_1_plans" {
   }
   assert {
     condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Dated exception: threat protection in AUDIT mode") && length(aws_auditmanager_account_registration.main) == 1
-    error_message = "prod has Security Hub (FSBP), Config and Audit Manager, with Cognito.1 a dated exception while threat protection is AUDIT (14.3)."
+    error_message = "prod has Security Hub (FSBP), Config and Audit Manager, with Cognito.1 a dated exception while threat protection is AUDIT (compliance.md 6)."
   }
 }

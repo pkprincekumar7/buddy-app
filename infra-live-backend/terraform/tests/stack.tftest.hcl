@@ -338,7 +338,7 @@ run "prod_stack_wiring" {
       for name in ["users", "users-worker"] :
       { for e in jsondecode(module.service[name].container_definitions)[0].environment : e.name => e.value }["MAIL_FROM"] == "Superpower <no-reply@example.com>"
     ])
-    error_message = "users sends the inactive-account warning from the domain the identity stack verifies in SES (section 15)."
+    error_message = "users sends the inactive-account warning from the domain the identity stack verifies in SES (plan decision 11)."
   }
   assert {
     condition     = aws_cloudwatch_log_metric_filter.deletion_stuck[0].log_group_name == aws_cloudwatch_log_group.service["users-worker"].name && aws_cloudwatch_metric_alarm.deletion_stuck[0].namespace == "Superpower/users"

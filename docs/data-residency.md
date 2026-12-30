@@ -84,9 +84,8 @@ processing (for example Azure OpenAI or Amazon Bedrock in that region), chosen p
 
 ## For the owner: legal and contract steps (not code)
 
-- [ ] **Processing agreements** with OpenAI, Anthropic and Google, with zero data retention where they offer it, since children's data reaches them.
-- [ ] **The law that applies to your users.** For users in India, the Digital Personal Data Protection Act 2023: verifiable parental consent for anyone under 18, no tracking or targeted advertising of children, and transfers abroad allowed except to countries the government restricts. For EU users stored in India, GDPR needs a transfer basis (typically Standard Contractual Clauses plus a transfer risk assessment) and parental consent for children (Article 8). For US children under 13, COPPA.
-- [ ] **Privacy policy** saying where data is stored (India), which processors receive it (the AI providers, Google Sign-In, AWS, MongoDB Atlas) and why.
-- [ ] Have someone qualified review this matrix and the above before launch.
+The processor agreements, the transfer basis for each location, the laws that apply to each
+market and the privacy notice are the clearance checklist in [compliance.md](compliance.md)
+(section 3; the transfers in section 9).
 
-Related: [production-readiness-review.md](production-readiness-review.md) (PRIV-01, PRIV-02, PRIV-03, DB-01, DEC-01, DEC-02), [infra-architecture-multi-region.md](infra-architecture-multi-region.md).
+Related: [compliance.md](compliance.md), [production-readiness-review.md](production-readiness-review.md) (PRIV-01, PRIV-02, PRIV-03, DB-01, DEC-01, DEC-02), [infra-architecture-multi-region.md](infra-architecture-multi-region.md).

@@ -1,4 +1,4 @@
-"""Inactive accounts (docs/cognito-auth-plan.md section 15): the warning after WARN_AFTER and the
+"""Inactive accounts (docs/cognito-auth-plan.md decision 11): the warning after WARN_AFTER and the
 deletion after DELETE_AFTER (users.app.inactivity), SES faked at its boundary (and Moto's for the
 mailer itself), Cognito faked, Moto's S3 for the deletion ledger."""
 

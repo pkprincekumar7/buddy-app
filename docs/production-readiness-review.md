@@ -159,7 +159,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 | AUTH-07 | 🟡 Medium | Auth | Fail-fast config validation for stg/prod | ✅ Done (unsafe stg/prod settings stop every runtime at startup, exit 1) |
 | PRIV-01 | 🟠 High | Privacy | Passwords and child PII in logs | ✅ Done (not logged; 422s carry no submitted values, `backend/common/validation.py`) |
 | PRIV-02 | 🟠 High | Privacy | Account deletion and 30-day purge | ✅ Done (deletion across services, tombstones, 30-day purge) |
-| PRIV-03 | 🟡 Medium | Privacy | Children's voice/PII sent to LLM providers out of region | 🟡 Residency matrix in `docs/data-residency.md`, routing docs match, prompts server-built without contact details; provider agreements, transfer basis and privacy policy are the owner's |
+| PRIV-03 | 🟡 Medium | Privacy | Children's voice/PII sent to LLM providers out of region | 🟡 Residency matrix in `docs/data-residency.md`, routing docs match, prompts server-built without contact details; provider agreements, transfer basis and privacy policy are the owner's (`docs/compliance.md`, section 3) |
 | PRIV-04 | 🟢 Low | Privacy | Soft-deleted child's data | ✅ Done |
 | SEC-10 | 🟠 High | Security | APK and asset write access | ✅ Done (only `shared` reads the APK prefix; no role can write assets) |
 | OBS-04 | 🟡 Medium | Observability | App logging, request IDs and structured logs | ✅ Done — one access line per request (hashed user), request id carried into jobs and events |

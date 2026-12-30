@@ -128,7 +128,7 @@ has only `GET /internal/ping`: it calls the others' export parts, nothing calls 
 it came from) records the confirmation and, once all have confirmed, deletes the Cognito user,
 then the profile and account record, and writes the user's tombstone. Every 10 minutes it
 retries a deletion's Cognito steps and logs `users.deletion.stuck` for one older than 24 hours.
-Every hour it applies the inactive-account rule (cognito-auth-plan.md section 15): an account
+Every hour it applies the inactive-account rule (cognito-auth-plan.md decision 11): an account
 unused for 700 days (from `last_seen_at`, or the invitation if never used) gets one warning
 email through the region's SES (`MAIL_FROM`), and one unused for 730 days and warned at least
 30 days before is deleted as `DELETE /users/me` does. Locked accounts are left alone, coming back
