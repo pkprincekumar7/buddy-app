@@ -104,6 +104,11 @@ class PreTokenTest(unittest.TestCase):
         del e["response"]
         self.assertEqual(access_claims(pre_token.lambda_handler(e, None)), {"uid": UID})
 
+    def test_a_null_response_gets_one(self):
+        e = event({"custom:uid": UID})
+        e["response"] = None
+        self.assertEqual(access_claims(pre_token.lambda_handler(e, None)), {"uid": UID})
+
 
 if __name__ == "__main__":
     unittest.main()

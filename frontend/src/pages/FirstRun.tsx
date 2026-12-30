@@ -2,8 +2,11 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { account, type ConsentType } from '@/api/account';
 import { ApiError } from '@/api/errors';
+import { isSessionEnded } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import DataSection from '@/components/account/DataSection';
+import DeleteAccountSection from '@/components/account/DeleteAccountSection';
 import { useAuth } from '@/lib/AuthContext';
 import { httpErrorMessage } from '@/lib/apiError';
 import { COUNTRIES } from '@/lib/countries';
@@ -111,6 +114,8 @@ export default function FirstRun() {
       await finishFirstRun();
     } catch (e) {
       setBusy(false);
+      // The session ended: the app is on its way to the sign-in screen (api/account.ts).
+      if (isSessionEnded(e)) return;
       // New terms came into force while the form was open: read them again, and ask for
       // each acceptance again (a tick given for the old version isn't consent to the new).
       if (e instanceof ApiError && e.code === 'consent_outdated') {
@@ -126,6 +131,8 @@ export default function FirstRun() {
             consent_outdated:
               'The terms have just been updated. Please read and accept them again.',
             consents_required: 'Please accept each of the statements.',
+            refresh_unavailable:
+              "Saved, but we couldn't reach the sign-in service. Check your connection and press Continue again.",
           },
         }),
       );
@@ -260,6 +267,13 @@ export default function FirstRun() {
             Sign out
           </button>
         </p>
+
+        {/* Access and erasure don't wait for the step (or for consent given again after a
+            withdrawal): the users service allows both before it. */}
+        <div className="mt-8 space-y-4">
+          <DataSection />
+          <DeleteAccountSection />
+        </div>
       </div>
     </div>
   );

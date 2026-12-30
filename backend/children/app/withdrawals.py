@@ -1,8 +1,8 @@
 """`children.consent_withdrawals`: a parent withdrew `child_data` consent (docs/cognito-auth-plan.md
 4.8; users.app.withdrawal), and the access tokens issued before it mustn't add a child.
 
-On `user.child_data_withdrawn` children purges every one of the user's children at once
-(children.app.lifecycle.withdraw_child_data) and keeps one document per user, `_id` the user's
+On `user.child_data_withdrawn` children purges at once every child added under the withdrawn
+consent (children.app.lifecycle.withdraw_child_data) and keeps one document per user, `_id` the user's
 id, with the withdrawal's time. Creating a child checks it in its transaction, behind the
 user's guard: a token issued before the withdrawal still claims `onboarded` for up to 5
 minutes, and is refused (`403 onboarding_required`). A token issued since carries
@@ -47,7 +47,7 @@ async def ensure_consent_withdrawals(db: Db) -> None:
     collection = await ensure_validated_collection(
         db, CONSENT_WITHDRAWALS, CONSENT_WITHDRAWALS_VALIDATOR
     )
-    # Zone-sharded like the rest (14); every read names the location.
+    # Led by location like the rest (14): every read names it.
     await collection.create_index([("location", ASCENDING), ("_id", ASCENDING)], unique=True)
     await collection.create_index("expires_at", expireAfterSeconds=0)
 

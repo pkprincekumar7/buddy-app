@@ -619,6 +619,7 @@ def test_from_env_builds_every_part(fake_aws_credentials, monkeypatch, tmp_path)
     from children_testkit import CHILDREN_PRIVATE
 
     env = {
+        "APP_ENV": "local",
         "MONGODB_URI": "mongodb://x", "MONGODB_DB_NAME": "x",
         "COGNITO_POOLS": json.dumps({"in": COGNITO_ISSUER}),
         "COGNITO_CLIENT_IDS": json.dumps(["test-client"]),
@@ -641,6 +642,7 @@ def test_the_lifespan_shares_one_runtime(mongo_uri, monkeypatch, fake_aws_creden
 
     db_name = f"children_env_{uuid.uuid4().hex[:8]}"
     for key, value in {
+        "APP_ENV": "local",
         "MONGODB_URI": mongo_uri, "MONGODB_DB_NAME": db_name,
         "COGNITO_POOLS": json.dumps({"in": COGNITO_ISSUER}),
         "COGNITO_CLIENT_IDS": json.dumps(["test-client"]),

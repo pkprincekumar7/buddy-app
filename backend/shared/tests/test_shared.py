@@ -256,6 +256,7 @@ def test_apk_refusals():
 
 def _env(**extra: str) -> dict[str, str]:
     return {
+        "APP_ENV": "local",  # pinned: from_env also reads the process environment
         "COGNITO_POOLS": json.dumps(
             {"in": "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Test"}
         ),
@@ -357,7 +358,7 @@ def test_stg_and_prod_start_shared_without_a_database(monkeypatch):
     from common import serve
 
     assert serve.configured_by("shared") == "COGNITO_POOLS"
-    task = {"APP_ENV": "prod", "BEHIND_PROXY": "true", **_env()}
+    task = {**_env(), "APP_ENV": "prod", "BEHIND_PROXY": "true"}
     assert serve.unsafe_http_environment(task, serve.configured_by("shared")) == []
 
 

@@ -53,6 +53,16 @@ variable "acm_certificate_arn_us_east_1" {
   type        = string
 }
 
+variable "dmarc_policy" {
+  description = "The DMARC policy (p=) published at _dmarc.<the mail domain> by the environment's ap-south-1 run (ses.tf): none (no action asked of receivers: the record publishes no report address, so nothing is reported) or quarantine; reject once the domain's mail is known to pass. \"\" publishes nothing, for a domain whose DMARC record is kept elsewhere (and local, whose mail subdomain takes dev's)."
+  type        = string
+
+  validation {
+    condition     = contains(["", "none", "quarantine", "reject"], var.dmarc_policy)
+    error_message = "dmarc_policy must be none, quarantine, reject, or \"\" to publish no record."
+  }
+}
+
 variable "user_pool_tier" {
   description = "Every pool's feature plan: ESSENTIALS, or PLUS in prod (11.2)."
   type        = string
@@ -102,7 +112,7 @@ variable "deletion_ledger_retention_days" {
 }
 
 variable "log_retention_days" {
-  description = "Retention of the triggers' and the WAF's log groups, and of Config's history in the evidence bucket (compliance.tf)."
+  description = "Retention of the triggers', the WAF's and the pools' user activity log groups, and of Config's history in the evidence bucket (compliance.tf)."
   type        = number
   default     = 365
 }

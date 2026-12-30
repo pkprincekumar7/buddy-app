@@ -292,25 +292,37 @@ async def purge(runtime: Runtime, locations: list[str] | None) -> int:
 
 
 async def withdraw_child_data(runtime: Runtime, received: ReceivedEvent) -> int:
-    """`user.child_data_withdrawn` (4.8): every one of the user's children, live or deleted,
-    goes now, each as the 30-day purge removes one, and the withdrawal is kept so a token
-    from before it can't add a child (children.app.withdrawals). The account stays, so no
-    user tombstone. Safe to run twice. Returns how many children it removed."""
+    """`user.child_data_withdrawn` (4.8): every child added under the withdrawn consent, live or
+    deleted, goes now, each as the 30-day purge removes one, and the withdrawal is kept so a
+    token from before it can't add a child (children.app.withdrawals). The account stays, so no
+    user tombstone. Safe to run twice. Returns how many children it removed.
+
+    Only the children the withdrawal covers: those created by a token issued at or before it
+    (`token_iat_ms`, which a child created before the withdrawal always has too). An event
+    handled late (a worker down, a redrive from the dead-letter queue) mustn't remove a child
+    the parent added after consenting again. For an account being deleted it does nothing:
+    the deletion removes the children, and no marker is left behind for a deleted user."""
     event = received.event
     user_id, location = event.aggregate_id, event.location
     withdrawn_at_ms = int(event.payload["withdrawn_at_ms"])
-    selector = {"location": location, "user_id": user_id}
+    selector = {
+        "location": location,
+        "user_id": user_id,
+        "token_iat_ms": {"$lte": withdrawn_at_ms},
+    }
     # Avatars first (S3 isn't transactional; a crash after it leaves the documents to retry).
     before = await runtime.db[CHILDREN].find(selector).to_list(None)
     await _delete_avatars(runtime, before)
     known = {doc["_id"] for doc in before}
-    removed: dict[str, int] = {}
+    removed: dict[str, int] = {"children": 0}
 
     async def write(session: AsyncClientSession) -> None:
         # Behind the user's guard, so a child being created at the same time either
         # committed (and is read below) or runs again and meets the withdrawal.
         stone = [tombstone_key("user", user_id)]
         await write_guards(runtime.db, stone, location=location, session=session)
+        if await is_tombstoned(runtime.db, stone, session, location=location):
+            return
         await withdrawals.record(
             runtime.db, user_id, location, withdrawn_at_ms, datetime.now(UTC), session
         )

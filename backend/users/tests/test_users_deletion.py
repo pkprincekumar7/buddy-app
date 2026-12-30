@@ -70,10 +70,11 @@ async def stored(r: Running, uid: str = PARENT) -> dict[str, Any] | None:
     return await r.runtime.db[ACCOUNTS].find_one({"_id": uid, "location": LOCATION})
 
 
-def confirmation(r: Running, service: str, uid: str = PARENT) -> ReceivedEvent:
-    """A `user.data_deleted` as it arrives from `service`'s topic."""
+def confirmation(r: Running, service: str, uid: str = PARENT, version: int = 2) -> ReceivedEvent:
+    """A `user.data_deleted` as it arrives from `service`'s topic, answering the request at
+    `version` (a deletion started on a new account is at 2)."""
     event = example_event(
-        "user.data_deleted", producer=service, aggregate_id=uid, location=LOCATION, version=2
+        "user.data_deleted", producer=service, aggregate_id=uid, location=LOCATION, version=version
     )
     consumer = worker.build_consumer(r.runtime)
     return consumer.check(sns_envelope(event, r.layout["topics"][service]))
@@ -282,6 +283,25 @@ def test_a_replay_start_writes_no_ledger_entry(mongo_uri):
     live(mongo_uri, test)
 
 
+def test_a_restart_cognito_refuses_is_retried_by_the_sweep(mongo_uri):
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        await create_account(r)
+        account = await stored(r)
+        assert account is not None
+        deleter = Deleter.from_runtime(r.runtime)
+        started = await deletion.start(deleter, account)
+        fake.errors["disable"] = idp.IdentityUnavailable("boom")
+        again = await deletion.restart(deleter, started)
+        assert again["deletion"]["cognito_disabled"] is False
+        assert await r.runtime.db.outbox.count_documents({}) == 2
+        del fake.errors["disable"]
+        assert await deletion.sweep(deleter, None) == 0
+        account = await stored(r)
+        assert account is not None and account["deletion"]["cognito_disabled"] is True
+
+    live(mongo_uri, test)
+
+
 # ── confirmations and the finish ───────────────────────────────────────────────
 
 
@@ -312,6 +332,34 @@ def test_every_confirmation_then_the_account_goes_last(mongo_uri):
         assert await seeded_outbox_left(r.runtime.db) == {"other"}
         # A late confirmation is only logged.
         assert await deletion.confirm(deleter, confirmation(r, last)) is False
+
+    live(mongo_uri, test)
+
+
+def test_a_confirmation_from_before_a_restart_doesnt_count(mongo_uri):
+    """After restart (an Atlas restore caught the deletion part-way), only the confirmations of
+    the request sent again count: one left from before (a redrive, a slow queue) is dropped."""
+
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        await create_account(r)
+        await create_profile(r)
+        await r.http.request("DELETE", ME, json=CONFIRM, headers=auth_header())
+        deleter = Deleter.from_runtime(r.runtime)
+        account = await stored(r)
+        assert account is not None and account["version"] == 2
+        restarted = await deletion.restart(deleter, account)
+        assert restarted["version"] == 3
+
+        for service in PARTICIPANTS:
+            assert await deletion.confirm(deleter, confirmation(r, service, version=2)) is False
+        account = await stored(r)
+        assert account is not None and account["deletion"]["confirmed"] == []
+
+        *first, last = PARTICIPANTS
+        for service in first:
+            assert await deletion.confirm(deleter, confirmation(r, service, version=3)) is False
+        assert await deletion.confirm(deleter, confirmation(r, last, version=3)) is True
+        assert await stored(r) is None
 
     live(mongo_uri, test)
 

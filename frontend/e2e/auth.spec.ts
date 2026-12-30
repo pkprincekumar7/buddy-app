@@ -177,6 +177,47 @@ test.describe('the first-run step', () => {
     expect(api.edge.signOuts).toBe(1);
   });
 
+  test('AUTH-03 before the step, a copy of your data and deleting the account are offered', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/Login');
+    await chooseCountry(page, 'India');
+    await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeVisible();
+    // Nothing to withdraw before the step: only the copy.
+    await expect(
+      page.getByRole('button', { name: "Withdraw consent for my children's data" }),
+    ).toHaveCount(0);
+    await page.getByRole('button', { name: 'Download my data' }).click();
+    await expect(page.getByText('Your data is downloading.')).toBeVisible();
+    expect(api.callsTo('GET /users/me/export')).toHaveLength(1);
+    await page.getByRole('button', { name: 'Delete account' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByLabel('Your email').fill(aUserAccount().email);
+    await dialog.getByRole('button', { name: 'Delete account' }).click();
+    await expect(page).toHaveURL(/\/Login$/);
+    expect(api.callsTo('DELETE /users/me')).toHaveLength(1);
+    expect(api.edge.signOuts).toBe(1);
+  });
+
+  test('AUTH-03 a session that ends as the step is saved goes to sign in', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/Login');
+    await chooseCountry(page, 'India');
+    await page.getByLabel('First name').fill('Sarah');
+    await page.getByLabel('I am an adult').check();
+    await page.getByLabel('I accept the terms of use.').check();
+    await page.getByLabel('I have read the privacy notice.').check();
+    await page.getByLabel("I agree to Superpower processing my child's details").check();
+    api.edge.refresh = 401;
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page).toHaveURL(/\/Login$/);
+    await expect(page.getByRole('button', { name: 'Continue to sign in' })).toBeVisible();
+    expect(api.callsTo('PUT /users/me/onboarding')).toHaveLength(1);
+  });
+
   test('AUTH-03 a service saying onboarding_required brings the step back', async ({
     api,
     page,

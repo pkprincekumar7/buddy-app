@@ -64,8 +64,26 @@ test("AUTH-06 a refresh the edge can't make keeps the session: the retry screen"
   api.edge.refresh = 503;
   await page.goto(`/Observations/${C}`);
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await expect(page.getByText("We couldn't reach the sign-in service.")).toBeVisible();
   await expect(page).toHaveURL(`/Observations/${C}`);
   api.set('GET /users/me', { body: aUserAccount() });
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText('Settles better outdoors than indoors')).toBeVisible();
+});
+
+test('AUTH-06 an account the services refuse says why, and Sign out is the way out', async ({
+  api,
+  page,
+}) => {
+  api.fail('GET /users/me', 403, {
+    code: 'account_not_linked',
+    msg: "This account isn't set up for the app. Please contact support.",
+  });
+  await page.goto(`/Observations/${C}`);
+  await expect(page.getByText("This account isn't set up for Superpower.")).toBeVisible();
+  // Never the raw response.
+  await expect(page.getByText('account_not_linked')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/Login$/);
+  expect(api.edge.signOuts).toBe(1);
 });

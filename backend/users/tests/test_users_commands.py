@@ -21,7 +21,7 @@ from common.deletion import PARTICIPANTS
 from common.events.store import ensure_outbox, ensure_tombstones
 from common.mongo import MongoClient
 from users import delete, invite, lock, recover_pool, replay_deletions, seed, unlock
-from users.app import commands
+from users.app import commands, deletion
 from users.app.commands import CommandError, Context
 from users.app.deletion import Deleter
 from users.app.identity import AlreadyExists, Identity, IdentityUnavailable, PoolUser
@@ -286,6 +286,28 @@ def test_lock_needs_an_account_with_a_cognito_user(mongo_uri, cognito):
     with_context(mongo_uri, pool_id, test)
 
 
+def test_no_invite_lock_or_unlock_for_an_account_being_deleted(mongo_uri, cognito):
+    client, pool_id = cognito
+
+    async def test(context: Context) -> None:
+        account = await _invited(context)
+        await commands.delete(context, "in", account["_id"])
+        for command in (commands.lock, commands.unlock):
+            with pytest.raises(CommandError, match="is being deleted"):
+                await command(context, "in", account["_id"])
+        assert _user(client, pool_id, account["username"])["Enabled"] is False
+        # An invitation the deletion caught before its Cognito user was made isn't finished.
+        unfinished = await _invited(context, "b@example.com")
+        await context.db[ACCOUNTS].update_one(
+            {"_id": unfinished["_id"]}, {"$set": {"username": None}}
+        )
+        await commands.delete(context, "in", unfinished["_id"])
+        with pytest.raises(CommandError, match="is being deleted"):
+            await commands.invite(context, "in", "b@example.com", suppress=True)
+
+    with_context(mongo_uri, pool_id, test)
+
+
 # ── deletion and recovery ──────────────────────────────────────────────────────
 
 
@@ -357,15 +379,46 @@ def test_replay_deletes_again_what_a_restore_brought_back(mongo_uri, cognito):
         assert context.deleter is not None and context.deleter.ledger is not None
         ledger = context.deleter.ledger
         now = datetime.now(UTC)
-        # Entries for an account the restore brought back, one already being deleted again,
-        # and one the restore didn't bring back.
+        # Entries for an account the restore brought back, one it brought back part-way
+        # deleted (a confirmation from before the backup), and one it didn't bring back.
         await ledger.record(REGION, "in", restored["_id"], now)
         await commands.delete(context, "in", deleting["_id"])
+        await context.db[ACCOUNTS].update_one(
+            {"_id": deleting["_id"]}, {"$set": {"deletion.confirmed": ["children"]}}
+        )
+        before = await context.db[ACCOUNTS].find_one({"_id": deleting["_id"]})
+        assert before is not None
         await ledger.record(REGION, "in", str(uuid.uuid4()), now)
+        await context.db.outbox.delete_many({})
         summary = await commands.replay_deletions(context, "in")
-        assert summary == "replayed=1 already_deleting=1 already_gone=1 location=in"
+        assert summary == "replayed=1 restarted=1 already_gone=1 location=in"
         stored = await context.db[ACCOUNTS].find_one({"_id": restored["_id"]})
         assert stored is not None and "deletion" in stored
+        # The part-way one: every service asked again, at a new version, none confirmed yet.
+        again = await context.db[ACCOUNTS].find_one({"_id": deleting["_id"]})
+        assert again is not None
+        assert again["deletion"]["confirmed"] == []
+        assert again["deletion"]["cognito_disabled"] is True
+        assert again["version"] == before["version"] + 1
+        sent = await context.db.outbox.find(
+            {"event_type": "user.deletion_requested", "aggregate_id": deleting["_id"]}
+        ).to_list(None)
+        assert [e["version"] for e in sent] == [again["version"]]
+
+    with_context(mongo_uri, pool_id, test)
+
+
+def test_restarting_a_deletion_that_isnt_open_changes_nothing(mongo_uri, cognito):
+    _, pool_id = cognito
+
+    async def test(context: Context) -> None:
+        assert context.deleter is not None
+        account = await _invited(context)
+        assert await deletion.restart(context.deleter, account) == account
+        # Finished between the read and the restart: nothing is sent.
+        gone = {**account, "deletion": {"confirmed": []}, "_id": str(uuid.uuid4())}
+        assert await deletion.restart(context.deleter, gone) == gone
+        assert await context.db.outbox.count_documents({}) == 0
 
     with_context(mongo_uri, pool_id, test)
 
@@ -705,7 +758,7 @@ def test_the_deletion_command_lines(mongo_uri, cognito, capsys, monkeypatch):
         assert delete.main(["in", uid], env) == 0
         assert capsys.readouterr().out == f"users.delete: deletion started uid={uid} location=in\n"
         assert replay_deletions.main(["in"], env) == 0
-        assert "already_deleting=1" in capsys.readouterr().out
+        assert "restarted=1" in capsys.readouterr().out
         assert recover_pool.main(["in", "--per-second", "1000"], env) == 0
         assert capsys.readouterr().out == "users.recover_pool: created=0 kept=0 location=in\n"
     finally:

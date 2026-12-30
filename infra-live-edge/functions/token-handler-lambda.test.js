@@ -10,7 +10,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const path = require('node:path')
-const { terraformAvailable, renderTemplate, loadLambda } = require('./render-template')
+const { skipWithoutTerraform, renderTemplate, loadLambda } = require('./render-template')
 
 const TEMPLATE_PATH = path.join(__dirname, 'token-handler-lambda.js.tpl')
 const APP_ORIGIN = 'https://superpower-dev.example.com'
@@ -68,7 +68,7 @@ function fakeUpstream(lambda, answers = []) {
   return { calls, secretReads }
 }
 
-test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not found on PATH' }, async (t) => {
+test('token-handler-lambda', { skip: skipWithoutTerraform() }, async (t) => {
   const rendered = renderTemplate(TEMPLATE_PATH, { pools: POOLS, app_origin: APP_ORIGIN })
   const fresh = () => loadLambda(rendered)
 
@@ -94,11 +94,12 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
 
     // __Host-loc waits for the callback: a cancelled sign-in leaves the session's alone.
     assert.equal(setCookie(res, '__Host-loc'), undefined)
-    const pkce = setCookie(res, '__Host-pkce')
+    const state = q.get('state')
+    assert.match(state, /^[A-Za-z0-9_-]{22}$/)
+    const pkce = setCookie(res, `__Host-pkce-${state}`)
     assert.match(pkce, /; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=600$/)
-    const [location, state, verifier] = pkce.split(';')[0].slice('__Host-pkce='.length).split('.')
+    const [location, verifier] = pkce.split(';')[0].slice(`__Host-pkce-${state}=`.length).split('.')
     assert.equal(location, 'eu')
-    assert.equal(q.get('state'), state)
     assert.ok(verifier.length >= 43, 'RFC 7636: a verifier of at least 43 characters')
     const challenge = crypto.createHash('sha256').update(verifier).digest('base64url')
     assert.equal(q.get('code_challenge'), challenge)
@@ -107,9 +108,11 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
 
   await t.test('signin: each sign-in gets its own state and verifier', async () => {
     const lambda = fresh()
-    const a = setCookie(await invoke(lambda, request('/auth/signin', { querystring: 'location=in' })), '__Host-pkce')
-    const b = setCookie(await invoke(lambda, request('/auth/signin', { querystring: 'location=in' })), '__Host-pkce')
-    assert.notEqual(a, b)
+    const a = await startSignin(lambda)
+    const b = await startSignin(lambda)
+    assert.notEqual(a.state, b.state)
+    assert.notEqual(a.verifier, b.verifier)
+    assert.notEqual(a.name, b.name)
   })
 
   await t.test('signin: an unknown or missing location goes back to the app', async () => {
@@ -126,9 +129,11 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
 
   async function startSignin(lambda, location = 'in') {
     const res = await invoke(lambda, request('/auth/signin', { querystring: `location=${location}` }))
-    const pkce = setCookie(res, '__Host-pkce').split(';')[0].slice('__Host-pkce='.length)
     const state = new URL(header(res, 'location')).searchParams.get('state')
-    return { pkce, state, verifier: pkce.split('.')[2] }
+    const name = `__Host-pkce-${state}`
+    const pkce = setCookie(res, name).split(';')[0].slice(name.length + 1)
+    // The cookie the browser sends back, and what the callback must clear.
+    return { name, pkce, state, verifier: pkce.split('.')[1], cookie: { [name]: pkce }, cleared: `${name}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0` }
   }
 
   await t.test('callback: exchanges the code and sets the token cookies', async () => {
@@ -136,16 +141,16 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
     const { calls, secretReads } = fakeUpstream(lambda, [
       { status: 200, body: { access_token: 'AT', refresh_token: 'RT', id_token: 'IT', expires_in: 300 } },
     ])
-    const { pkce, state, verifier } = await startSignin(lambda)
+    const { pkce, state, verifier, cookie, cleared } = await startSignin(lambda)
     const res = await invoke(
       lambda,
-      request('/auth/callback', { querystring: `code=the-code&state=${state}`, cookies: { '__Host-pkce': pkce, '__Host-loc': 'in' } }),
+      request('/auth/callback', { querystring: `code=the-code&state=${state}`, cookies: { ...cookie, '__Host-loc': 'in' } }),
     )
     assert.equal(res.status, '302')
     assert.equal(header(res, 'location'), `${APP_ORIGIN}/`)
     assert.equal(setCookie(res, '__Host-access'), '__Host-access=AT; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=300')
     assert.equal(setCookie(res, '__Secure-refresh'), '__Secure-refresh=RT; Path=/auth/; Secure; HttpOnly; SameSite=Strict; Max-Age=2592000')
-    assert.equal(setCookie(res, '__Host-pkce'), '__Host-pkce=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0')
+    assert.equal(setCookie(res, cookie && Object.keys(cookie)[0]), cleared)
     assert.equal(setCookie(res, '__Host-loc'), '__Host-loc=in; Path=/; Secure; SameSite=Lax; Max-Age=31536000')
     assert.ok(!setCookies(res).some((c) => c.includes('IT')), 'no ID token in a cookie')
 
@@ -167,28 +172,53 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
     const ok = { status: 200, body: { access_token: 'AT', refresh_token: 'RT', expires_in: 300 } }
     const { secretReads } = fakeUpstream(lambda, [ok, ok])
     for (let i = 0; i < 2; i++) {
-      const { pkce, state } = await startSignin(lambda)
-      await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: { '__Host-pkce': pkce, '__Host-loc': 'in' } }))
+      const { pkce, state, name, cookie, cleared } = await startSignin(lambda)
+      await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: { ...cookie, '__Host-loc': 'in' } }))
     }
     assert.equal(secretReads.length, 1)
+  })
+
+  await t.test('callback: a sign-in started in a second tab leaves the first one\'s working', async () => {
+    const lambda = fresh()
+    const ok = (n) => ({ status: 200, body: { access_token: `AT${n}`, refresh_token: `RT${n}`, expires_in: 300 } })
+    const { calls } = fakeUpstream(lambda, [ok(1), ok(2)])
+    const first = await startSignin(lambda)
+    const second = await startSignin(lambda, 'eu')
+    // The browser holds both cookies and sends both with each callback.
+    const both = { ...first.cookie, ...second.cookie }
+    const res1 = await invoke(lambda, request('/auth/callback', { querystring: `code=c1&state=${first.state}`, cookies: both }))
+    assert.equal(header(res1, 'location'), `${APP_ORIGIN}/`)
+    assert.equal(calls[0].url, 'https://dev-auth-in.example.com/oauth2/token')
+    assert.equal(new URLSearchParams(calls[0].init.body).get('code_verifier'), first.verifier)
+    assert.deepEqual(setCookies(res1).filter((c) => c.startsWith('__Host-pkce')), [first.cleared])
+    const res2 = await invoke(lambda, request('/auth/callback', { querystring: `code=c2&state=${second.state}`, cookies: second.cookie }))
+    assert.equal(header(res2, 'location'), `${APP_ORIGIN}/`)
+    assert.equal(calls[1].url, 'https://dev-auth-eu.example.com/oauth2/token')
+    assert.equal(new URLSearchParams(calls[1].init.body).get('code_verifier'), second.verifier)
+    assert.equal(setCookie(res2, '__Host-loc'), '__Host-loc=eu; Path=/; Secure; SameSite=Lax; Max-Age=31536000')
   })
 
   await t.test('callback: a wrong or missing state, cookie or code never reaches Cognito', async () => {
     const lambda = fresh()
     const { calls } = fakeUpstream(lambda)
-    const { pkce, state } = await startSignin(lambda)
+    const { pkce, state, name, cookie, cleared } = await startSignin(lambda)
+    const otherState = 'A'.repeat(22)
+    // [the request, the cookie it clears: only the one its state names, and none for a
+    // state that isn't a state's shape]
     const cases = {
-      'another state': { querystring: 'code=c&state=other', cookies: { '__Host-pkce': pkce, '__Host-loc': 'in' } },
-      'no state': { querystring: 'code=c', cookies: { '__Host-pkce': pkce, '__Host-loc': 'in' } },
-      'no code': { querystring: `state=${state}`, cookies: { '__Host-pkce': pkce, '__Host-loc': 'in' } },
-      'no pkce cookie': { querystring: `code=c&state=${state}`, cookies: { '__Host-loc': 'in' } },
-      'a pkce cookie with extra parts': { querystring: `code=c&state=${state}`, cookies: { '__Host-pkce': pkce + '.x', '__Host-loc': 'in' } },
+      'another state': [{ querystring: `code=c&state=${otherState}`, cookies: { ...cookie, '__Host-loc': 'in' } }, `__Host-pkce-${otherState}`],
+      'a state that names no cookie': [{ querystring: 'code=c&state=other', cookies: { ...cookie, '__Host-loc': 'in' } }, null],
+      'no state': [{ querystring: 'code=c', cookies: { ...cookie, '__Host-loc': 'in' } }, null],
+      'no code': [{ querystring: `state=${state}`, cookies: { ...cookie, '__Host-loc': 'in' } }, name],
+      'no pkce cookie': [{ querystring: `code=c&state=${state}`, cookies: { '__Host-loc': 'in' } }, name],
+      'a pkce cookie with extra parts': [{ querystring: `code=c&state=${state}`, cookies: { [name]: pkce + '.x', '__Host-loc': 'in' } }, name],
     }
-    for (const [name, req] of Object.entries(cases)) {
+    for (const [label, [req, clears]] of Object.entries(cases)) {
       const res = await invoke(lambda, request('/auth/callback', req))
-      assert.equal(header(res, 'location'), `${APP_ORIGIN}/?auth_error=signin_failed`, name)
-      assert.equal(setCookie(res, '__Host-pkce'), '__Host-pkce=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0', name)
-      assert.equal(setCookie(res, '__Host-access'), undefined, name)
+      assert.equal(header(res, 'location'), `${APP_ORIGIN}/?auth_error=signin_failed`, label)
+      const pkceCookies = setCookies(res).filter((c) => c.startsWith('__Host-pkce'))
+      assert.deepEqual(pkceCookies, clears ? [`${clears}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`] : [], label)
+      assert.equal(setCookie(res, '__Host-access'), undefined, label)
     }
     assert.equal(calls.length, 0)
   })
@@ -196,8 +226,8 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
   await t.test('callback: the code goes to the pool that started the sign-in, whatever __Host-loc says', async () => {
     const lambda = fresh()
     const { calls } = fakeUpstream(lambda, [{ status: 200, body: { access_token: 'AT', refresh_token: 'RT', expires_in: 300 } }])
-    const { pkce, state } = await startSignin(lambda, 'eu')
-    const res = await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: { '__Host-pkce': pkce, '__Host-loc': 'in' } }))
+    const { state, cookie } = await startSignin(lambda, 'eu')
+    const res = await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: { ...cookie, '__Host-loc': 'in' } }))
     assert.equal(calls[0].url, 'https://dev-auth-eu.example.com/oauth2/token')
     assert.equal(setCookie(res, '__Host-loc'), '__Host-loc=eu; Path=/; Secure; SameSite=Lax; Max-Age=31536000')
   })
@@ -206,15 +236,17 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
     const lambda = fresh()
     const { calls } = fakeUpstream(lambda, [{ status: 200, body: { access_token: 'AT', refresh_token: 'RT', expires_in: 300 } }])
     lambda._deps.getSecret = async () => "a+b/c d!'"
-    const { pkce, state } = await startSignin(lambda)
-    await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: { '__Host-pkce': pkce } }))
+    const { pkce, state, name, cookie, cleared } = await startSignin(lambda)
+    await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: cookie }))
     assert.equal(calls[0].init.headers.Authorization, 'Basic ' + Buffer.from('inwebclient:a%2Bb%2Fc+d%21%27').toString('base64'))
   })
 
   await t.test('callback: managed login\'s error comes back as cancelled or signin_failed', async () => {
     const lambda = fresh()
-    const denied = await invoke(lambda, request('/auth/callback', { querystring: 'error=access_denied&state=s' }))
+    const { state, cleared } = await startSignin(lambda)
+    const denied = await invoke(lambda, request('/auth/callback', { querystring: `error=access_denied&state=${state}` }))
     assert.equal(header(denied, 'location'), `${APP_ORIGIN}/?auth_error=cancelled`)
+    assert.deepEqual(setCookies(denied).filter((c) => c.startsWith('__Host-pkce')), [cleared])
     const other = await invoke(lambda, request('/auth/callback', { querystring: 'error=server_error' }))
     assert.equal(header(other, 'location'), `${APP_ORIGIN}/?auth_error=signin_failed`)
   })
@@ -223,8 +255,8 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
     for (const answers of [[{ status: 400, body: { error: 'invalid_grant' } }], [new Error('timeout')], [{ status: 200, body: {} }]]) {
       const lambda = fresh()
       fakeUpstream(lambda, answers)
-      const { pkce, state } = await startSignin(lambda)
-      const res = await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: { '__Host-pkce': pkce, '__Host-loc': 'in' } }))
+      const { pkce, state, name, cookie, cleared } = await startSignin(lambda)
+      const res = await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: { ...cookie, '__Host-loc': 'in' } }))
       assert.equal(header(res, 'location'), `${APP_ORIGIN}/?auth_error=signin_failed`)
       assert.equal(setCookie(res, '__Host-access'), undefined)
     }
@@ -233,8 +265,8 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
     lambda._deps.getSecret = async () => {
       throw new Error('AccessDenied')
     }
-    const { pkce, state } = await startSignin(lambda)
-    const res = await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: { '__Host-pkce': pkce, '__Host-loc': 'in' } }))
+    const { pkce, state, name, cookie, cleared } = await startSignin(lambda)
+    const res = await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: { ...cookie, '__Host-loc': 'in' } }))
     assert.equal(header(res, 'location'), `${APP_ORIGIN}/?auth_error=signin_failed`)
   })
 
@@ -316,6 +348,49 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
     }
   })
 
+  await t.test("refresh: a client secret Cognito refuses is a 503, and it's read again", async () => {
+    const lambda = fresh()
+    const refused = {
+      status: 400,
+      body: { __type: 'NotAuthorizedException', message: 'Unable to verify secret hash for client inwebclient' },
+    }
+    const ok = { status: 200, body: { AuthenticationResult: { AccessToken: 'AT2', ExpiresIn: 300 } } }
+    const { secretReads } = fakeUpstream(lambda, [refused, ok])
+    const cookies = { '__Secure-refresh': 'RT1', '__Host-loc': 'in' }
+    const res = await invoke(lambda, request('/auth/refresh', { method: 'POST', cookies }))
+    assert.equal(res.status, '503')
+    assert.equal(JSON.parse(res.body).detail.code, 'refresh_unavailable')
+    assert.equal(setCookies(res).length, 0, 'the session stays')
+    const again = await invoke(lambda, request('/auth/refresh', { method: 'POST', cookies }))
+    assert.equal(again.status, '204')
+    assert.equal(secretReads.length, 2, 'the refused secret was dropped, not kept')
+  })
+
+  await t.test("callback: a client secret the token endpoint refuses is read again at the next sign-in", async () => {
+    const lambda = fresh()
+    const refused = { status: 401, body: { error: 'invalid_client' } }
+    const ok = { status: 200, body: { access_token: 'AT', refresh_token: 'RT', expires_in: 300 } }
+    const { secretReads } = fakeUpstream(lambda, [refused, ok])
+    const first = await startSignin(lambda)
+    const res = await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${first.state}`, cookies: first.cookie }))
+    assert.equal(header(res, 'location'), `${APP_ORIGIN}/?auth_error=signin_failed`)
+    const second = await startSignin(lambda)
+    const again = await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${second.state}`, cookies: second.cookie }))
+    assert.equal(header(again, 'location'), `${APP_ORIGIN}/`)
+    assert.equal(secretReads.length, 2, 'the refused secret was dropped, not kept')
+  })
+
+  await t.test('callback: any other refusal keeps the secret', async () => {
+    const lambda = fresh()
+    const ok = { status: 200, body: { access_token: 'AT', refresh_token: 'RT', expires_in: 300 } }
+    const { secretReads } = fakeUpstream(lambda, [{ status: 400, body: { error: 'invalid_grant' } }, ok])
+    for (let i = 0; i < 2; i++) {
+      const { state, cookie } = await startSignin(lambda)
+      await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: cookie }))
+    }
+    assert.equal(secretReads.length, 1)
+  })
+
   // --- signout ---------------------------------------------------------------------
 
   await t.test('signout: revokes, clears the token cookies, 303 to managed login logout', async () => {
@@ -337,6 +412,17 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
     assert.equal(new URLSearchParams(calls[0].init.body).get('token'), 'RT1')
   })
 
+  await t.test('signout: a client secret the revoke refuses is read again next time', async () => {
+    const lambda = fresh()
+    const { secretReads } = fakeUpstream(lambda, [{ status: 401, body: { error: 'invalid_client' } }, { status: 200, body: {} }])
+    const cookies = { '__Secure-refresh': 'RT1', '__Host-loc': 'in' }
+    for (let i = 0; i < 2; i++) {
+      const res = await invoke(lambda, request('/auth/signout', { method: 'POST', cookies, headers: sameOrigin }))
+      assert.equal(res.status, '303')
+    }
+    assert.equal(secretReads.length, 2)
+  })
+
   await t.test('signout: a failed revoke still signs out; no location goes back to the app', async () => {
     const lambda = fresh()
     fakeUpstream(lambda, [new Error('timeout')])
@@ -347,6 +433,20 @@ test('token-handler-lambda', { skip: !terraformAvailable() && 'terraform CLI not
     assert.equal(none.status, '303')
     assert.equal(header(none, 'location'), `${APP_ORIGIN}/`)
     assert.equal(setCookies(none).length, 2)
+  })
+
+  await t.test("signout: without the location cookie, every pool is asked to revoke the token", async () => {
+    const lambda = fresh()
+    const { calls } = fakeUpstream(lambda, [{ status: 200, body: {} }, { status: 400, body: { error: 'invalid_request' } }])
+    const res = await invoke(lambda, request('/auth/signout', { method: 'POST', cookies: { '__Secure-refresh': 'RT1' } }))
+    assert.equal(res.status, '303')
+    assert.equal(header(res, 'location'), `${APP_ORIGIN}/`)
+    assert.equal(setCookies(res).length, 2)
+    assert.deepEqual(calls.map((c) => c.url).sort(), [
+      'https://dev-auth-eu.example.com/oauth2/revoke',
+      'https://dev-auth-in.example.com/oauth2/revoke',
+    ])
+    for (const call of calls) assert.equal(new URLSearchParams(call.init.body).get('token'), 'RT1')
   })
 
   // --- passkey ---------------------------------------------------------------------

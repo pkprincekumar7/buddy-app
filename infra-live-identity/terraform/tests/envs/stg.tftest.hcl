@@ -28,6 +28,11 @@ run "stg_ap_south_1_plans" {
   command = plan
 
   assert {
+    condition     = [for r in aws_route53_record.dmarc : join(",", r.records)] == ["v=DMARC1; p=quarantine"]
+    error_message = "stg's ap-south-1 run publishes DMARC p=quarantine (ses.tf)."
+  }
+
+  assert {
     condition     = join(",", keys(aws_cloudwatch_metric_alarm.pre_token)) == "errors,throttles" && length(aws_sns_topic_subscription.identity_ops_email) == 1
     error_message = "stg emails OPS_EMAIL on the Pre token generation trigger's errors and throttles (alarms.tf)."
   }

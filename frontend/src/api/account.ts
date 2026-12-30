@@ -3,7 +3,7 @@
 // export, the email code at sign-in, signing out everywhere and deleting the account. Signing
 // in and out themselves are page visits to the edge (lib/signIn.ts), never API calls.
 
-import { ensureRefreshed } from './client';
+import { dispatchAuthExpired, ensureRefreshed, isSessionEnded } from './client';
 import type { components as UsersComponents } from './generated/users';
 import { services, unwrap } from './services';
 
@@ -27,7 +27,13 @@ export const account = {
   /** The first-run step (4.8), then a refresh: the new access token carries `onboarded`. */
   async completeOnboarding(body: OnboardingIn): Promise<CurrentUser> {
     const done = await unwrap(services.users.PUT('/api/v1/users/me/onboarding', { body }));
-    await ensureRefreshed();
+    try {
+      await ensureRefreshed();
+    } catch (err) {
+      // The session ended meanwhile: the sign-in screen, as for any other call's refresh.
+      if (isSessionEnded(err)) dispatchAuthExpired();
+      throw err;
+    }
     return done;
   },
 

@@ -123,6 +123,10 @@ run "domain_dns_and_clients" {
     error_message = "Clients read custom:uid but can't write it (5.3), never see custom:onboarded (4.8); no Google until google_client_id is set."
   }
   assert {
+    condition     = alltrue([for c in aws_cognito_user_pool_client.this : c.write_attributes == toset(["email"])])
+    error_message = "Without Google, clients write only the email (4.7): email_verified stays read-only."
+  }
+  assert {
     condition     = length(aws_cognito_identity_provider.google) == 0 && join(",", keys(aws_cognito_managed_login_branding.this)) == "mobile,web"
     error_message = "No Google provider by default; each client has a managed login style."
   }
@@ -143,6 +147,10 @@ run "google_maps_only_email" {
   assert {
     condition     = alltrue([for c in aws_cognito_user_pool_client.this : c.supported_identity_providers == toset(["COGNITO", "Google"])])
     error_message = "With Google configured, every client offers it."
+  }
+  assert {
+    condition     = alltrue([for c in aws_cognito_user_pool_client.this : c.write_attributes == toset(["email", "email_verified"])])
+    error_message = "Every mapped attribute but the username is writable by every client, as Cognito requires of a mapping."
   }
 }
 
@@ -226,4 +234,162 @@ run "google_needs_its_secret" {
   }
 
   expect_failures = [var.google_client_secret]
+}
+
+run "no_activity_logs_without_threat_protection" {
+  command = plan
+
+  assert {
+    condition     = length(aws_cloudwatch_log_group.activity) == 0 && length(aws_cognito_log_delivery_configuration.activity) == 0
+    error_message = "User activity logs need Plus with threat protection on."
+  }
+}
+
+run "activity_logs_with_threat_protection" {
+  command = plan
+
+  variables {
+    user_pool_tier         = "PLUS"
+    threat_protection_mode = "AUDIT"
+    log_retention_days     = 400
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_log_group.activity["userAuthEvents"].name == "/aws/vendedlogs/cognito/superpower-dev-in/user-activity" &&
+      aws_cloudwatch_log_group.activity["userAuthEvents"].retention_in_days == 400 &&
+      one(aws_cognito_log_delivery_configuration.activity["userAuthEvents"].log_configurations).event_source == "userAuthEvents" &&
+      one(aws_cognito_log_delivery_configuration.activity["userAuthEvents"].log_configurations).log_level == "INFO"
+    )
+    error_message = "With threat protection on, the pool's sign-in events go to its own vended-logs group, kept for log_retention_days."
+  }
+}
+
+run "log_retention_is_one_cloudwatch_offers" {
+  command = plan
+
+  variables {
+    log_retention_days = 42
+  }
+
+  expect_failures = [var.log_retention_days]
+}
+
+# --- the other input validations, one refused value each ---------------------------
+
+run "name_prefix_is_lower_case" {
+  command = plan
+  variables {
+    name_prefix = "Superpower_Dev"
+  }
+  expect_failures = [var.name_prefix]
+}
+
+run "location_is_a_routing_location" {
+  command = plan
+  variables {
+    location = "IN"
+  }
+  expect_failures = [var.location]
+}
+
+run "user_pool_tier_is_essentials_or_plus" {
+  command = plan
+  variables {
+    user_pool_tier = "LITE"
+  }
+  expect_failures = [var.user_pool_tier]
+}
+
+run "domain_is_a_lower_case_dns_name" {
+  command = plan
+  variables {
+    domain = "https://dev-auth-in.learning-dev.com"
+  }
+  expect_failures = [var.domain]
+}
+
+run "certificate_is_in_us_east_1" {
+  command = plan
+  variables {
+    certificate_arn = "arn:aws:acm:ap-south-1:111111111111:certificate/00000000-0000-0000-0000-000000000000"
+  }
+  expect_failures = [var.certificate_arn]
+}
+
+run "invite_link_is_https_but_for_localhost" {
+  command = plan
+  variables {
+    invite_sign_in_url = "http://superpower-dev.learning-dev.com/"
+  }
+  expect_failures = [var.invite_sign_in_url]
+}
+
+run "invite_link_may_be_http_on_localhost" {
+  command = plan
+  variables {
+    invite_sign_in_url = "http://localhost:5173/"
+  }
+  assert {
+    condition     = strcontains(aws_cognito_user_pool.this.admin_create_user_config[0].invite_message_template[0].email_message, "http://localhost:5173/")
+    error_message = "The local pools' invitations link to the local app."
+  }
+}
+
+run "app_clients_are_web_mobile_or_local" {
+  command = plan
+  variables {
+    app_clients = {
+      admin = { generate_secret = false, callback_urls = ["com.superpowerapp://auth/callback"], logout_urls = ["com.superpowerapp://auth/signout"] }
+    }
+  }
+  expect_failures = [var.app_clients]
+}
+
+run "app_clients_are_not_empty" {
+  command = plan
+  variables {
+    app_clients = {}
+  }
+  expect_failures = [var.app_clients]
+}
+
+run "every_app_client_has_callback_and_sign_out_urls" {
+  command = plan
+  variables {
+    app_clients = {
+      mobile = { generate_secret = false, callback_urls = ["com.superpowerapp://auth/callback"], logout_urls = [] }
+    }
+  }
+  expect_failures = [var.app_clients]
+}
+
+run "the_local_client_may_use_http" {
+  command = plan
+  variables {
+    app_clients = {
+      local = { generate_secret = false, callback_urls = ["http://localhost:5173/auth/callback"], logout_urls = ["http://localhost:5173/"] }
+    }
+  }
+  assert {
+    condition     = contains(aws_cognito_user_pool_client.this["local"].callback_urls, "http://localhost:5173/auth/callback")
+    error_message = "The local client keeps its localhost URLs (6.3 mode 2)."
+  }
+}
+
+run "mfa_configuration_is_off_optional_or_on" {
+  command = plan
+  variables {
+    mfa_configuration = "REQUIRED"
+  }
+  expect_failures = [var.mfa_configuration]
+}
+
+run "threat_protection_mode_is_off_audit_or_enforced" {
+  command = plan
+  variables {
+    user_pool_tier         = "PLUS"
+    threat_protection_mode = "BLOCK"
+  }
+  expect_failures = [var.threat_protection_mode]
 }

@@ -81,20 +81,34 @@ describe('AuthContext', () => {
     expect(result.current.isAuthenticated).toBe(false);
     expect(result.current.authError).toBeNull();
     expect(mockClear).toHaveBeenCalled();
+    // The tokens refused go from the Keychain, or they'd bring this back on every start.
+    expect(mockSession.forget).toHaveBeenCalled();
   });
 
-  it('reports other failures as an auth error, with a generic message when there is none', async () => {
+  it('reports other failures as an auth error, in plain words', async () => {
     mockCurrent.mockRejectedValueOnce(new Error('Network error'));
     const { result } = await started();
     expect(result.current.authError).toEqual({
       type: 'unknown',
-      message: 'Network error',
+      message:
+        "We couldn't reach Superpower. Check your connection and try again.",
     });
-    mockCurrent.mockRejectedValueOnce({});
+    mockCurrent.mockRejectedValueOnce(
+      new ApiError(403, { code: 'account_not_linked', msg: 'raw' }),
+    );
     await act(() => result.current.checkAppState());
     expect(result.current.authError?.message).toMatch(
-      /temporarily unavailable/,
+      /isn't set up for Superpower/,
     );
+    expect(mockSession.forget).not.toHaveBeenCalled();
+  });
+
+  it('offline with an expired token: the retry screen, not the sign-in screen', async () => {
+    mockSession.accessToken.mockRejectedValueOnce(new Error('Network error'));
+    const { result } = await started();
+    expect(mockCurrent).not.toHaveBeenCalled();
+    expect(result.current.authError?.type).toBe('unknown');
+    expect(mockSession.forget).not.toHaveBeenCalled();
   });
 
   it('clears the cache when a different account signs in, not when the same one re-checks', async () => {

@@ -26,6 +26,7 @@ variables {
   acm_certificate_arn_us_east_1  = "arn:aws:acm:us-east-1:111111111111:certificate/00000000-0000-0000-0000-000000000000"
   user_pool_tier                 = "ESSENTIALS"
   deletion_ledger_retention_days = 1
+  dmarc_policy                   = "none"
   enable_waf                     = false
   enable_security_hub            = false
   enable_alarms                  = false
@@ -85,6 +86,21 @@ run "prod_domains_have_no_environment_prefix" {
   assert {
     condition     = local.auth_domains["in"] == "auth-in.learning-dev.com" && local.app_url == "https://superpower.learning-dev.com"
     error_message = "prod: auth-<location>.<domain>, on the app's own address."
+  }
+  assert {
+    condition = (
+      alltrue([for l in local.locations : join(",", module.pool[l].activity_log_delivery) == "userAuthEvents"])
+    )
+    error_message = "With threat protection on, each pool sends its user activity logs to a log group of its own (modules/cognito)."
+  }
+}
+
+run "no_activity_logs_without_threat_protection" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for l in local.locations : length(module.pool[l].activity_log_delivery) == 0])
+    error_message = "Threat protection off: no user activity logs (they need Plus)."
   }
 }
 
@@ -424,4 +440,50 @@ run "audit_manager_needs_security_hub" {
   }
 
   expect_failures = [var.enable_audit_manager]
+}
+
+run "dmarc_is_published_once_by_ap_south_1" {
+  command = plan
+
+  assert {
+    condition     = join(",", keys(aws_route53_record.dmarc)) == "learning-dev.com" && aws_route53_record.dmarc["learning-dev.com"].name == "_dmarc.learning-dev.com" && aws_route53_record.dmarc["learning-dev.com"].type == "TXT" && join(",", aws_route53_record.dmarc["learning-dev.com"].records) == "v=DMARC1; p=none"
+    error_message = "ap-south-1's run publishes _dmarc.<domain> with the environment's policy."
+  }
+}
+
+run "dmarc_is_not_published_by_the_other_regions" {
+  command = plan
+
+  variables {
+    aws_region   = "eu-west-1"
+    dmarc_policy = "quarantine"
+  }
+
+  assert {
+    condition     = length(aws_route53_record.dmarc) == 0
+    error_message = "Only ap-south-1's run writes the one DMARC record: the other regions' states would fight over it."
+  }
+}
+
+run "no_dmarc_record_when_it_is_kept_elsewhere" {
+  command = plan
+
+  variables {
+    dmarc_policy = ""
+  }
+
+  assert {
+    condition     = length(aws_route53_record.dmarc) == 0
+    error_message = "dmarc_policy = \"\" publishes no record."
+  }
+}
+
+run "dmarc_policy_is_a_dmarc_policy" {
+  command = plan
+
+  variables {
+    dmarc_policy = "block"
+  }
+
+  expect_failures = [var.dmarc_policy]
 }

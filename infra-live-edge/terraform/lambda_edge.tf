@@ -144,10 +144,12 @@ resource "aws_iam_role_policy" "token_handler_secrets" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Sid      = "ReadWebClientSecrets"
-      Effect   = "Allow"
-      Action   = "secretsmanager:GetSecretValue"
-      Resource = [for l in sort(keys(local.identity_web_pools)) : "arn:aws:secretsmanager:us-east-1:${data.aws_caller_identity.current.account_id}:secret:${local.identity_web_pools[l].secret_name}-*"]
+      Sid    = "ReadWebClientSecrets"
+      Effect = "Allow"
+      Action = "secretsmanager:GetSecretValue"
+      # Secrets Manager adds six random characters to a secret's ARN: exactly six, so a
+      # secret whose name only starts with this one's (…-secret-old) isn't readable too.
+      Resource = [for l in sort(keys(local.identity_web_pools)) : "arn:aws:secretsmanager:us-east-1:${data.aws_caller_identity.current.account_id}:secret:${local.identity_web_pools[l].secret_name}-??????"]
     }]
   })
 }

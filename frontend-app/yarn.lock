@@ -1324,6 +1324,24 @@
     "@peculiar/utils" "^2.0.3"
     asn1js "^3.1.0"
 
+"@expo/config-plugins@^59.0.4":
+  version "59.0.4"
+  resolved "https://registry.yarnpkg.com/@expo/config-plugins/-/config-plugins-59.0.4.tgz#488ee92d2079d285d170b2f6e8e2f0672f746ef9"
+  integrity sha512-aMuv0cCxoHBWCYBh7hXm7SIGcOSgbkzubz5UusClLFQBt93aMCqmQFaTvPd/YFvtyJXN1Ex8UhDufKAU48l+TA==
+  dependencies:
+    "@expo/config-types" "^59.0.3"
+    "@expo/json-file" "~11.3.0"
+    "@expo/plist" "^0.11.1"
+    "@expo/require-utils" "^59.0.0"
+    "@expo/sdk-runtime-versions" "^1.0.1"
+    chalk "^4.1.2"
+    debug "^4.3.5"
+    semver "^7.7.4"
+    slugify "^1.6.6"
+    tinyglobby "^0.2.15"
+    xcode "^4.0.0"
+    xml2js "0.6.0"
+
 "@expo/config-plugins@~59.0.3":
   version "59.0.3"
   resolved "https://registry.yarnpkg.com/@expo/config-plugins/-/config-plugins-59.0.3.tgz#baf6cd130a1962cab0b4c379a2fff116a991c928"
@@ -1346,6 +1364,11 @@
   version "59.0.2"
   resolved "https://registry.yarnpkg.com/@expo/config-types/-/config-types-59.0.2.tgz#0788357a7584d3c2874c7e7331516c6480e530ee"
   integrity sha512-LqbrCmn62wblvDoWmHt4ZE06jpLBn19NjDaJ5XX9c7zDluZGL9Krh9aGGN2PmdCn7YZOHpPn0zmd6L855C3T+w==
+
+"@expo/config-types@^59.0.3":
+  version "59.0.3"
+  resolved "https://registry.yarnpkg.com/@expo/config-types/-/config-types-59.0.3.tgz#ea5b906218fc435a79d2b524fbdf03e2b1ff2669"
+  integrity sha512-mkegkHlzO2iULaoxkYbT1kvzyarY5YmrsvHowX6a8uqkiYX2BF2+mLrBwy6OgCEHj/92HUmaWkDI3NI17g/gCA==
 
 "@expo/config@~59.0.3":
   version "59.0.3"
@@ -5260,6 +5283,15 @@ expo-server@^59.0.1:
   version "59.0.1"
   resolved "https://registry.yarnpkg.com/expo-server/-/expo-server-59.0.1.tgz#0737c05bdb30618f45188b79e08b9faf3bdc0168"
   integrity sha512-Bzc+aam/IQW1sCVJ7IOO532Wgknr38EFWOnh4jlaZizu7Mfzc1ynkAs/UMYy6VrTCdZ141hCCwPSV+d6275DTA==
+
+expo-sharing@~59.0.4:
+  version "59.0.4"
+  resolved "https://registry.yarnpkg.com/expo-sharing/-/expo-sharing-59.0.4.tgz#6ceed25950f5b689596c8ed00f58529f0e2eba2d"
+  integrity sha512-uy/k//MRH2XWDiyMIPJFum8CezCr8LPc13LtD7NGW0Fm4Fuxt9tU8gWWcWZaoYpTbvdMPy3QPxP+dwTpkQLCWw==
+  dependencies:
+    "@expo/config-plugins" "^59.0.4"
+    "@expo/config-types" "^59.0.3"
+    "@expo/plist" "^0.11.1"
 
 expo-speech-recognition@^58.2.0:
   version "58.2.0"

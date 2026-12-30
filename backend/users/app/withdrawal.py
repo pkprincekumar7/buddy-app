@@ -9,7 +9,8 @@ The account stays; the children's data goes. `DELETE /users/me/consents/child_da
 2. One transaction: the consent leaves `consents` and is recorded in `consent_withdrawals`
    (the evidence that processing stopped, and when), `onboarded_at` is cleared, and
    `user.child_data_withdrawn` goes in the outbox with the time.
-3. children purges every one of the user's children at once; each `child.deleted` then reaches
+3. children purges at once every child added under the withdrawn consent (each child records
+   when the token that created it was issued); each `child.deleted` then reaches
    the circles, which delete that child's data as they do 30 days after a child's deletion. An
    access token issued before the withdrawal can't add a new child meanwhile: children refuses
    it.

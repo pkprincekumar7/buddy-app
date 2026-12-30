@@ -21,6 +21,7 @@ from users_testkit import (
 )
 
 from users.app import identity as idp
+from users.app import withdrawal
 from users.app.consents import CURRENT_VERSIONS
 from users.app.store import ACCOUNTS
 
@@ -103,6 +104,40 @@ def test_withdrawing_is_safe_to_repeat_and_consenting_again_is_the_first_run_ste
         assert account["onboarded_at"] is not None
         assert {c["type"] for c in account["consents"]} == set(CURRENT_VERSIONS)
         assert len(account["consent_withdrawals"]) == 1  # the evidence stays
+
+    live(mongo_uri, test)
+
+
+def test_a_withdrawal_racing_the_first_run_step_leaves_the_attribute_false(mongo_uri):
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        await onboarded(r)
+        real = fake.set_onboarded
+
+        async def withdrawn_meanwhile(location: str, username: str, onboarded: bool) -> None:
+            await real(location, username, onboarded)
+            if onboarded:  # the withdrawal's record lands after this write
+                await withdrawal.withdraw(r.runtime, await stored(r), datetime.now(UTC))
+
+        fake.set_onboarded = withdrawn_meanwhile
+        fake.calls.clear()
+        response = await r.http.put(
+            f"{ME}/onboarding", json=onboarding(), headers=auth_header(onboarded=True)
+        )
+        assert response.status_code == 200
+        assert response.json()["onboarded"] is False
+        assert fake.calls[-1] == ("set_onboarded", LOCATION, USERNAME, False)
+        assert (await stored(r))["onboarded_at"] is None
+
+    live(mongo_uri, test)
+
+
+def test_the_withdrawal_writes_the_attribute_again_after_its_record(mongo_uri):
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        await onboarded(r)
+        fake.calls.clear()
+        assert (await r.http.delete(WITHDRAW, headers=auth_header())).status_code == 202
+        writes = [c for c in fake.calls if c[0] == "set_onboarded"]
+        assert writes == [("set_onboarded", LOCATION, USERNAME, False)] * 2
 
     live(mongo_uri, test)
 

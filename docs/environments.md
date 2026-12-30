@@ -247,7 +247,7 @@ may share one — but the secret must still be set (section 6).
 |---|---|---|
 | Elastic IPs | 5 | `nat_gateway_count` of every environment in that region |
 | VPCs | 5 | one per environment, plus the default VPC |
-| Fargate On-Demand vCPU | account-specific (often low on new accounts) | Σ over the 18 runtimes of `min_capacity × cpu/1024` for its `runtime_sizes` tier, ×1.5 during rolling deploys where the tier's `desired_count` is 2 or more, ×2 where it's 1 (TF-03's surge limit; up to the `max_capacity` values when scaled out) |
+| Fargate On-Demand vCPU | account-specific (often low on new accounts) | Σ over the 16 runtimes of `min_capacity × cpu/1024` for its `runtime_sizes` tier, ×1.5 during rolling deploys where the tier's `desired_count` is 2 or more, ×2 where it's 1 (TF-03's surge limit; up to the `max_capacity` values when scaled out) |
 | CloudTrail trails | 5 | environments with `enable_cloudtrail = true` (+1 in `us-east-1` for an edge trail) |
 
 Raise anything that would exceed its quota **before** the first apply.

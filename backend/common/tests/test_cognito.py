@@ -226,7 +226,16 @@ def test_config_refuses_an_issuer_twice() -> None:
 
 def test_missing_settings_are_refused() -> None:
     with pytest.raises(ValueError, match="COGNITO_POOLS"):
-        CognitoConfig.from_env({})
+        CognitoConfig.from_env({"APP_ENV": "dev"})
+
+
+def test_a_missing_app_env_is_refused_not_taken_as_local() -> None:
+    environ = env(APP_ENV="local", COGNITO_JWKS_URLS=json.dumps({"in": "http://x/jwks"}))
+    del environ["APP_ENV"]
+    with pytest.raises(ValueError, match="APP_ENV is unset"):
+        CognitoConfig.from_env(environ)
+    with pytest.raises(ValueError, match="APP_ENV is unset"):
+        CognitoConfig.from_env(env(APP_ENV=""))
 
 
 # ── the locations this region serves (2.3, option B) ───────────────────────────
@@ -378,6 +387,12 @@ def test_the_web_cookie_is_read_too() -> None:
         token(client_id="someone-elses-client"),
         token(sub=None),
         token(iat=True),
+        token(exp=None),
+        token(iat=None),
+        token(iat=int(time.time()) + 3600),
+        token(iss=None),
+        token(token_use=None),
+        token(client_id=None),
     ],
     ids=[
         "malformed",
@@ -391,6 +406,12 @@ def test_the_web_cookie_is_read_too() -> None:
         "unknown-client",
         "no-sub",
         "bool-iat",
+        "no-exp",
+        "no-iat",
+        "iat-in-the-future",
+        "no-iss",
+        "no-token-use",
+        "no-client-id",
     ],
 )
 def test_bad_tokens_are_401(value: str) -> None:

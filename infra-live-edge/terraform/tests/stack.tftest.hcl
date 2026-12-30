@@ -397,7 +397,7 @@ run "token_handler" {
       length(jsondecode(aws_iam_role_policy.token_handler_secrets.policy).Statement) == 1 &&
       one(jsondecode(aws_iam_role_policy.token_handler_secrets.policy).Statement).Action == "secretsmanager:GetSecretValue" &&
       one(jsondecode(aws_iam_role_policy.token_handler_secrets.policy).Statement).Resource == [
-        for l in ["apac", "br", "eu", "in", "me", "us"] : "arn:aws:secretsmanager:us-east-1:111111111111:secret:superpower/stg/identity/${l}/web-client-secret-*"
+        for l in ["apac", "br", "eu", "in", "me", "us"] : "arn:aws:secretsmanager:us-east-1:111111111111:secret:superpower/stg/identity/${l}/web-client-secret-??????"
       ]
     )
     error_message = "The handler may read only the web clients' secrets, in us-east-1."

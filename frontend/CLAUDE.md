@@ -90,8 +90,8 @@ a file against this same list.
   visits to the edge's `/auth/*` (`src/lib/signIn.ts`: a full-page `GET /auth/signin?location=`, a
   form `POST /auth/signout`), never `fetch` calls; who is signed in comes from
   `GET /api/v1/users/me` (`src/lib/AuthContext.tsx`); a 401 gets one `POST /auth/refresh` and a
-  retry (`src/api/client.ts`, `serviceFetch` in `src/api/services.ts`). Don't add a call to the
-  frozen `auth` client: the web app no longer uses it.
+  retry (`src/api/client.ts`, `serviceFetch` in `src/api/services.ts`). There is no `auth`
+  client: that service is deleted (`docs/cognito-auth-plan.md` phase 2a).
 
 ## Routing
 

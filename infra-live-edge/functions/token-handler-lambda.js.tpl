@@ -6,12 +6,12 @@
 // script on the page can read them. The mobile app doesn't come here: it signs in with
 // Amplify and keeps its tokens in the Keychain or Keystore (4.3).
 //
-//   GET  /auth/signin?location=<l>  sets __Host-pkce, then redirects to the location's
+//   GET  /auth/signin?location=<l>  sets __Host-pkce-<state>, then redirects to the location's
 //                                   managed login (code flow with PKCE)
 //   GET  /auth/callback             checks state, exchanges the code with the web
 //                                   client's secret and the PKCE verifier, sets
 //                                   __Host-access, __Secure-refresh and __Host-loc,
-//                                   clears __Host-pkce, redirects to the app
+//                                   clears that __Host-pkce-<state>, redirects to the app
 //   POST /auth/refresh              GetTokensFromRefreshToken on the location's pool
 //                                   (refresh token rotation on), sets the new cookies;
 //                                   204; 401 with the token cookies cleared when
@@ -56,7 +56,11 @@ const FETCH_TIMEOUT_MS = 3000
 const ACCESS_COOKIE = '__Host-access'
 const REFRESH_COOKIE = '__Secure-refresh'
 const LOCATION_COOKIE = '__Host-loc'
-const PKCE_COOKIE = '__Host-pkce'
+// One per sign-in, named by its state, so a sign-in started in a second tab doesn't
+// replace the first's verifier: each callback finds its own from the state it carries.
+const PKCE_COOKIE_PREFIX = '__Host-pkce-'
+// A state is 16 random bytes, base64url: 22 characters, all of them valid in a cookie name.
+const STATE_RE = /^[A-Za-z0-9_-]{22}$/
 const ACCESS_ATTRS = 'Path=/; Secure; HttpOnly; SameSite=Strict'
 const REFRESH_ATTRS = 'Path=/auth/; Secure; HttpOnly; SameSite=Strict'
 const LOCATION_ATTRS = 'Path=/; Secure; SameSite=Lax'
@@ -125,12 +129,6 @@ function parseCookies(headers) {
 
 function knownLocation(location) {
   return typeof location === 'string' && Object.prototype.hasOwnProperty.call(POOLS, location)
-}
-
-function sameString(a, b) {
-  const x = Buffer.from(String(a))
-  const y = Buffer.from(String(b))
-  return x.length === y.length && crypto.timingSafeEqual(x, y)
 }
 
 function originOf(value) {
@@ -221,14 +219,26 @@ function basicAuth(pool, secret) {
   return formEncode(pool.client_id) + ':' + formEncode(secret)
 }
 
-// Cognito's error name: the JSON API's __type, sometimes with a namespace before '#'.
-async function cognitoError(res) {
+// Cognito's error: its type (the JSON API's __type, sometimes with a namespace before '#', or
+// OAuth's `error`) and message (Cognito's `message`, or OAuth's `error_description`).
+async function cognitoFailure(res) {
   try {
     const body = await res.json()
-    return String(body.__type || body.error || '').split('#').pop()
+    return {
+      type: String(body.__type || body.error || '').split('#').pop(),
+      message: String(body.message || body.Message || body.error_description || ''),
+    }
   } catch (_) {
-    return ''
+    return { type: '', message: '' }
   }
+}
+
+// The refresh (Cognito's JSON API) answers a wrong client secret with NotAuthorizedException,
+// as it does an ended session; only the message tells them apart. (The OAuth endpoints, the
+// code exchange and the revoke, say invalid_client.) That's this function's fault, not the user's:
+// it mustn't sign everyone out.
+function badClientSecret(failure) {
+  return failure.type === 'NotAuthorizedException' && /secret/i.test(failure.message)
 }
 
 // --- GET /auth/signin -------------------------------------------------------------
@@ -256,11 +266,11 @@ function signin(request) {
 
   // __Host-loc isn't set here but by the callback, once the sign-in worked: a sign-in to
   // another location that's started and cancelled leaves the session's location (which
-  // refresh uses) as it was. The location goes in __Host-pkce, so the callback sends the
-  // code to the pool that issued it.
+  // refresh uses) as it was. The location goes in the PKCE cookie, so the callback sends
+  // the code to the pool that issued it.
   return respond(302, 'Found', {
     location: authorize.toString(),
-    cookies: [cookie(PKCE_COOKIE, location + '.' + state + '.' + verifier, PKCE_ATTRS, PKCE_MAX_AGE)],
+    cookies: [cookie(PKCE_COOKIE_PREFIX + state, location + '.' + verifier, PKCE_ATTRS, PKCE_MAX_AGE)],
   })
 }
 
@@ -269,18 +279,19 @@ function signin(request) {
 async function callback(request) {
   const params = new URLSearchParams(request.querystring || '')
   const cookies = parseCookies(request.headers)
-  const clearPkce = clearCookie(PKCE_COOKIE, PKCE_ATTRS)
+  // The state names this sign-in's cookie; one that isn't a state's shape names none, so
+  // nothing is cleared for it and nothing is read.
+  const state = params.get('state') || ''
+  const pkceName = STATE_RE.test(state) ? PKCE_COOKIE_PREFIX + state : null
+  const clearPkce = pkceName ? [clearCookie(pkceName, PKCE_ATTRS)] : []
 
   if (params.get('error')) {
-    return backToApp(params.get('error') === 'access_denied' ? 'cancelled' : 'signin_failed', [clearPkce])
+    return backToApp(params.get('error') === 'access_denied' ? 'cancelled' : 'signin_failed', clearPkce)
   }
-  const [location, state, verifier, extra] = (cookies[PKCE_COOKIE] || '').split('.')
+  const [location, verifier, extra] = ((pkceName && cookies[pkceName]) || '').split('.')
   const code = params.get('code')
-  if (
-    extra !== undefined || !state || !verifier || !code ||
-    !knownLocation(location) || !sameString(params.get('state') || '', state)
-  ) {
-    return backToApp('signin_failed', [clearPkce])
+  if (extra !== undefined || !verifier || !code || !knownLocation(location)) {
+    return backToApp('signin_failed', clearPkce)
   }
   const pool = POOLS[location]
 
@@ -298,18 +309,24 @@ async function callback(request) {
       },
       basicAuth(pool, secret)
     )
-    if (!res.ok) throw new UpstreamError('token endpoint answered ' + res.status + ' ' + (await cognitoError(res)))
+    if (!res.ok) {
+      const failure = await cognitoFailure(res)
+      // The token endpoint (OAuth) refuses a wrong client secret as invalid_client: read the
+      // secret again on the next sign-in instead of keeping it for the life of this instance.
+      if (failure.type === 'invalid_client') secrets.delete(location)
+      throw new UpstreamError('token endpoint answered ' + res.status + ' ' + failure.type)
+    }
     tokens = await res.json()
     if (!tokens.access_token || !tokens.refresh_token) throw new UpstreamError('no tokens')
   } catch (e) {
     console.error('token handler: the ' + location + ' code exchange failed: ' + e.message)
-    return backToApp('signin_failed', [clearPkce])
+    return backToApp('signin_failed', clearPkce)
   }
 
   return backToApp(null, [
     ...tokenCookies({ access: tokens.access_token, refresh: tokens.refresh_token, expiresIn: tokens.expires_in }),
     cookie(LOCATION_COOKIE, location, LOCATION_ATTRS, LOCATION_MAX_AGE),
-    clearPkce,
+    ...clearPkce,
   ])
 }
 
@@ -348,9 +365,16 @@ async function refresh(request) {
     // reused, or the user was disabled or deleted. Cognito answers 400 for throttling
     // (TooManyRequestsException) and for a misconfiguration too, and those keep the
     // session: a 503 the app retries.
-    const error = await cognitoError(res)
-    if (SESSION_ENDED.has(error)) return json(401, 'Unauthorized', 'session_ended', signedOut)
-    console.error('token handler: the ' + location + ' refresh answered ' + res.status + ' ' + error)
+    const failure = await cognitoFailure(res)
+    if (badClientSecret(failure)) {
+      // Rotated, or wrong: read it again on the next request instead of keeping it for the
+      // life of this instance.
+      secrets.delete(location)
+      console.error('token handler: the ' + location + ' client secret was refused')
+      return json(503, 'Service Unavailable', 'refresh_unavailable')
+    }
+    if (SESSION_ENDED.has(failure.type)) return json(401, 'Unauthorized', 'session_ended', signedOut)
+    console.error('token handler: the ' + location + ' refresh answered ' + res.status + ' ' + failure.type)
     return json(503, 'Service Unavailable', 'refresh_unavailable')
   }
   let result
@@ -376,29 +400,41 @@ async function signout(request) {
   const location = cookies[LOCATION_COOKIE]
   const refreshToken = cookies[REFRESH_COOKIE]
   const cleared = [clearCookie(ACCESS_COOKIE, ACCESS_ATTRS), clearCookie(REFRESH_COOKIE, REFRESH_ATTRS)]
-  if (!knownLocation(location)) {
+  const known = knownLocation(location)
+
+  if (refreshToken) {
+    // Best effort: the cookies go either way, and the access token expires in 5 minutes.
+    // Without the location cookie (cleared by hand, say) the token's pool isn't known, so
+    // every pool is asked: the others refuse a token that isn't theirs.
+    await Promise.all((known ? [location] : Object.keys(POOLS)).map((at) => revoke(at, refreshToken)))
+  }
+  if (!known) {
     return respond(303, 'See Other', { location: APP_ORIGIN + '/', cookies: cleared })
   }
   const pool = POOLS[location]
 
-  if (refreshToken) {
-    // Best effort: the cookies go either way, and the access token expires in 5 minutes.
-    try {
-      const secret = await clientSecret(location)
-      const res = await postForm(
-        'https://' + pool.domain + '/oauth2/revoke',
-        { token: refreshToken, client_id: pool.client_id },
-        basicAuth(pool, secret)
-      )
-      if (!res.ok) console.error('token handler: the ' + location + ' revoke answered ' + res.status)
-    } catch (e) {
-      console.error('token handler: the ' + location + ' revoke failed: ' + e.message)
-    }
-  }
-
   const logout = new URL('https://' + pool.domain + '/logout')
   logout.search = new URLSearchParams({ client_id: pool.client_id, logout_uri: APP_ORIGIN + '/' }).toString()
   return respond(303, 'See Other', { location: logout.toString(), cookies: cleared })
+}
+
+async function revoke(location, refreshToken) {
+  const pool = POOLS[location]
+  try {
+    const secret = await clientSecret(location)
+    const res = await postForm(
+      'https://' + pool.domain + '/oauth2/revoke',
+      { token: refreshToken, client_id: pool.client_id },
+      basicAuth(pool, secret)
+    )
+    if (!res.ok) {
+      const failure = await cognitoFailure(res)
+      if (failure.type === 'invalid_client') secrets.delete(location)
+      console.error('token handler: the ' + location + ' revoke answered ' + res.status + ' ' + failure.type)
+    }
+  } catch (e) {
+    console.error('token handler: the ' + location + ' revoke failed: ' + e.message)
+  }
 }
 
 // --- GET /auth/passkey ------------------------------------------------------------

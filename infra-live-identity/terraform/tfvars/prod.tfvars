@@ -21,3 +21,6 @@ enable_audit_manager = true
 
 # The Pre token generation trigger's errors and throttles email OPS_EMAIL (alarms.tf).
 enable_alarms = true
+
+# DMARC: mail from the domain that fails DKIM and SPF goes to spam; reject once it's known to pass (ses.tf).
+dmarc_policy = "quarantine"

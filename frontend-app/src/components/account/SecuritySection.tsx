@@ -1,8 +1,8 @@
 import React from 'react';
-import { Linking, Switch, Text, View } from 'react-native';
+import { Switch, Text, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { account, type Mfa } from '@/api/account';
-import { passkeyUrl } from '@/api/session';
+import { openPasskeyPage, passkeyUrl } from '@/api/session';
 import { Button } from '@/components/ui/button';
 import { Pressable } from '@/components/ui/pressable';
 import { httpErrorMessage } from '@/lib/apiError';
@@ -11,7 +11,8 @@ import { color } from '@/theme';
 
 // "Sign-in and security", as the web's (frontend/src/components/account/SecuritySection.tsx):
 // passkeys are added on managed login's own page (docs/cognito-auth-plan.md phase 3), opened in
-// the browser for the account's location and back through the app's passkey URL; the email
+// sign-in's browser session for the account's location (session.ts's openPasskeyPage) and back
+// through the app's passkey URL; the email
 // code at sign-in is `GET` / `PUT /users/me/mfa`. Authenticator apps (TOTP) aren't offered yet.
 
 const MFA_KEY = ['account', 'mfa'] as const;
@@ -43,14 +44,13 @@ export default function SecuritySection({ location }: { location: string }) {
   });
 
   const onAddPasskey = async () => {
-    const url = passkeyUrl(location);
-    if (!url) {
+    if (!passkeyUrl(location)) {
       // The dev-only password form's builds (LOCAL_SIGNIN=1) have no managed login.
       toast.error("Passkeys can't be added in this build.");
       return;
     }
     try {
-      await Linking.openURL(url);
+      await openPasskeyPage(location);
     } catch (e) {
       console.error('Opening the passkey page failed:', e);
       toast.error("Couldn't open the sign-in page. Please try again.");

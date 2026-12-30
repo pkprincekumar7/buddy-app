@@ -17,7 +17,8 @@ import { httpErrorMessage } from '@/lib/apiError';
 
 // "Your data": a copy of everything (`GET /users/me/export`, docs/cognito-auth-plan.md 4.6),
 // and withdrawing consent to the children's data (`DELETE /users/me/consents/child_data`,
-// 4.8), which deletes every child and brings back the first-run step.
+// 4.8), which deletes every child and brings back the first-run step. On the first-run step
+// (`onWithdrawn` not given) only the copy: there's no consent to withdraw yet.
 
 /** Save `blob` as a file, through a link the browser downloads. */
 function download(blob: Blob, name: string): void {
@@ -32,7 +33,7 @@ function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function DataSection({ onWithdrawn }: { onWithdrawn: () => Promise<void> }) {
+export default function DataSection({ onWithdrawn }: { onWithdrawn?: () => Promise<void> }) {
   const [exporting, setExporting] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
 
@@ -63,7 +64,7 @@ export default function DataSection({ onWithdrawn }: { onWithdrawn: () => Promis
     try {
       await account.withdrawChildData();
       toast.success("Consent withdrawn. Your children's data is being deleted.");
-      await onWithdrawn();
+      await onWithdrawn?.();
     } catch (e) {
       console.error('Withdrawal failed:', e);
       toast.error(
@@ -86,33 +87,37 @@ export default function DataSection({ onWithdrawn }: { onWithdrawn: () => Promis
       <Button variant="outline" disabled={exporting} onClick={() => void onExport()}>
         {exporting ? 'Preparing…' : 'Download my data'}
       </Button>
-      <p className="pt-3 text-sm text-muted-foreground">
-        Withdrawing consent to the processing of your children&apos;s data deletes every child and
-        all their data. Your account stays; to add a child again you&apos;ll be asked to consent
-        again.
-      </p>
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <Button variant="outline" disabled={withdrawing}>
-            {withdrawing ? 'Withdrawing…' : "Withdraw consent for my children's data"}
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Withdraw consent?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Every child and all their answers, plans and progress are deleted. It can&apos;t be
-              undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void onWithdraw()}>
-              Withdraw consent
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {onWithdrawn && (
+        <>
+          <p className="pt-3 text-sm text-muted-foreground">
+            Withdrawing consent to the processing of your children&apos;s data deletes every child
+            and all their data. Your account stays; to add a child again you&apos;ll be asked to
+            consent again.
+          </p>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" disabled={withdrawing}>
+                {withdrawing ? 'Withdrawing…' : "Withdraw consent for my children's data"}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Withdraw consent?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Every child and all their answers, plans and progress are deleted. It can&apos;t
+                  be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction onClick={() => void onWithdraw()}>
+                  Withdraw consent
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </>
+      )}
     </section>
   );
 }

@@ -166,6 +166,63 @@ async def start(
     return dict(updated) if updated is not None else account
 
 
+async def restart(deleter: Deleter, account: dict[str, Any]) -> dict[str, Any]:
+    """Start again a deletion an Atlas restore brought back part-way (4.9): the restored
+    record says it's open, but a service that deleted after the backup was restored with the
+    user's data, and its `user.deletion_requested` was handled before the restore. So the
+    confirmations go and the event is sent again, at a new version; every service deletes
+    and confirms once more (its handler is safe to repeat). Returns the account as updated,
+    or as it is if it isn't being deleted."""
+    if not account.get("deletion"):
+        return account
+    uid, location = account["_id"], account["location"]
+    result: dict[str, Any] = {}
+
+    async def write(session: AsyncClientSession) -> None:
+        updated = await deleter.db[ACCOUNTS].find_one_and_update(
+            {**_key(account), "deletion": {"$exists": True}},
+            {
+                "$set": {
+                    "deletion.expected": list(deleter.participants),
+                    "deletion.confirmed": [],
+                    "deletion.cognito_disabled": False,
+                },
+                "$inc": {"version": 1},
+            },
+            return_document=ReturnDocument.AFTER,
+            session=session,
+        )
+        result["account"] = updated
+        if updated is None:  # finished meanwhile
+            return
+        event = Event.new(
+            "user.deletion_requested",
+            producer=SERVICE,
+            aggregate_id=uid,
+            location=location,
+            version=updated["version"],
+            region=deleter.region,
+            traceparent=current_traceparent(),
+        )
+        await add_to_outbox(deleter.db, event, session)
+
+    async with deleter.client.start_session() as session:
+        await session.with_transaction(write)
+    updated = result["account"]
+    if updated is None:
+        return account
+    _logger.info("user.deletion_restarted id=%s location=%s", uid, location)
+    try:
+        updated = await disable(deleter, updated)
+    except IdentityError as exc:
+        # Restarted all the same: the sweep retries it.
+        _logger.warning(
+            "deletion: cognito disable failed id=%s", uid,
+            extra={"error_type": type(exc).__name__},
+        )  # fmt: skip
+    return dict(updated)
+
+
 async def _cognito_user(deleter: Deleter, account: dict[str, Any]) -> tuple[Identity, str] | None:
     """The pool and the account's Cognito username (or the pool user found by email with its
     uid); None when there's no such user (never invited, already deleted, or no pool)."""
@@ -202,14 +259,26 @@ async def confirm(deleter: Deleter, received: ReceivedEvent) -> bool:
     confirmation finished the deletion."""
     uid, location = received.event.aggregate_id, received.event.location
     source = received.source_service
+    # Only a confirmation of the deletion as it stands: one answering a request from before a
+    # restart (an older version; restart, after an Atlas restore) is no proof that the
+    # service deleted the data the restore brought back. While a deletion is open nothing
+    # else changes the account's version: every route and command refuses it.
     account = await deleter.db[ACCOUNTS].find_one_and_update(
-        {"_id": uid, "location": location, "deletion": {"$exists": True}},
+        {
+            "_id": uid,
+            "location": location,
+            "deletion": {"$exists": True},
+            "version": {"$lte": received.event.version},
+        },
         {"$addToSet": {"deletion.confirmed": source}},
         return_document=ReturnDocument.AFTER,
     )
     if account is None:
-        # A redelivery after the deletion finished, or a confirmation for nothing here.
-        _logger.info("user.data_deleted.late id=%s from=%s", uid, source)
+        # A redelivery after the deletion finished, a confirmation for nothing here, or one
+        # for a deletion since restarted (its own request's confirmation comes later).
+        _logger.info(
+            "user.data_deleted.late id=%s from=%s version=%s", uid, source, received.event.version
+        )
         return False
     _logger.info("user.data_deleted id=%s from=%s", uid, source)
     if not _all_confirmed(account):

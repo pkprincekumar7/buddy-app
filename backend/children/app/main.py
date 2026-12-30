@@ -395,8 +395,9 @@ async def create_child(body: ChildIn, runtime: Ready, caller: SignedIn) -> Child
     children = runtime.db[CHILDREN]
     live = {"location": caller.location, "user_id": caller.user_id, "is_deleted": False}
     doc = new_child(
-        str(uuid.uuid4()), caller.user_id, caller.location, body.model_dump(), datetime.now(UTC)
-    )
+        str(uuid.uuid4()), caller.user_id, caller.location, body.model_dump(),
+        datetime.now(UTC), caller.iat_ms,
+    )  # fmt: skip
 
     async def write(session: AsyncClientSession) -> None:
         # Behind the user's guard: a deletion in flight and this create conflict (review),

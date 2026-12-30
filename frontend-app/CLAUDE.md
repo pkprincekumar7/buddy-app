@@ -1,7 +1,8 @@
 # frontend-app — Coding Standards (React Native)
 
 React Native 0.89 (new architecture) + Expo SDK 59 modules (`expo-video`, `expo-font`,
-`expo-image-picker`, `expo-secure-store`; `expo` and these stay on 59.x together) +
+`expo-image-picker`, `expo-secure-store`, `expo-file-system`, `expo-sharing`; `expo` and these stay
+on 59.x together) +
 `expo-speech-recognition` (a community module on its own version line, 58.x) + NativeWind v4 + React
 Navigation 7 (stack) + Reanimated 4 + `@tanstack/react-query`, on Node 22 (`engines`: `>= 22.13.0`).
 This app is a **phone-width port of the web app in `../frontend`** — same pages, same flows, same
@@ -211,7 +212,10 @@ splash ends: keep components whose hooks do work on mount (`StartJourneyModal`,
   a local `.env`) the dev-only password form; release builds never set it. Every service call
   goes through `api/services.ts`, which refreshes once on a 401 or a `403 onboarding_required`.
   Web `sessionStorage` (state for one tab) → module memory for one run of the app, as `lib/intros.ts` does in place of the web's `lib/seenThisSession.ts`.
-- Clipboard / share / open URL → RN `Share` API and `Linking`.
+- Clipboard / share / open URL → RN `Share` API and `Linking`. A web download (a file the page
+  saves) → write it with `expo-file-system` to `Paths.cache` and offer it with `expo-sharing`'s
+  `shareAsync`; remove it at the next one or at sign-out, not as the sheet closes (Android's
+  target app may read it after): `lib/exportFile.ts`, the data export.
 
 ## Testing
 

@@ -5,6 +5,7 @@
 
 import type { components as UsersComponents } from './generated/users';
 import { services, unwrap } from './services';
+import { dispatchAuthExpired, isSessionEnded } from './client';
 import { ensureRefreshed } from './session';
 
 type UsersSchemas = UsersComponents['schemas'];
@@ -31,7 +32,13 @@ export const account = {
     const done = await unwrap(
       services.users.PUT('/api/v1/users/me/onboarding', { body }),
     );
-    await ensureRefreshed();
+    try {
+      await ensureRefreshed();
+    } catch (err) {
+      // The session ended meanwhile: the sign-in screen, as for any other call's refresh.
+      if (isSessionEnded(err)) dispatchAuthExpired();
+      throw err;
+    }
     return done;
   },
 

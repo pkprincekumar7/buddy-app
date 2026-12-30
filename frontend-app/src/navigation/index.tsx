@@ -127,6 +127,7 @@ function RootNavigator() {
     isAuthenticated,
     checkAppState,
     needsFirstRun,
+    logout,
   } = useAuth();
   // The stored view decides the first screen in child view: wait for it.
   const { ready: viewReady } = useViewMode();
@@ -141,6 +142,11 @@ function RootNavigator() {
         </Text>
         <Button variant="action" onPress={() => void checkAppState()}>
           Retry
+        </Button>
+        {/* An account the services refuse (not linked, the wrong region) may never get past
+            Retry: signing out, and in again, is the way out (as on the web). */}
+        <Button variant="outline" onPress={() => void logout()}>
+          Sign out
         </Button>
       </View>
     );

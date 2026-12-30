@@ -158,6 +158,8 @@ PODS:
     - RNWorklets
   - ExpoSecureStore (59.0.1):
     - ExpoModulesCore
+  - ExpoSharing (59.0.4):
+    - ExpoModulesCore
   - ExpoSpeechRecognition (58.2.0):
     - ExpoModulesCore
   - ExpoVideo (59.0.1):
@@ -2713,6 +2715,7 @@ DEPENDENCIES:
   - ExpoModulesWorklets (from `../node_modules/expo-modules-core`)
   - ExpoModulesWorkletsAdapter (from `../node_modules/expo-modules-core`)
   - ExpoSecureStore (from `../node_modules/expo-secure-store/ios`)
+  - ExpoSharing (from `../node_modules/expo-sharing/ios`)
   - ExpoSpeechRecognition (from `../node_modules/expo-speech-recognition/ios`)
   - ExpoVideo (from `../node_modules/expo-video/ios`)
   - fast_float (from `build/rndeps-facades/fast_float`)
@@ -2853,6 +2856,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/expo-modules-core"
   ExpoSecureStore:
     :path: "../node_modules/expo-secure-store/ios"
+  ExpoSharing:
+    :path: "../node_modules/expo-sharing/ios"
   ExpoSpeechRecognition:
     :path: "../node_modules/expo-speech-recognition/ios"
   ExpoVideo:
@@ -3073,6 +3078,7 @@ SPEC CHECKSUMS:
   ExpoModulesWorklets: 9005abe5adefdeef707668fba34f69268dfe77f5
   ExpoModulesWorkletsAdapter: 384964ea3aebd2779db2304d94bcadaf6a6a83d2
   ExpoSecureStore: 170b1c3d479462dbd7c82aba01043baaf20f5f31
+  ExpoSharing: 687070e20742534cc67f3a856438969e7a6d3b61
   ExpoSpeechRecognition: fe5034b710eaeec7f856b1b59257b70b3ecf73e3
   ExpoVideo: c3546614c28321c0ce7cb1a4074c13b9ee486ba8
   fast_float: 7c925d1cebf8328d4018d061f49377e9f887e3b4

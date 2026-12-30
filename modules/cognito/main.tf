@@ -11,9 +11,12 @@ locals {
   pool_name = "${var.name_prefix}-${var.location}"
   google    = var.google_client_id != ""
   # Every client reads the uid; none may write it (5.3). custom:onboarded isn't listed at all:
-  # only users sets it, with an admin call (4.8). Email is writable for 4.7.
+  # only users sets it, with an admin call (4.8). Email is writable for 4.7. With Google,
+  # email_verified too: Cognito writes every mapped attribute (the google provider below) on
+  # each federated sign-in, and a mapped attribute must be writable by the app client. Without
+  # Google nothing maps it, so it stays read-only.
   read_attributes  = ["email", "email_verified", "custom:uid"]
-  write_attributes = ["email"]
+  write_attributes = local.google ? ["email", "email_verified"] : ["email"]
   # Any first factor but the password needs choice-based sign-in (USER_AUTH).
   choice_based = length(setsubtract(var.first_auth_factors, ["PASSWORD"])) > 0
 }
@@ -156,6 +159,32 @@ resource "aws_cognito_user_pool" "this" {
 
   lifecycle {
     prevent_destroy = true
+  }
+}
+
+# Plus user activity logs (6.1, 14.3): each sign-in with its risk decision, wherever threat
+# protection is on (prod), so its audit-only period's decisions are kept to review before
+# ENFORCED. Cognito delivers them as vended logs, under /aws/vendedlogs/. Each line holds the
+# user's sub and username, the IP, the device and the risk decision.
+resource "aws_cloudwatch_log_group" "activity" {
+  for_each = var.threat_protection_mode != "OFF" ? toset(["userAuthEvents"]) : toset([])
+  #checkov:skip=CKV_AWS_158:AWS-managed encryption, as the identity stack's other log groups
+  name              = "/aws/vendedlogs/cognito/${local.pool_name}/user-activity"
+  retention_in_days = var.log_retention_days
+}
+
+resource "aws_cognito_log_delivery_configuration" "activity" {
+  for_each = aws_cloudwatch_log_group.activity
+
+  user_pool_id = aws_cognito_user_pool.this.id
+
+  log_configurations {
+    event_source = each.key
+    log_level    = "INFO"
+
+    cloud_watch_logs_configuration {
+      log_group_arn = each.value.arn
+    }
   }
 }
 

@@ -624,6 +624,12 @@ async def put_onboarding(
     username = await _username(runtime, identity, caller, account, token)
     # After the record, so a failure here leaves a retry that only sets the attribute.
     await _cognito(identity.set_onboarded(caller.location, username, True))
+    # A withdrawal at the same time may have cleared the record since it was read, after its
+    # own attribute write: read it again, so the attribute never says onboarded for a record
+    # that isn't. (The withdrawal also writes the attribute after its record; withdrawal.py.)
+    account = await _account(runtime, caller)
+    if account.get("onboarded_at") is None:
+        await _cognito(identity.set_onboarded(caller.location, username, False))
     return await _account_view(runtime, account)
 
 
@@ -844,6 +850,9 @@ async def withdraw_child_data(
     # fails, the parent is only asked to consent again (withdrawal.py).
     await _cognito(identity.set_onboarded(caller.location, username, False))
     await withdrawal.withdraw(runtime, account, datetime.now(UTC))
+    # Again after the record: a first-run step at the same time may have set the attribute
+    # between the two (put_onboarding reads the record again after its own write).
+    await _cognito(identity.set_onboarded(caller.location, username, False))
     return Response(status_code=202)
 
 

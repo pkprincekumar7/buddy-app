@@ -314,13 +314,16 @@ run "prod_stack_wiring" {
     error_message = "users writes and lists the ledgers, never deletes from them (Object Lock keeps every entry)."
   }
   assert {
-    condition = jsondecode(aws_iam_role_policy.task["users-worker/ses"].policy).Statement[0] == {
-      Effect    = "Allow"
-      Action    = ["ses:SendEmail"]
-      Resource  = [for r in ["ap-south-1", "eu-west-1", "us-east-1"] : "arn:aws:ses:${r}:111111111111:identity/example.com"]
+    condition = jsonencode(jsondecode(aws_iam_role_policy.task["users-worker/ses"].policy).Statement[0]) == jsonencode({
+      Effect = "Allow"
+      Action = ["ses:SendEmail"]
+      Resource = sort(concat(
+        [for r in ["ap-south-1", "eu-west-1", "us-east-1"] : "arn:aws:ses:${r}:111111111111:identity/example.com"],
+        [for r in ["ap-south-1", "eu-west-1", "us-east-1"] : "arn:aws:ses:${r}:111111111111:configuration-set/superpower-prod-cognito"],
+      ))
       Condition = { StringEquals = { "ses:FromAddress" = "no-reply@example.com" } }
-    }
-    error_message = "users sends mail only from MAIL_FROM, through each pool region's SES identity."
+    })
+    error_message = "users sends mail only from MAIL_FROM, through each pool region's SES identity and its default configuration set."
   }
 
   assert {

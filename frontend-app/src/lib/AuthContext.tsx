@@ -14,6 +14,8 @@ import { ApiError } from '@/api/errors';
 import { account, type CurrentUser } from '@/api/account';
 import { session, type Credentials } from '@/api/session';
 import { queryClientInstance } from '@/lib/query-client';
+import { authErrorMessage } from '@/lib/apiError';
+import { forgetExports } from '@/lib/exportFile';
 
 // Who is signed in, from `GET /api/v1/users/me` (docs/cognito-auth-plan.md 4.3), as on the web
 // (frontend/src/lib/AuthContext.tsx): the session (api/session.ts) holds the tokens, and a 401
@@ -63,6 +65,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const signedOut = useCallback(() => {
     cachedUserIdRef.current = null;
+    // The account's copy, if one is still in the cache, goes with the session.
+    forgetExports();
     queryClientInstance.clear();
     setUser(null);
     setAuthError(null);
@@ -92,15 +96,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setUser(currentUser);
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
+          // Refused after the one refresh (an account being deleted, say): the tokens kept
+          // here are no use, and left in the Keychain they'd bring this back on every start.
+          await session.forget();
           signedOut();
         } else {
           console.error('Auth check failed:', error);
           setUser(null);
-          const msg =
-            error instanceof Error && error.message
-              ? error.message
-              : 'Service temporarily unavailable. Please try again later.';
-          setAuthError({ type: 'unknown', message: msg });
+          setAuthError({ type: 'unknown', message: authErrorMessage(error) });
         }
       } finally {
         if (withLoading) setIsLoadingAuth(false);

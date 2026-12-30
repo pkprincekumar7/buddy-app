@@ -3,8 +3,9 @@
 // Shared by the Lambda@Edge tests (jwt-validator-lambda.test.js,
 // token-handler-lambda.test.js): renders a .tpl through real Terraform, as
 // ../terraform/lambda_edge.tf does, so the tests run exactly what gets deployed rather
-// than an imitation of templatefile(). Needs the terraform CLI on PATH; the tests skip
-// without it.
+// than an imitation of templatefile(). Needs the terraform CLI on PATH: without it the tests
+// skip locally, but fail on CI (CI=true) or with REQUIRE_TERRAFORM=1, so a runner that lost
+// terraform can't pass them by running nothing.
 
 const fs = require('node:fs')
 const os = require('node:os')
@@ -59,4 +60,15 @@ function loadLambda(rendered) {
   }
 }
 
-module.exports = { terraformAvailable, renderTemplate, loadLambda }
+// The `skip` option for a test that renders a template: false when terraform is there,
+// a reason to skip when it isn't, and an error where the tests must run (CI, or
+// REQUIRE_TERRAFORM=1).
+function skipWithoutTerraform(env = process.env, available = terraformAvailable) {
+  if (available()) return false
+  if (env.CI === 'true' || env.REQUIRE_TERRAFORM === '1') {
+    throw new Error('terraform CLI not found on PATH: these tests must run here (CI or REQUIRE_TERRAFORM=1)')
+  }
+  return 'terraform CLI not found on PATH'
+}
+
+module.exports = { terraformAvailable, skipWithoutTerraform, renderTemplate, loadLambda }

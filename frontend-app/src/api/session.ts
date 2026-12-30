@@ -23,6 +23,7 @@ import {
   signInWithRedirect,
   signOut as amplifySignOut,
 } from 'aws-amplify/auth';
+import { loadAmplifyWebBrowser } from '@aws-amplify/react-native';
 import { cognitoUserPoolsTokenProvider } from 'aws-amplify/auth/cognito';
 import { env, type PoolSettings } from '@/lib/env';
 import { secureStorage } from './client';
@@ -49,7 +50,8 @@ export interface Session {
   restore(): Promise<void>;
   /** Sign in to `location`. Managed login opens the browser; the password form sends `credentials`. */
   signIn(location: string, credentials?: Credentials): Promise<void>;
-  /** The access token for the next request, or null when signed out. */
+  /** The access token for the next request, or null when signed out. Throws when it can't
+   *  tell (an expired token that couldn't be refreshed: offline). */
   accessToken(): Promise<string | null>;
   /** A new access token. Throws a 401 ApiError when the session is over. */
   refresh(): Promise<void>;
@@ -140,10 +142,16 @@ export const cognitoSession: Session = {
   async accessToken() {
     if (configuredFor === null) return null;
     try {
+      // No tokens here: undefined, signed out. An expired access token is refreshed first.
       const { tokens } = await fetchAuthSession();
       return tokens?.accessToken.toString() ?? null;
-    } catch {
-      return null; // no session here: the request goes without, and the 401 says so
+    } catch (err) {
+      // A refresh token Cognito refused: the session is over, so the request goes without and
+      // its 401 says so. Anything else (offline, Cognito unreachable) is thrown, as refresh()
+      // does: the session stays, and the app shows its retry screen, not the sign-in screen.
+      if (err instanceof Error && err.name === 'NotAuthorizedException')
+        return null;
+      throw err;
     }
   },
 
@@ -315,6 +323,21 @@ export function passkeyUrl(location: string): string | null {
     redirect_uri: REDIRECT_PASSKEY,
   });
   return `https://${pool.domain}/passkeys/add?${query.toString()}`;
+}
+
+/**
+ * Opens the add-a-passkey page for `location` in the same browser session sign-in used
+ * (Amplify's: ASWebAuthenticationSession on iOS, Custom Tabs on Android), so managed login
+ * finds the session it made at sign-in. The default browser (`Linking.openURL`) may not hold
+ * it (another browser than Safari or Chrome, or one signed in to someone else), and would then
+ * ask for a sign-in again, or add the passkey to the wrong account. Resolves when the page
+ * returns to the app (REDIRECT_PASSKEY) or is closed; `false` where the build has no page.
+ */
+export async function openPasskeyPage(location: string): Promise<boolean> {
+  const url = passkeyUrl(location);
+  if (!url) return false;
+  await loadAmplifyWebBrowser().openAuthSessionAsync(url, [REDIRECT_PASSKEY]);
+  return true;
 }
 
 /** This build's session. */

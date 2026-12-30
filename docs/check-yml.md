@@ -116,7 +116,7 @@ needed: the app talks only to the stand-in API on the runner.
 |---|---|
 | `MAESTRO_ANDROID_SMOKE` | `check.yml` runs the Android smoke set (15 flows) |
 | `MAESTRO_IOS_SMOKE` | `check.yml` runs the iOS smoke set |
-| `MAESTRO_ANDROID_FULL_WEEKLY` | `maestro.yml` runs every flow (73) on Android, Mondays at 04:00 UTC |
+| `MAESTRO_ANDROID_FULL_WEEKLY` | `maestro.yml` runs every flow (72) on Android, Mondays at 04:00 UTC |
 | `MAESTRO_IOS_FULL_WEEKLY` | the same on iOS |
 
 ### What runs on each event

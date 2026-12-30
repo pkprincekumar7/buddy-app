@@ -129,7 +129,9 @@ works, and only then delete the old key in Atlas.
 in place, so a new secret means a new `web` app client in that location's pool, with a new
 client ID (`infra-live-identity/terraform/ssm_write.tf` says so on the secret). Only the edge
 token handler reads it (`infra-live-edge/functions/token-handler-lambda.js.tpl`,
-`docs/cognito-auth-plan.md` 5.1), at its first sign-in or refresh for that location.
+`docs/cognito-auth-plan.md` 5.1), at its first sign-in or refresh for that location, and
+again whenever Cognito refuses the one it holds (a refresh then answers 503, never signs the
+user out).
 1. Say what it costs: that location's web users are signed out, since their refresh tokens
    belong to the old client.
 2. `terraform-live-identity.yml` has no input to replace one resource. Say so, and offer to add

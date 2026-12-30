@@ -198,6 +198,7 @@ def test_the_worker_needs_its_topic_and_queue():
 
 def _env(mongo_uri: str) -> dict[str, str]:
     return {
+        "APP_ENV": "local",  # pinned: the token check refuses a missing one
         "MONGODB_URI": mongo_uri,
         "MONGODB_DB_NAME": f"users_env_{uuid.uuid4().hex[:8]}",
         "COGNITO_POOLS": json.dumps(

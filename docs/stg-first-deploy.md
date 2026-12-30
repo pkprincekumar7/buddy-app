@@ -49,7 +49,7 @@ HOST=https://<SUBDOMAIN>-stg.<DOMAIN_NAME>
 
 ## 2. Plan
 
-- [ ] Apply the identity stack first ([cognito-auth-plan.md](cognito-auth-plan.md) 6.5): **terraform-live-identity**, `environment = stg`, `action = plan`, then `apply`, with `aws_regions` = `ap-south-1`, `eu-west-1` and `us-east-1` (the pools stay in their own regions while the backend runs in ap-south-1 only). terraform-live-all stops an apply while one is missing. Request SES production access in each of those regions; the workflow warns until it's granted. Confirm the three `OPS_EMAIL` subscription emails, one from each region's `superpower-stg-identity-alerts` topic (the Pre token generation trigger's alarms, `infra-live-identity/terraform/alarms.tf`).
+- [ ] Apply the identity stack first ([cognito-auth-plan.md](cognito-auth-plan.md) 6.5): **terraform-live-identity**, `environment = stg`, `action = plan`, then `apply`, with `aws_regions` = `ap-south-1`, `eu-west-1` and `us-east-1` (the pools stay in their own regions while the backend runs in ap-south-1 only). terraform-live-all stops a plan or an apply while one is missing. Request SES production access in each of those regions; the workflow warns until it's granted. Confirm the three `OPS_EMAIL` subscription emails, one from each region's `superpower-stg-identity-alerts` topic (the Pre token generation trigger's alarms, `infra-live-identity/terraform/alarms.tf`).
 - [ ] Run **terraform-live-all**: `action = plan`, `environment = stg`, `backend_regions = ap-south-1`.
   The backend plans fully. Edge and frontend show **Partial plan** warnings: they can't plan until
   the stack before them is applied (CI-17). Read the backend plan: 16 ECS services, Valkey, ALB, VPC.

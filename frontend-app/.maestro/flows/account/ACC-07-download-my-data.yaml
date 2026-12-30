@@ -1,5 +1,5 @@
-# ACC-07: Download my data fetches the export once and hands it to the share sheet (the
-# system's, left open: the next flow's start clears the app).
+# ACC-07: Download my data fetches the export once and hands it, as a .json file, to the
+# share sheet (the system's, left open: the next flow's start clears the app).
 appId: com.superpowerapp
 ---
 - runFlow:

@@ -138,6 +138,45 @@ def test_a_child_added_during_the_withdrawal_goes_too(mongo_uri, monkeypatch):
     live(mongo_uri, test)
 
 
+def test_a_late_withdrawal_keeps_a_child_added_after_consenting_again(mongo_uri):
+    async def test(r: Running) -> None:
+        issued = int(time.time())
+        old = await r.http.post(
+            "/api/v1/children", json={"name": "Before"}, headers=_header(iat=issued - 10)
+        )
+        # Consented again and added a child before the event was handled (a redrive, say).
+        new = await r.http.post(
+            "/api/v1/children", json={"name": "After"}, headers=_header(iat=issued + 5)
+        )
+        assert old.status_code == new.status_code == 201
+        at = issued * 1000
+        consumer = worker.build_consumer(r.runtime)
+        assert (await consumer.handle_body(_withdrawn(r, at))).value == "handled"
+        left = await r.db[CHILDREN].find({"user_id": PARENT}).to_list(None)
+        assert [doc["_id"] for doc in left] == [new.json()["id"]]
+        assert left[0]["token_iat_ms"] == (issued + 5) * 1000
+        stones = {t["_id"] for t in await r.db.tombstones.find({}).to_list(None)}
+        assert stones == {f"child:{old.json()['id']}"}
+
+    live(mongo_uri, test)
+
+
+def test_a_withdrawal_after_the_account_deletion_does_nothing(mongo_uri):
+    async def test(r: Running) -> None:
+        await add_child(r, name="A")
+        consumer = worker.build_consumer(r.runtime)
+        deletion = Event.new(
+            "user.deletion_requested", producer="users", aggregate_id=PARENT,
+            location=LOCATION, version=4, region="ap-south-1",
+        )  # fmt: skip
+        await consumer.handle_body(sns_envelope(deletion, r.layout["topics"]["users"]))
+        assert (await consumer.handle_body(_withdrawn(r, _now_ms()))).value == "handled"
+        assert await r.db[CONSENT_WITHDRAWALS].count_documents({}) == 0
+        assert await r.db[CHILDREN].count_documents({"user_id": PARENT}) == 0
+
+    live(mongo_uri, test)
+
+
 def test_account_deletion_removes_the_withdrawal_marker(mongo_uri):
     async def test(r: Running) -> None:
         consumer = worker.build_consumer(r.runtime)

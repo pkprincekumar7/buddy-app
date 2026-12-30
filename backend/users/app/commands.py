@@ -80,6 +80,9 @@ async def invite(context: Context, location: str, email: str, *, suppress: bool)
         raise CommandError("not an email address")
     accounts = context.db[ACCOUNTS]
     existing = await accounts.find_one({"location": location, "email": email})
+    if existing is not None and existing.get("deletion"):
+        # Finishing it would make a user the deletion then removes: invite again once it's done.
+        raise CommandError("the account with this email is being deleted: try again once it's gone")
     if existing is not None and existing.get("username"):
         raise CommandError("an account in this location already has this email")
     found = await context.identity.find_user(location, email)
@@ -173,6 +176,10 @@ async def _account(context: Context, location: str, uid: str) -> dict[str, Any]:
     account = await context.db[ACCOUNTS].find_one({"_id": uid, "location": location})
     if account is None:
         raise CommandError(f"no account {uid} in location {location!r}")
+    if account.get("deletion"):
+        # Its Cognito user is disabled and goes when the deletion finishes; unlocking it
+        # would let the user sign in meanwhile.
+        raise CommandError(f"account {uid} is being deleted")
     if not account.get("username"):
         # Cognito made the user but the username wasn't saved: find it by email.
         found = await context.identity.find_user(location, account["email"])
@@ -225,7 +232,9 @@ async def delete(context: Context, location: str, uid: str) -> str:
 
 async def replay_deletions(context: Context, location: str) -> str:
     """After an Atlas restore (4.9): start again the deletion of every account the ledger
-    holds that the restore brought back. Run it before anything else serves the location."""
+    holds that the restore brought back, whether the restored record shows it as not yet
+    deleted or as being deleted (its confirmations may predate data the restore brought back
+    elsewhere). Run it before anything else serves the location."""
     _check_location(context, location)
     deleter = _deleter(context)
     region = region_of(context.identity.pool_id(location))
@@ -235,18 +244,19 @@ async def replay_deletions(context: Context, location: str) -> str:
         uids = await deleter.ledger.uids(region, location)
     except LedgerUnavailable as exc:
         raise CommandError(f"the deletion ledger couldn't be read ({exc})") from None
-    replayed = open_ = gone = 0
+    replayed = restarted = gone = 0
     for uid in uids:
         account = await context.db[ACCOUNTS].find_one({"_id": uid, "location": location})
         if account is None:
             gone += 1
         elif account.get("deletion"):
-            open_ += 1
+            await deletion.restart(deleter, account)
+            restarted += 1
         else:
             # The ledger already has its entry; the Cognito user is gone or disabled anyway.
             await deletion.start(deleter, account, ledger=False)
             replayed += 1
-    return f"replayed={replayed} already_deleting={open_} already_gone={gone} location={location}"
+    return f"replayed={replayed} restarted={restarted} already_gone={gone} location={location}"
 
 
 async def recover_pool(context: Context, location: str, *, per_second: float) -> str:

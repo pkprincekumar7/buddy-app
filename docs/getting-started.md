@@ -201,7 +201,7 @@ db.jobs.find({ status: { $in: ["pending", "failed"] } })
 
 There are no admin accounts, roles or allow-list ([cognito-auth-plan.md](cognito-auth-plan.md) 4.10): every caller is a parent, and the `auth` service that held them is deleted. An operator acts on an account with the `users.*` commands instead: `users.invite` makes one, `users.lock` / `users.unlock`, `users.delete`, `users.recover_pool` and `users.replay_deletions` (4.2, 4.9, 6.6). Locally, a user is seeded with `users.seed` (Quick start, step 5).
 
-The mobile app still has its admin panel (`frontend-app/src/screens/Admin.tsx`), on auth's deleted routes, until phase 2d removes it; the web app's went in phase 2c.
+Neither app has an admin panel: the web app's went in phase 2c and the mobile app's in phase 2d.
 
 ---
 

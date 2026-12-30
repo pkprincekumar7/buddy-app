@@ -1,5 +1,4 @@
 import React from 'react';
-import { Linking, Share } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   act,
@@ -11,6 +10,7 @@ import {
 import { ApiError } from '@/api/errors';
 import CheckRow from '@/components/account/CheckRow';
 import DataSection from '@/components/account/DataSection';
+import DeleteAccountSection from '@/components/account/DeleteAccountSection';
 import EmailSection from '@/components/account/EmailSection';
 import SecuritySection from '@/components/account/SecuritySection';
 
@@ -22,6 +22,7 @@ const mockAccount = {
   email: { change: jest.fn(), verify: jest.fn() },
   export: jest.fn(),
   withdrawChildData: jest.fn(),
+  deleteAccount: jest.fn(),
   mfa: { get: jest.fn(), setEmail: jest.fn() },
 };
 jest.mock('@/api/account', () => ({
@@ -31,8 +32,17 @@ jest.mock('@/api/account', () => ({
 }));
 let mockPasskeyUrl: string | null =
   'https://auth-in.example.test/passkeys/add?x=1';
+const mockOpenPasskeyPage = jest.fn();
 jest.mock('@/api/session', () => ({
   passkeyUrl: () => mockPasskeyUrl,
+  openPasskeyPage: (location: string) => mockOpenPasskeyPage(location),
+}));
+const mockLogout = jest.fn();
+jest.mock('@/lib/AuthContext', () => ({
+  useAuth: () => ({
+    user: { email: 'parent@example.test' },
+    logout: mockLogout,
+  }),
 }));
 const mockToast = { success: jest.fn(), error: jest.fn() };
 jest.mock('@/lib/toast', () => ({
@@ -41,13 +51,30 @@ jest.mock('@/lib/toast', () => ({
   },
 }));
 
+// The export's file (lib/exportFile.ts, tested on its own): what was written.
+const mockWriteExport = jest.fn();
+jest.mock('@/lib/exportFile', () => ({
+  writeExport: (copy: unknown) => mockWriteExport(copy),
+}));
+const mockShareAsync = jest.fn();
+jest.mock('expo-sharing', () => ({
+  shareAsync: (...args: unknown[]) => mockShareAsync(...args),
+}));
+
 const press = (label: string) => fireEvent.press(screen.getByLabelText(label));
 
 beforeEach(() => {
   mockAccount.email.change.mockReset().mockResolvedValue(undefined);
   mockAccount.email.verify.mockReset().mockResolvedValue('new@example.test');
   mockAccount.export.mockReset().mockResolvedValue({ account: { id: 'u1' } });
+  mockWriteExport.mockReset().mockReturnValue({
+    uri: 'file:///cache/superpower-export-2026-12-30.json',
+    name: 'superpower-export-2026-12-30.json',
+  });
+  mockShareAsync.mockReset().mockResolvedValue(undefined);
   mockAccount.withdrawChildData.mockReset().mockResolvedValue(undefined);
+  mockAccount.deleteAccount.mockReset().mockResolvedValue(undefined);
+  mockLogout.mockReset().mockResolvedValue(undefined);
   mockAccount.mfa.get.mockReset().mockResolvedValue({ email: false });
   mockAccount.mfa.setEmail
     .mockReset()
@@ -132,19 +159,27 @@ describe('the sign-in email', () => {
 });
 
 describe('your data', () => {
-  it('offers the copy through the share sheet', async () => {
-    const share = jest
-      .spyOn(Share, 'share')
-      .mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+  it('offers the copy as a .json file through the share sheet', async () => {
     render(<DataSection onWithdrawn={jest.fn()} />);
     await act(async () => press('Download my data'));
-    const [content] = share.mock.calls[0] as [
-      { title: string; message: string },
-    ];
-    expect(content.title).toMatch(
-      /^superpower-export-\d{4}-\d{2}-\d{2}\.json$/,
+    expect(mockWriteExport).toHaveBeenCalledWith({ account: { id: 'u1' } });
+    expect(mockShareAsync).toHaveBeenCalledWith(
+      'file:///cache/superpower-export-2026-12-30.json',
+      {
+        mimeType: 'application/json',
+        UTI: 'public.json',
+        dialogTitle: 'superpower-export-2026-12-30.json',
+      },
     );
-    expect(JSON.parse(content.message)).toEqual({ account: { id: 'u1' } });
+  });
+
+  it('says so in its own words when the file or the share sheet fails', async () => {
+    mockShareAsync.mockRejectedValueOnce(new Error('no sheet'));
+    render(<DataSection onWithdrawn={jest.fn()} />);
+    await act(async () => press('Download my data'));
+    expect(mockToast.error).toHaveBeenCalledWith(
+      "Couldn't make the copy. Please try again.",
+    );
   });
 
   it('says when the copy could not be made', async () => {
@@ -181,6 +216,62 @@ describe('your data', () => {
     expect(onWithdrawn).not.toHaveBeenCalled();
     expect(screen.getByText('Withdraw consent?')).toBeTruthy();
     fireEvent.press(screen.getByText('Cancel'));
+  });
+});
+
+describe('your data, before the first-run step', () => {
+  it('offers only the copy: there is no consent to withdraw', () => {
+    render(<DataSection />);
+    expect(screen.getByLabelText('Download my data')).toBeTruthy();
+    expect(
+      screen.queryByLabelText("Withdraw consent for my children's data"),
+    ).toBeNull();
+  });
+});
+
+describe('deleting the account', () => {
+  const confirm = () => screen.getByLabelText('Your email');
+  // The dialog's button: the last "Delete account" (after the section's title and button).
+  const deleteInDialog = () => {
+    const found = screen.getAllByText('Delete account').at(-1);
+    if (!found) throw new Error('no Delete account button');
+    return found;
+  };
+
+  it('needs the email typed again, then deletes and signs out', async () => {
+    render(<DeleteAccountSection />);
+    press('Delete account');
+    expect(screen.getByText('Delete your account?')).toBeTruthy();
+    fireEvent.changeText(confirm(), ' Parent@Example.test ');
+    await act(async () => fireEvent.press(deleteInDialog()));
+    expect(mockAccount.deleteAccount).toHaveBeenCalledWith(
+      'Parent@Example.test',
+    );
+    expect(mockToast.success).toHaveBeenCalledWith(
+      'Your account is being deleted.',
+    );
+    expect(mockLogout).toHaveBeenCalled();
+  });
+
+  it('says what the service refused, and Cancel closes it', async () => {
+    mockAccount.deleteAccount.mockRejectedValueOnce(
+      new ApiError(400, { code: 'confirmation_mismatch', msg: 'No' }),
+    );
+    render(<DeleteAccountSection />);
+    press('Delete account');
+    fireEvent.changeText(confirm(), 'parent@example.test');
+    await act(async () => fireEvent.press(deleteInDialog()));
+    expect(
+      screen.getByText("The email doesn't match your account."),
+    ).toBeTruthy();
+    expect(mockLogout).not.toHaveBeenCalled();
+    fireEvent.changeText(confirm(), 'parent@example.tes');
+    expect(
+      screen.queryByText("The email doesn't match your account."),
+    ).toBeNull();
+    // Cancel forgets what was typed.
+    fireEvent.press(screen.getByText('Cancel'));
+    expect(confirm().props.value).toBe('');
   });
 });
 
@@ -223,17 +314,15 @@ describe('sign-in and security', () => {
   const toggle = () => screen.getByLabelText('Email code at sign-in');
 
   it("opens managed login's add-a-passkey page", async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    mockOpenPasskeyPage.mockResolvedValueOnce(true);
     setup();
     await act(async () => press('Add a passkey'));
-    expect(open).toHaveBeenCalledWith(
-      'https://auth-in.example.test/passkeys/add?x=1',
-    );
+    expect(mockOpenPasskeyPage).toHaveBeenCalledWith('in');
   });
 
   it("says so when the page can't open, or this build has no managed login", async () => {
-    const open = jest
-      .spyOn(Linking, 'openURL')
+    const open = mockOpenPasskeyPage
+      .mockReset()
       .mockRejectedValue(new Error('no browser'));
     setup();
     await act(async () => press('Add a passkey'));

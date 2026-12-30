@@ -137,8 +137,14 @@ class CognitoConfig:
         - AWS_REGION and APP_ENV: the locations this region serves (`locations_for_region`,
           which refuses a region the environment isn't served from). Locally, or with no
           AWS_REGION, every location is accepted.
+
+        APP_ENV must be set: a task that lost it would otherwise take the local rules
+        (a pool's own keys, any issuer, every location), so its absence is refused.
         """
-        local = environ.get("APP_ENV", "local") == "local"
+        app_env = environ.get("APP_ENV", "")
+        if not app_env:
+            raise ValueError("APP_ENV is unset: the token check needs its environment")
+        local = app_env == "local"
         pools_raw = _json_object(environ, "COGNITO_POOLS")
         jwks_raw = (
             _json_object(environ, "COGNITO_JWKS_URLS") if environ.get("COGNITO_JWKS_URLS") else {}
@@ -165,11 +171,7 @@ class CognitoConfig:
                     jwks_url=jwks_raw.get(location, issuer + "/.well-known/jwks.json"),
                 )
             )
-        served = (
-            None
-            if local
-            else locations_for_region(environ.get("AWS_REGION", ""), environ.get("APP_ENV", ""))
-        )
+        served = None if local else locations_for_region(environ.get("AWS_REGION", ""), app_env)
         return cls(
             pools=tuple(pools),
             client_ids=frozenset(client_ids),

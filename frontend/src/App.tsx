@@ -261,7 +261,8 @@ function ChildViewRoutes() {
 
 function AppShell() {
   const location = useLocation();
-  const { isLoadingAuth, authError, isAuthenticated, checkAppState, needsFirstRun } = useAuth();
+  const { isLoadingAuth, authError, isAuthenticated, checkAppState, needsFirstRun, logout } =
+    useAuth();
 
   if (isLoadingAuth) {
     return (
@@ -283,6 +284,11 @@ function AppShell() {
           }}
         >
           Retry
+        </Button>
+        {/* An account the services refuse (not linked, the wrong region) may never get past
+            Retry: signing out, and in again, is the way out. */}
+        <Button type="button" variant="outline" onClick={logout}>
+          Sign out
         </Button>
       </div>
     );

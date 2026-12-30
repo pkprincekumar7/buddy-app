@@ -51,7 +51,7 @@ what it says.
 
 ### Runtimes
 
-The stack runs **18 runtimes** (`services.tf`): 9 HTTP services (auth, users, children, onboarding, discover, grow, transform, release, shared), 8 workers (`<service>-worker`, none for shared) and the OpenTelemetry collector. Rows marked *per runtime* repeat for each of the 18; rows marked *per service* for each of the 9. Task sizes and counts per environment are in `runtime_sizes` (the tfvars).
+The stack runs **16 runtimes** (`services.tf`): 8 HTTP services (users, children, onboarding, discover, grow, transform, release, shared), 7 workers (`<service>-worker`, none for shared) and the OpenTelemetry collector. Rows marked *per runtime* repeat for each of the 16; rows marked *per service* for each of the 8. Task sizes and counts per environment are in `runtime_sizes` (the tfvars).
 
 ### ECS
 

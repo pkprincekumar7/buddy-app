@@ -56,6 +56,7 @@ module "pool" {
   app_clients            = local.app_clients
   google_client_id       = var.google_client_id
   google_client_secret   = var.google_client_secret
+  log_retention_days     = var.log_retention_days
 
   # Phase 3 (docs/cognito-auth-plan.md 13.1, decided 2026-12-29): MFA optional, each user
   # choosing it (the apps offer email codes; TOTP is on in the pool but not offered yet), and

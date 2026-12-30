@@ -558,8 +558,8 @@ echo -e "\n${BOLD}════ SCRIPTS, EDGE AND SCHEDULER ════${RESET}"
 # The two Lambda@Edge functions. Each renders its .tpl through real `terraform apply`
 # (functions/render-template.js, not a hand-rolled reimplementation of HCL's
 # templatefile() syntax), so this exercises exactly what gets deployed. Uses Node's
-# built-in test runner — no new dependency. Self-skips with a clear message if
-# terraform isn't on PATH, rather than failing the whole run.
+# built-in test runner — no new dependency. Without terraform on PATH they skip with a
+# clear message locally, and fail on CI or with REQUIRE_TERRAFORM=1.
 run "jwt-validator-lambda unit tests (infra-live-edge)" \
     node --test "$ROOT/infra-live-edge/functions/jwt-validator-lambda.test.js"
 run "token-handler-lambda unit tests (infra-live-edge)" \

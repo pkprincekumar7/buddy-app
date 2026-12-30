@@ -79,13 +79,19 @@ locals {
   }
 
   # The inactive-account warning (users.app.mailer), from each pool region's SES identity and
-  # only from MAIL_FROM's address.
+  # only from MAIL_FROM's address. The identity has a default configuration set
+  # (infra-live-identity's ses.tf, named "<app>-<environment>-cognito" there), which SES
+  # applies to every send from it and checks this permission on too: without it, SES refuses
+  # the send.
   users_ses_policy = {
     Version = "2012-10-17"
     Statement = [{
-      Effect    = "Allow"
-      Action    = ["ses:SendEmail"]
-      Resource  = sort([for r in local.pool_regions : "arn:aws:ses:${r}:${data.aws_caller_identity.current.account_id}:identity/${var.domain_name}"])
+      Effect = "Allow"
+      Action = ["ses:SendEmail"]
+      Resource = sort(concat(
+        [for r in local.pool_regions : "arn:aws:ses:${r}:${data.aws_caller_identity.current.account_id}:identity/${var.domain_name}"],
+        [for r in local.pool_regions : "arn:aws:ses:${r}:${data.aws_caller_identity.current.account_id}:configuration-set/${var.app_name}-${var.environment}-cognito"],
+      ))
       Condition = { StringEquals = { "ses:FromAddress" = local.mail_from_address } }
     }]
   }

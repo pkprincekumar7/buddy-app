@@ -27,6 +27,11 @@ run "local_ap_south_1_plans" {
   command = plan
 
   assert {
+    condition     = length(aws_route53_record.dmarc) == 0
+    error_message = "local publishes no DMARC record: its mail subdomain takes dev's (ses.tf)."
+  }
+
+  assert {
     condition     = length(aws_cloudwatch_metric_alarm.pre_token) == 0 && length(module.identity_alerts) == 0
     error_message = "local has no trigger alarms (alarms.tf: stg and prod only)."
   }

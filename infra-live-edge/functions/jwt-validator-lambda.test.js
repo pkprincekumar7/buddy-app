@@ -2,8 +2,8 @@
 
 // Tests for jwt-validator-lambda.js.tpl, the Lambda@Edge that checks the Cognito access
 // token on /api/* and routes by its pool (see the .tpl's own top comment). The template
-// is rendered through real Terraform (render-template.js); the test skips without the
-// terraform CLI.
+// is rendered through real Terraform (render-template.js); without the terraform CLI the
+// test skips locally and fails on CI (skipWithoutTerraform).
 //
 // Run with: node --test infra-live-edge/functions/jwt-validator-lambda.test.js
 
@@ -12,7 +12,7 @@ const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
-const { terraformAvailable, renderTemplate, loadLambda } = require('./render-template')
+const { skipWithoutTerraform, renderTemplate, loadLambda } = require('./render-template')
 
 const TEMPLATE_PATH = path.join(__dirname, 'jwt-validator-lambda.js.tpl')
 const APP_ORIGIN = 'https://superpower-dev.example.com'
@@ -134,7 +134,17 @@ function fakeFetch(answers) {
   return { impl, calls }
 }
 
-test('jwt-validator-lambda', { skip: !terraformAvailable() && 'terraform CLI not found on PATH' }, async (t) => {
+test('without terraform the template tests skip locally and fail on CI', () => {
+  const none = () => false
+  assert.equal(skipWithoutTerraform({}, () => true), false)
+  assert.equal(skipWithoutTerraform({ CI: 'true' }, () => true), false)
+  assert.equal(skipWithoutTerraform({}, none), 'terraform CLI not found on PATH')
+  assert.equal(skipWithoutTerraform({ CI: 'false', REQUIRE_TERRAFORM: '0' }, none), 'terraform CLI not found on PATH')
+  assert.throws(() => skipWithoutTerraform({ CI: 'true' }, none), /must run here/)
+  assert.throws(() => skipWithoutTerraform({ REQUIRE_TERRAFORM: '1' }, none), /must run here/)
+})
+
+test('jwt-validator-lambda', { skip: skipWithoutTerraform() }, async (t) => {
   const rendered = renderTemplate(TEMPLATE_PATH, {
     pools: TEMPLATE_POOLS,
     location_to_region: LOCATION_TO_REGION,

@@ -16,6 +16,7 @@ import { createPageUrl } from '@/utils';
 import { pagesConfig } from '@/pages.config';
 import { afterSignIn, isPublicAuthPath, SIGN_IN_PATH } from '@/lib/authPaths';
 import { submitSignOut, takeReturnPath } from '@/lib/signIn';
+import { authErrorMessage } from '@/lib/apiError';
 
 // Who is signed in, from `GET /api/v1/users/me` (docs/cognito-auth-plan.md 4.3): the page holds
 // no token, so a 401 there (after the one refresh serviceFetch makes) means signed out. An
@@ -83,11 +84,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         } else {
           console.error('Auth check failed:', error);
           setUser(null);
-          const msg =
-            error instanceof Error && error.message
-              ? error.message
-              : 'Service temporarily unavailable. Please try again later.';
-          setAuthError({ type: 'unknown', message: msg });
+          setAuthError({ type: 'unknown', message: authErrorMessage(error) });
         }
       } finally {
         if (withLoading) setIsLoadingAuth(false);

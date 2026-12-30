@@ -16,3 +16,6 @@ enable_security_hub = false
 
 # No trigger alarms here (alarms.tf); stg and prod email OPS_EMAIL.
 enable_alarms = false
+
+# DMARC p=none: receivers take no action on mail that fails (ses.tf).
+dmarc_policy = "none"

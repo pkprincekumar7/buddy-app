@@ -50,6 +50,13 @@ jest.mock('aws-amplify/auth', () => ({
   signInWithRedirect: jest.fn().mockResolvedValue(undefined),
   signOut: jest.fn().mockResolvedValue(undefined),
 }));
+// The browser session sign-in and the passkey page open in (api/session.ts's openPasskeyPage).
+const mockOpenAuthSessionAsync = jest.fn().mockResolvedValue(null);
+jest.mock('@aws-amplify/react-native', () => ({
+  loadAmplifyWebBrowser: () => ({
+    openAuthSessionAsync: mockOpenAuthSessionAsync,
+  }),
+}));
 jest.mock('aws-amplify/auth/cognito', () => ({
   cognitoUserPoolsTokenProvider: {
     setKeyValueStorage: jest.fn(),
@@ -196,6 +203,22 @@ jest.mock('expo', () => ({ useEventListener: jest.fn(), useEvent: jest.fn() }));
 
 jest.mock('expo-font', () => ({ useFonts: () => [true, null] }));
 
+// The data export's file and share sheet (components/account/DataSection.tsx): no native
+// module under Jest. exportFile.test.ts replaces the file system with one that records files.
+jest.mock('expo-file-system', () => ({
+  Paths: { cache: { uri: 'file:///cache', list: () => [] } },
+  File: jest.fn().mockImplementation((_dir: string, name: string) => ({
+    uri: `file:///cache/${name}`,
+    exists: false,
+    create: jest.fn(),
+    write: jest.fn(),
+    delete: jest.fn(),
+  })),
+}));
+jest.mock('expo-sharing', () => ({
+  shareAsync: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock('expo-image-picker', () => ({
   UIImagePickerPreferredAssetRepresentationMode: { Compatible: 'compatible' },
   launchImageLibraryAsync: jest
@@ -230,4 +253,3 @@ jest.mock('@mhpdev/react-native-speech', () => ({
     onStopped: jest.fn(() => ({ remove: jest.fn() })),
   },
 }));
-

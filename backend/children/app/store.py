@@ -39,7 +39,7 @@ CHILDREN_VALIDATOR: dict[str, Any] = {
         "bsonType": "object",
         "required": [
             "_id", "user_id", "location", "name", "progress", "is_deleted", "version",
-            "created_at", "updated_at", "schema_version",
+            "created_at", "token_iat_ms", "updated_at", "schema_version",
         ],
         "properties": {
             "_id": {"bsonType": "string"},
@@ -60,6 +60,7 @@ CHILDREN_VALIDATOR: dict[str, Any] = {
             "deleted_at": {"bsonType": ["date", "null"]},
             "version": {"bsonType": ["int", "long"], "minimum": 1},
             "created_at": {"bsonType": "date"},
+            "token_iat_ms": {"bsonType": ["int", "long"], "minimum": 0},
             "updated_at": {"bsonType": "date"},
             "schema_version": {"bsonType": ["int", "long"]},
         },
@@ -85,8 +86,12 @@ def profile_complete(doc: Mapping[str, Any]) -> bool:
 
 
 def new_child(
-    child_id: str, user_id: str, location: str, fields: Mapping[str, Any], now: datetime
-) -> dict[str, Any]:
+    child_id: str, user_id: str, location: str, fields: Mapping[str, Any], now: datetime,
+    token_iat_ms: int,
+) -> dict[str, Any]:  # fmt: skip
+    """A new child's document. `token_iat_ms` is when the creating access token was issued: a
+    consent withdrawal removes the children added under the consent it withdraws, and only
+    those (lifecycle.withdraw_child_data)."""
     doc: dict[str, Any] = {
         "_id": child_id,
         "user_id": user_id,
@@ -99,6 +104,7 @@ def new_child(
         "deleted_at": None,
         "version": 1,
         "created_at": now,
+        "token_iat_ms": token_iat_ms,
         "updated_at": now,
         "schema_version": SCHEMA_VERSION,
     }

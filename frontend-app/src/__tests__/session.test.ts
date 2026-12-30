@@ -15,9 +15,11 @@ import {
   configureAmplify,
   REDIRECT_PASSKEY,
   isCancelled,
+  openPasskeyPage,
   passkeyUrl,
   passwordSession,
 } from '../api/session';
+import { loadAmplifyWebBrowser } from '@aws-amplify/react-native';
 import { env } from '../lib/env';
 
 // The two sessions (docs/cognito-auth-plan.md 4.3, 4.4): managed login through Amplify, and the
@@ -129,10 +131,21 @@ describe('managed login (Amplify)', () => {
       tokens: { accessToken: token('access-in') },
     });
     expect(await cognitoSession.accessToken()).toBe('access-in');
+    (fetchAuthSession as jest.Mock).mockResolvedValueOnce({});
+    expect(await cognitoSession.accessToken()).toBeNull();
+    // A refused refresh token: signed out.
     (fetchAuthSession as jest.Mock).mockRejectedValueOnce(
-      new Error('no session'),
+      Object.assign(new Error('Refresh Token has been revoked'), {
+        name: 'NotAuthorizedException',
+      }),
     );
     expect(await cognitoSession.accessToken()).toBeNull();
+    // Offline with an expired access token: not signed out, so it says so.
+    const offline = Object.assign(new Error('Network error'), {
+      name: 'NetworkError',
+    });
+    (fetchAuthSession as jest.Mock).mockRejectedValueOnce(offline);
+    await expect(cognitoSession.accessToken()).rejects.toBe(offline);
   });
 
   it('refreshes by force; a revoked refresh token ends the session, a network error keeps it', async () => {
@@ -201,6 +214,17 @@ describe("managed login's add-a-passkey page", () => {
     jest.replaceProperty(env, 'LOCAL_SIGNIN', true);
     expect(passkeyUrl('in')).toBeNull();
     jest.restoreAllMocks();
+  });
+
+  it("opens in sign-in's browser session, not the default browser, and comes back to the app", async () => {
+    const { openAuthSessionAsync } = loadAmplifyWebBrowser();
+    const open = jest.mocked(openAuthSessionAsync);
+    open.mockClear();
+    await expect(openPasskeyPage('in')).resolves.toBe(true);
+    expect(open).toHaveBeenCalledWith(passkeyUrl('in'), [REDIRECT_PASSKEY]);
+    open.mockClear();
+    await expect(openPasskeyPage('xx')).resolves.toBe(false);
+    expect(open).not.toHaveBeenCalled();
   });
 });
 

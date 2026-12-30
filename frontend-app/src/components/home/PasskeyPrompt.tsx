@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { KeyRound } from 'lucide-react-native';
-import { passkeyUrl } from '@/api/session';
+import { openPasskeyPage, passkeyUrl } from '@/api/session';
 import { Button } from '@/components/ui/button';
 import {
   passkeyPromptDone,
@@ -43,7 +43,7 @@ export default function PasskeyPrompt({ location }: { location: string }) {
 
   const onAdd = async () => {
     try {
-      await Linking.openURL(url);
+      await openPasskeyPage(location);
       done();
     } catch (e) {
       console.error('Opening the passkey page failed:', e);

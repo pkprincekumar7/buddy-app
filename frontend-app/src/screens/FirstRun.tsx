@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { account, type ConsentType } from '@/api/account';
+import { isSessionEnded } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -9,6 +10,8 @@ import AuthScreen from '@/components/auth/AuthScreen';
 import CountrySelect from '@/components/auth/CountrySelect';
 import FormInput from '@/components/auth/FormInput';
 import CheckRow from '@/components/account/CheckRow';
+import DataSection from '@/components/account/DataSection';
+import DeleteAccountSection from '@/components/account/DeleteAccountSection';
 import { useAuth } from '@/lib/AuthContext';
 import { httpErrorMessage } from '@/lib/apiError';
 import { COUNTRIES } from '@/lib/countries';
@@ -153,6 +156,8 @@ export default function FirstRun() {
       await finishFirstRun();
     } catch (e) {
       setBusy(false);
+      // The session ended: the app is on its way to the sign-in screen (api/account.ts).
+      if (isSessionEnded(e)) return;
       // New terms came into force while the form was open: read them again, and ask for
       // each acceptance again (a tick given for the old version isn't consent to the new).
       if (e instanceof ApiError && e.code === 'consent_outdated') {
@@ -300,6 +305,13 @@ export default function FirstRun() {
         >
           <Text className="text-sm font-medium text-primary">Sign out</Text>
         </Pressable>
+      </View>
+
+      {/* Access and erasure don't wait for the step (or for consent given again after a
+          withdrawal): the users service allows both before it. */}
+      <View className="mt-8 gap-4">
+        <DataSection />
+        <DeleteAccountSection />
       </View>
     </AuthScreen>
   );

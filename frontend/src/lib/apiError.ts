@@ -60,3 +60,25 @@ export function httpErrorMessage(
   }
   return err?.message ?? fallback;
 }
+
+const UNAVAILABLE = 'Service temporarily unavailable. Please try again later.';
+const UNREACHABLE = "We couldn't reach Superpower. Check your connection and try again.";
+
+/** What the error screen says for a failed `GET /users/me`: a sentence for the codes that
+ *  keep a signed-in person out (the screen also offers Sign out), never the raw response. */
+export function authErrorMessage(error: unknown): string {
+  // No answer at all (offline, or the request never left).
+  if (!(error instanceof ApiError)) return UNREACHABLE;
+  return httpErrorMessage(error, {
+    fallback: UNAVAILABLE,
+    codeMessages: {
+      account_not_linked:
+        "This account isn't set up for Superpower. Sign out and sign in with the account you were invited with, or contact support.",
+      location_not_served:
+        "We couldn't reach your account's region just now. Try again, or sign out and sign in again.",
+      refresh_unavailable:
+        "We couldn't reach the sign-in service. Check your connection and try again.",
+    },
+    statusMessages: { 500: UNAVAILABLE, 502: UNAVAILABLE, 503: UNAVAILABLE, 504: UNAVAILABLE },
+  });
+}

@@ -47,7 +47,10 @@ def lambda_handler(event, context):
         )
         return event
 
-    response = event.setdefault("response", {})
+    # Cognito sends `"response": {}`, but a null there (or none) mustn't fail the sign-in.
+    response = event.get("response")
+    if not isinstance(response, dict):
+        response = event["response"] = {}
     details = response.get("claimsAndScopeOverrideDetails") or {}
     access = details.get("accessTokenGeneration") or {}
     claims = dict(access.get("claimsToAddOrOverride") or {})

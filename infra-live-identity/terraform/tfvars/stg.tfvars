@@ -19,3 +19,6 @@ enable_security_hub = true
 
 # The Pre token generation trigger's errors and throttles email OPS_EMAIL (alarms.tf).
 enable_alarms = true
+
+# DMARC: mail from the domain that fails DKIM and SPF goes to spam (ses.tf).
+dmarc_policy = "quarantine"

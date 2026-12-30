@@ -38,3 +38,8 @@ output "first_auth_factors" {
   description = "How the pool's users may sign in first (PASSWORD, WEB_AUTHN, EMAIL_OTP)."
   value       = aws_cognito_user_pool.this.sign_in_policy[0].allowed_first_auth_factors
 }
+
+output "activity_log_delivery" {
+  description = "The pool's user activity log delivery: one entry (userAuthEvents) when it has one, none otherwise."
+  value       = keys(aws_cognito_log_delivery_configuration.activity)
+}

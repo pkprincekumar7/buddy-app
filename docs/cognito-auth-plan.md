@@ -426,16 +426,19 @@ Withdrawing (decision 12) is `DELETE /api/v1/users/me/consents/child_data`. `use
 attribute first, so a failure after it only asks the parent to consent again; then, in one
 transaction, the consent leaves `consents`, a `consent_withdrawals` entry records its version and
 time (the evidence that processing stopped), `onboarded_at` is cleared and
-`user.child_data_withdrawn` goes in the outbox. `children` purges every one of the user's children
-at once, live or deleted, each as its 30-day purge would (a tombstone and `child.deleted`, which
+`user.child_data_withdrawn` goes in the outbox. `children` purges at once every child added under
+the withdrawn consent, live or deleted, each as its 30-day purge would (a tombstone and `child.deleted`, which
 every circle deletes that child's data on), and keeps the withdrawal's time for a day: an access
 token issued before it still claims `onboarded` for up to 5 minutes, so creating a child with one
 is refused. The account, the profile and the sign-in stay.
 
-Accepted: the purge removes every child the user has when the event arrives. A parent who
-withdraws, consents again and adds a child in the seconds before `children` handles the event
-loses that child too. Deleting too much is the safe side of a withdrawn consent, and the window is
-the event's delivery time.
+The purge removes only the children the withdrawal covers: each child records when the access
+token that created it was issued (`token_iat_ms`), and the purge takes those issued at or before
+the withdrawal, which every child created before it is. A parent who withdraws, consents again and
+adds a child before `children` handles the event (a worker down, a redrive from the dead-letter
+queue) keeps that child, since its token is newer. A withdrawal handled after the account's
+deletion does nothing: the deletion has removed the children, and no marker is kept for a deleted
+user.
 
 ### 4.9 Account deletion (GDPR Article 17)
 
@@ -477,7 +480,9 @@ gone at step 5.
   it holds entries.
 - **After restoring an Atlas backup**, replay the ledger's deletions made since the backup was taken
   (`python -m users.replay_deletions <location>`) before anything else, so a user erased after the
-  backup stays erased.
+  backup stays erased. A deletion the backup caught part-way (the restored record shows it open) is
+  started again too: its confirmations are cleared and `user.deletion_requested` is sent again at a
+  new version, since a service that deleted after the backup got the user's data back.
 
 ### 4.10 Admin operations
 
@@ -571,8 +576,8 @@ and `/api/*`.
 
 | Path | What it does |
 |---|---|
-| `GET /auth/signin?location=<location>` | Sets the `__Host-pkce` cookie (below; it holds the location too), then redirects to the location's managed login with `redirect_uri = https://<app-domain>/auth/callback` |
-| `GET /auth/callback` | Checks `state`, picks the pool from `__Host-pkce`, exchanges the code with the web client's secret and the PKCE verifier, sets `__Host-access`, `__Secure-refresh` and `__Host-loc`, clears `__Host-pkce`, redirects to the app |
+| `GET /auth/signin?location=<location>` | Sets the `__Host-pkce-<state>` cookie (below; it holds the location too), then redirects to the location's managed login with `redirect_uri = https://<app-domain>/auth/callback` |
+| `GET /auth/callback` | Finds the sign-in's `__Host-pkce-<state>` by the `state` it carries, picks the pool from it, exchanges the code with the web client's secret and the PKCE verifier, sets `__Host-access`, `__Secure-refresh` and `__Host-loc`, clears that cookie, redirects to the app |
 | `POST /auth/refresh` | Calls `GetTokensFromRefreshToken` on the location's pool with the refresh cookie (rotation on), and sets the new cookies |
 | `POST /auth/signout` | Revokes the refresh token, clears the cookies, redirects to managed login's logout endpoint |
 
@@ -581,7 +586,7 @@ and `/api/*`.
 | `__Host-access` | Access token | `HttpOnly; Secure; SameSite=Strict; Path=/` | 5 minutes |
 | `__Secure-refresh` | Refresh token | `HttpOnly; Secure; SameSite=Strict; Path=/auth/` (sent only to the handler) | 30 days |
 | `__Host-loc` | The location | `Secure; SameSite=Lax; Path=/` | 1 year |
-| `__Host-pkce` | PKCE verifier and `state` for one sign-in | `HttpOnly; Secure; SameSite=Lax; Path=/` | 10 minutes; cleared by the callback |
+| `__Host-pkce-<state>` | The location and PKCE verifier for one sign-in, named by its `state` so a sign-in started in a second tab doesn't replace the first's | `HttpOnly; Secure; SameSite=Lax; Path=/` | 10 minutes; cleared by the callback |
 
 The two sign-in cookies are `SameSite=Lax` because the browser arrives at `/auth/callback` from
 managed login, another site, and doesn't send `Strict` cookies on that navigation. `Lax` cookies are
@@ -662,7 +667,7 @@ rebuilt (6.6) and a move away from Cognito needs no ID map (13.3).
 | App clients (per pool) | `web`: confidential (secret used only by the edge token handler, 5.1). `mobile`: public, no secret. `local` (the `local` pools' only client; they have no `web` or `mobile` client): public, no secret, the only client with `localhost` callback and sign-out URLs (6.3, mode 2). All: authorization code + PKCE only, scopes `openid email aws.cognito.signin.user.admin` (the last for 4.4 and 4.7), callback and sign-out URLs, access token 5 min, ID token 5 min, refresh 30 days, refresh-token rotation on, token revocation on, `prevent_user_existence_errors` on; `custom:uid` readable, not writable |
 | `infra-live-identity/terraform/` (every environment) | One stack applied per environment and region, like the other stacks: `tfvars/{local,dev,sbx,stg,prod}.tfvars`, state at `terraform-state-files/{app_name}/{env}/identity/{region}/terraform.tfstate`, each environment in its own AWS account and `local` in dev's (6.3). One module call per location of the region (ap-south-1: `in`, `apac`, `me`; eu-west-1: `eu`; us-east-1: `us`, `br`), with the pools' app clients, SES, WAF, domains (on the us-east-1 wildcard certificate, section 2), Google provider, the Pre sign-up and Pre token generation triggers, the deletion ledger bucket (4.9), and the web clients' secrets in us-east-1. Writes pool IDs, issuers, client IDs and the deletion ledger bucket's name to SSM. Applied on its own, before the full stack, and never destroyed by the environment workflows or the scheduler (6.2, 6.5) |
 | Replication and failover | Not built for now (decision 5). If added: a multi-Region customer-managed KMS key on each pool (`KeyConfiguration`), the updated issuer (`IssuerConfiguration`), ap-south-2 enabled (an opt-in region), a replica per stg and prod pool, its region's triggers, SES and WAF (`awscc_cognito_user_pool_regional_configuration_attachment`), and a Route 53 health check on the managed login domain (`Routing.Failover`) |
-| SES | A verified domain identity with DKIM in each region (`<domain>`; `local-mail.<domain>` for `local`, 6.3), plus a configuration set. In stg and prod, request SES production access in each region before the first invitation: in the SES sandbox, mail reaches only verified addresses. In local, dev and sbx, SES stays in the sandbox, so invitations reach only verified addresses |
+| SES | A verified domain identity with DKIM in each region (`<domain>`; `local-mail.<domain>` for `local`, 6.3), plus a configuration set. A DMARC record, `_dmarc.<domain>`, written by the ap-south-1 run only (one record per domain): `dmarc_policy` none in dev and sbx, quarantine in stg and prod (reject once the domain's mail is known to pass), none for `local`; `""` for a domain whose DMARC is kept elsewhere, since the record never overwrites one. In stg and prod, request SES production access in each region before the first invitation: in the SES sandbox, mail reaches only verified addresses. In local, dev and sbx, SES stays in the sandbox, so invitations reach only verified addresses |
 | AWS WAF | `enable_waf`, like `infra-live-edge`'s: false in local, dev and sbx, true in stg and prod (`infra-live-identity/terraform/waf.tf`). When on, one regional web ACL per region, attached to every pool there: AWS managed common rules, known bad inputs and IP reputation list, and a rate limit per IP (100 in 5 minutes) on sign-in and password reset, from managed login (`/login`, `/forgotPassword`, `/confirmForgotPassword`) and the API (`InitiateAuth`, `RespondToAuthChallenge`, `ForgotPassword`, `ConfirmForgotPassword`). The token requests aren't rate-limited per IP: the web app's come from the edge token handler (5.1), so many users share its AWS addresses. No CAPTCHA rule on the TOTP registration path. Requests are logged to CloudWatch (`aws-waf-logs-…`, in the pool's region, kept `log_retention_days`), with the `authorization` and `cookie` headers and the query string (Google's one-time code, a login hint) redacted; each line keeps the client IP. `waf_block` false starts every rule but known bad inputs (exploit payloads no sign-in sends) in Count mode: in stg, run the sign-in flows (invitation, password, passkey, MFA, Google), check the WAF log matched none of them, test the rate limit once, then set `waf_block` true. prod keeps Count for its first days, then Block. The `terraform-live-identity` workflow warns on a stg or prod run while a region's SES is still in the sandbox |
 | Certificates and DNS | `[<env>-]auth-<location>.<domain>` per pool (section 2), on the us-east-1 `*.<domain>` certificate already in `ACM_CERTIFICATE_ARNS` (no new certificate), with Route 53 alias records in the environment's hosted zone (`HOSTED_ZONE_ID`, the zone in the environment's own account that the edge already writes to; for `local`, dev's) |
 | Google | One Google OAuth client per environment (`local` has its own), with that environment's pools' `/oauth2/idpresponse` URLs as redirect URIs. Its ID and secret are GitHub environment values (`COGNITO_GOOGLE_CLIENT_ID` and `COGNITO_GOOGLE_CLIENT_SECRET`; `LOCAL_` ones in dev's environment for `local`), passed to Terraform, which sets them on each pool; the secret is a sensitive variable, in the stack's state as Cognito keeps it |
@@ -713,7 +718,7 @@ the domains and SES identities every day.
 | The Google identity provider on each pool, and the Google client's secret | Linked Google identities and the redirect URLs |
 | The Pre sign-up and Pre token generation functions and their roles | Every pool calls them on invitations, first Google sign-ins and every token; without them, sign-in fails (4.11, 5.3) |
 | The deletion ledger buckets (4.9) | The only record of deletions made after an Atlas backup was taken; replayed after a restore |
-| SES domain identities, DKIM records and configuration sets | Verification and reset emails; DKIM keys and the sending reputation stay stable |
+| SES domain identities, DKIM and DMARC records and configuration sets | Verification and reset emails; DKIM keys and the sending reputation stay stable |
 | The AWS WAF web ACLs on the pools (stg and prod) | Managed login stays reachable while the rest of the environment is down, so it stays protected |
 | The log groups for Plus user activity logs (prod) | Sign-in audit history, with its retention period |
 | Security Hub, AWS Config and its evidence bucket, Audit Manager (stg and prod, 14.3) | The findings and the configuration record are the compliance evidence; disabling Security Hub deletes its findings |
@@ -726,9 +731,10 @@ JWKS and client IDs from SSM, written by `infra-live-identity`), the services, A
 SQS. A deletion in progress during a destroy loses its in-flight events; the `users` service
 resumes it from its deletion record on the next apply (4.9).
 
-**Destroying an environment for good** takes extra steps after the usual destroy: set deletion
-protection off in its identity tfvars and apply; lift `prevent_destroy` for that run (it's a literal
-in `modules/cognito`, not a variable) or remove the pools from the state; empty the
+**Destroying an environment for good** takes extra steps after the usual destroy: in a change for
+that run only, set `deletion_protection = "INACTIVE"` and lift `prevent_destroy` in
+`modules/cognito/main.tf` (both are literals there, not variables, so no tfvars turns them off by
+mistake), and apply it to that environment's identity stack; or remove the pools from the state; empty the
 deletion ledger buckets (governance mode lets the account's administrator delete locked objects with
 `s3:BypassGovernanceRetention`) and, in stg and prod, the evidence buckets (every version; keep a
 copy first if an audit period is open); then destroy the identity stack.
@@ -1005,7 +1011,7 @@ the backup Cognito doesn't have (in prod, with Atlas backups behind it).
 | `infra-live-backend/terraform/iam.tf` | 2a (built in `identity.tf`, attached through `services.tf`'s task policies) | The `users` task role gets, on the pools of the locations its region serves (every pool of the environment in stg and prod while `served_from` is in force), `AdminCreateUser`, `AdminDeleteUser`, `AdminDisableUser`, `AdminEnableUser`, `AdminUserGlobalSignOut`, `AdminGetUser`, `AdminUpdateUserAttributes` (for `custom:onboarded` only, 4.8) and `ListUsers` (4.2, 4.8, 4.9, 4.10, 6.6), and `s3:PutObject` and `s3:ListBucket` (built without `s3:GetObject`: the restore reads the uids from the object keys) on those locations' deletion ledger buckets (4.9; each location's entries go to the bucket in its own region, so they're still found after phase 5). The pool ARNs and the bucket name come from the identity stack's SSM parameters (6.5). `UpdateUserAttributes`, `VerifyUserAttribute` and `GetUser` use the user's access token and need no IAM permission |
 | `infra-live-identity/` and `.github/workflows/terraform-live-identity.yml` | 1a, 1b | The long-lived identity stack for every environment, `local` included (6.1, 6.2): plan and apply per environment and region, plus the drift workflows; never called by the full-stack destroy or the scheduler. `infra-live-backend` gets no `cognito.tf` |
 | `backend/users/` | 2a | Owns the profile, consent and adult record, export, deletion orchestration and the inactive-account rule. Routes: `/users/me`, `/users/me/onboarding`, `/users/me/export`, `/users/me/email`, `/users/me/email/verify`, `/users/me/signout-everywhere`, `DELETE /users/me`; the `users.invite`, `users.delete`, `users.lock`, `users.unlock`, `users.recover_pool` and `users.replay_deletions` commands (4.2, 4.9, 4.10, 6.6), and `users.seed` for the local stack only (6.3) |
-| `backend/common/cognito.py`, `backend/common/authz.py` | 2a (step 5, done) | Cognito token verification in `cognito.py` (JWKS per pool), the `uid` claim and location from the token (`403 account_not_linked` without a `uid`), `403 onboarding_required` without the `onboarded` claim (4.8; the `users` first-run and account routes accept it). The permission cache goes: the Valkey `authz:{id}` read in `authz.py` and the fill from `GET /internal/authz/{id}` in `backend/common/internal_client.py`. A locked or deleted user loses access within 5 minutes through Cognito instead (section 5). `authz.py` keeps the caller and the policies only: `signed_in()`, `signed_in_before_onboarding()` and `require_self()`, which answers 404 for anyone else's id. The audit trail records denials only (`common/audit.py`), and `buddy-common` is 1.0.0 |
+| `backend/common/cognito.py`, `backend/common/authz.py` | 2a (step 5, done) | Cognito token verification in `cognito.py` (JWKS per pool), the `uid` claim and location from the token (`403 account_not_linked` without a `uid`), `403 onboarding_required` without the `onboarded` claim (4.8; the `users` first-run and account routes accept it). The permission cache goes: the Valkey `authz:{id}` read in `authz.py` and the fill from `GET /internal/authz/{id}` in `backend/common/internal_client.py`. A locked or deleted user loses access within 5 minutes through Cognito instead (section 5). `authz.py` keeps the caller and the policies only: `signed_in()`, `signed_in_before_onboarding()` and `require_self()`, which answers 404 for anyone else's id. The audit trail records denials only (`common/audit.py`), and `buddy-common` went to 1.0.0 (2.0.0 since) |
 | `infra-live-backend/terraform/` (service settings) | 2a | Every service's task gets `COGNITO_POOLS` (a JSON object of location → the pool's issuer, for every pool of the environment in every region, so that phase 5's region check answers a token from a location the region doesn't serve with `403 location_not_served` rather than a 401) and `COGNITO_CLIENT_IDS` (a JSON list of the environment's app clients), from the identity stack's SSM parameters (6.5), in place of `JWT_PUBLIC_KEYS`, `JWT_ISSUER` and `JWT_AUDIENCE`. `COGNITO_JWKS_URLS` is accepted only with `APP_ENV=local` (6.3, mode 1); anywhere else an issuer that isn't Cognito's stops the service at startup |
 | `backend/common/permissions.py` | 2a (step 5, done) | Deleted with the `parent` and `admin` roles and the admin permissions (`accounts:list`, `accounts:lock`, `accounts:role`, `allowed_emails:*`, `profiles:read:any`, `profiles:write:any`, `children:read:any`) with the routes that use them, and so is the `user.role_changed` event (`backend/common/events/catalogue.json`). The role table is deleted; every caller is treated as a parent. Each route keeps only the check that the data is the caller's own (`{uid, location}`) |
 | `backend/users/app/countries.py`, `backend/users/app/countries_data.py` | 2a | Country → location and blocked countries, moved from `backend/auth/` (`countries.py` and its data file) for the first-run step (4.8). `node scripts/sync-routing.mjs` writes the data file there (its `outputs` list) |
@@ -1020,7 +1026,7 @@ the backup Cognito doesn't have (in prod, with Atlas backups behind it).
 | `scripts/e2e/` | 2a (step 4, done) | `stack.py` and the walks seed users with `users.seed` and sign in through the dev-only sign-in (6.3, mode 1) instead of `auth`'s register and login, and do the first-run step; deletion goes through `DELETE /users/me` and ends when `users` has deleted the Cognito user and the account; `stack.local_admin` and the full journey's admin scenario are deleted (4.10), and the full journey adds the export, `users.lock` and `users.unlock`, and the consent withdrawal |
 | `backend/requirements-test.txt` | 2a | Moto's Cognito extra (`cognitoidp`) is added to the `moto[server,sns,sqs,s3]` pin. `local/moto/Dockerfile` reads this line, so the local Moto service gets it too |
 | `.github/workflows/terraform-live-backend.yml`, `terraform-live-edge.yml`, `scripts/fill-service-secrets.sh`, GitHub environments | 2a, 2b; values removed in 4a | The JWT checks go: the required-value checks for `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEYS` and `EMAIL_HMAC_PEPPER`, "Check JWT_PUBLIC_KEYS holds JWT_PRIVATE_KEY's public key", `TF_VAR_jwt_public_keys` and `TF_VAR_jwt_key_id`, and the auth keys in the secret fill. Removed from each GitHub environment: the `JWT_PRIVATE_KEY` and `EMAIL_HMAC_PEPPER` secrets and the `JWT_PUBLIC_KEYS` and `JWT_KEY_ID` variables. The `GOOGLE_CLIENT_ID` variable stays only if the Cognito Google provider (6.1) reads it |
-| `.claude/skills/` | 2a | `rotate-secret`: B (JWT signing key) and G (email pepper) go, and rotating the Google client's secret and the web clients' secrets is added. `diagnose-incident`: the "401s for everyone" row checks the pools' JWKS and the triggers instead of `JWT_PUBLIC_KEYS`, a row for `403 account_not_linked` is added, and the `auth-*` alarm rows give way to those of the `users` deletion and the triggers (section 10). `new-environment`: the identity stack and the apply order (6.5) instead of the JWT key. `restart-environment`: its JWT key row. `add-backend-service`: `docs/backend-design.md` (renamed from `docs/backend-design.md`) and this plan, and data keyed by `{uid, location}`. `scripts/check-skill-paths.py` fails while a skill names a deleted doc, so the skills change with the docs. Their rows in `CLAUDE.md`, `README.md` and `CODE_QUALITY_STANDARDS.md` §12 follow |
+| `.claude/skills/` | 2a | `rotate-secret`: B (JWT signing key) and G (email pepper) go, and rotating the Google client's secret and the web clients' secrets is added. `diagnose-incident`: the "401s for everyone" row checks the pools' JWKS and the triggers instead of `JWT_PUBLIC_KEYS`, a row for `403 account_not_linked` is added, and the `auth-*` alarm rows give way to those of the `users` deletion and the triggers (section 10). `new-environment`: the identity stack and the apply order (6.5) instead of the JWT key. `restart-environment`: its JWT key row. `add-backend-service`: `docs/backend-design.md` (renamed from `docs/auth-users-split.md`) and this plan, and data keyed by `{uid, location}`. `scripts/check-skill-paths.py` fails while a skill names a deleted doc, so the skills change with the docs. Their rows in `CLAUDE.md`, `README.md` and `CODE_QUALITY_STANDARDS.md` §12 follow |
 | `CLAUDE.md` | 2a, 4a | The local allow-list step (`docker compose exec auth python -m auth.seed`, `LOCAL_ALLOWED_EMAIL`) is replaced by the seed script that runs `users.invite`'s steps against Moto (6.3); the JWT notes in "Environment & ports" and `/rotate-secret`'s row in the skills table follow 2a. Once 4a is done, the operating-model bullet drops "not built yet" |
 | Docs | 2a | [data-residency.md](data-residency.md) (Cognito rows), [aws-cost-estimate.md](aws-cost-estimate.md), [GLOBAL_ROUTING_MONGO.md](../GLOBAL_ROUTING_MONGO.md) (tokens, flows), [GLOBAL_ROUTING_MONGO_ATLAS.md](../GLOBAL_ROUTING_MONGO_ATLAS.md) (no `auth` collections), `docs/jwt-keys.md` deleted, since buddy-app holds no signing keys; `docs/backend-design.md` renamed to [backend-design.md](backend-design.md) and kept for the rest of the backend's design (the owner's choice in step 7, instead of deleting it): its section numbers stay, its auth-only sections (5, 6, 9, 10.1, 10.3, 11) are trimmed to what replaced them with pointers here, and every link to it is repointed; their links and the mentions of the `auth` service removed from `README.md`, `GLOBAL_ROUTING_MONGO.md`, `GLOBAL_ROUTING_MONGO_ATLAS.md`, `CODE_QUALITY_STANDARDS.md`, `backend/CLAUDE.md`, `backend/common/README.md`, `shared/README.md`, `docs/environments.md`, `docs/infra-operations.md`, `docs/api.md`, `docs/ci-cd.md`, `docs/getting-started.md`, `docs/infra-architecture-multi-region.md`, `docs/stg-first-deploy.md`, `docs/tests.md`, `docs/code-quality.md`, `.env.example`, `check.sh`, the workflows and the code comments. `docs/production-readiness-review.md` keeps its references to the `auth` service in its findings |
 
@@ -1191,7 +1197,7 @@ go on one branch and are merged with 2b to 2d.
    (`common.authz.Authorizer`), the permission cache and its fill (`authz_fill`), the role table
    (`common/permissions.py`) and `user.role_changed`. The policies are `signed_in()`,
    `signed_in_before_onboarding()` and `require_self()` (own data only, 404 otherwise); the
-   audit trail keeps denials only; `buddy-common` is 1.0.0 (a major version: the old token
+   audit trail keeps denials only; `buddy-common` went to 1.0.0 (2.0.0 since; a major version: the old token
    check and roles are gone). `users`' internal `PUT` and `DELETE /internal/users/{id}`, which
    only auth's registration called, are deleted. `backend/openapi/auth.json` stays for the
    apps until 2c and 2d (section 7). Left for step 6, since they're Terraform and the deploy
@@ -1262,7 +1268,7 @@ apply and the web app of 2c).
   longer timeout a cold start needs) on a new `/auth/*` behaviour with caching off; its role
   may read only the web clients' secrets, each read at its location's first use (Secrets
   Manager bounded to 2 attempts of 3 s). As built, changed from the table above after the 2b
-  review: `__Host-pkce` holds the location, `state` and verifier, and the callback sends the
+  review: the PKCE cookie holds the location and verifier (named `__Host-pkce-<state>`, one per sign-in, since the full review), and the callback sends the
   code to that location's pool and only then sets `__Host-loc`, so a sign-in to another
   location that's started and cancelled can't point a signed-in session's refresh at the
   wrong pool; GET routes take no HEAD (a prefetch would spend the code); a failed sign-in
@@ -1395,7 +1401,10 @@ and the identity stacks applied to dev).
     which knows the session's location from `__Host-loc` and returns to `/AccountSettings` (the
     web client's second callback URL); on mobile straight from `USER_POOLS`, returning to
     `com.superpowerapp://auth/passkey` (the mobile client's second callback URL, in each
-    environment's `mobile_callback_urls`). Locally, the dev-only sign-in's `/auth/passkey` says
+    environment's `mobile_callback_urls`), opened in the browser session sign-in used
+    (Amplify's: ASWebAuthenticationSession, Custom Tabs; `openPasskeyPage` in
+    `frontend-app/src/api/session.ts`), never the default browser, which may not hold managed
+    login's session. Locally, the dev-only sign-in's `/auth/passkey` says
     the local stack has no managed login; the Maestro test build says passkeys can't be added in
     that build.
   - **Email code at sign-in**, a switch: `GET` / `PUT /users/me/mfa` on the users service

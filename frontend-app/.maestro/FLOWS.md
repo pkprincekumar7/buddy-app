@@ -98,7 +98,7 @@ tagged `smoke`.
 | ACC-04 | Delete account: another email keeps it off; the account's (any case, trimmed) deletes once and signs out | `account/ACC-04-delete-account.yaml` | | |
 | ACC-05 | a child's × asks first; Yes, delete sends it once; Home then has one child | `account/ACC-05-delete-a-child.yaml` | pass | pass |
 | ACC-06 | changing the sign-in email sends a code to the new address, then checks it; the new email is shown | `account/ACC-06-change-email.yaml` | | |
-| ACC-07 | Download my data fetches the export once for the share sheet | `account/ACC-07-download-my-data.yaml` | | |
+| ACC-07 | Download my data fetches the export once and offers it as a `.json` file through the share sheet | `account/ACC-07-download-my-data.yaml` | | |
 | ACC-08 | withdrawing consent for the children's data asks first; Cancel sends nothing | `account/ACC-08-withdraw-cancel-sends-nothing.yaml` | pass | |
 | ACC-08 | Withdraw consent sends it once and opens the first-run step | `account/ACC-08-withdraw-child-data.yaml` | pass | |
 | ACC-10 | the email code at sign-in turns on and off (`PUT /users/me/mfa`, each sent once); Add a passkey opens managed login, which the test build hasn't, so it's checked in dev | `account/ACC-10-email-code-at-sign-in.yaml` | pass | |
@@ -149,8 +149,8 @@ the local stack's sign-in answers; release builds use managed login, which no fl
 
 Not device flows: AUTH-02's cancelled managed login and the unknown region (their messages are
 unit tested, `src/__tests__/signIn.test.ts`), AUTH-03's `403 onboarding_required` coming back
-(`src/__tests__/services.test.ts`, `AuthContext.test.tsx`), AUTH-04 (web URLs; the app has no
-deep links), AUTH-07 (Sign out is NAV-05 and AUTH-01's remembered country; a second account's
+(`src/__tests__/services.test.ts`, `AuthContext.test.tsx`), AUTH-04 (web URLs: the app's URL scheme
+only brings managed login back to it, it opens no screen from a link), AUTH-07 (Sign out is NAV-05 and AUTH-01's remembered country; a second account's
 cache is the web suite's) and AUTH-08 (the app has no Admin screen at all).
 
 ## Generations, Discover and the powers (full suite)

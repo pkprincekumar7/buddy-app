@@ -1,5 +1,4 @@
 import React from 'react';
-import { Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   act,
@@ -20,8 +19,10 @@ import {
 
 let mockPasskeyUrl: string | null =
   'https://auth-in.example.test/passkeys/add?x=1';
+const mockOpenPasskeyPage = jest.fn();
 jest.mock('@/api/session', () => ({
   passkeyUrl: () => mockPasskeyUrl,
+  openPasskeyPage: (location: string) => mockOpenPasskeyPage(location),
 }));
 const mockToast = { success: jest.fn(), error: jest.fn() };
 jest.mock('@/lib/toast', () => ({
@@ -36,6 +37,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   mockPasskeyUrl = 'https://auth-in.example.test/passkeys/add?x=1';
   mockToast.error.mockReset();
+  mockOpenPasskeyPage.mockReset();
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -89,21 +91,19 @@ describe('the prompt', () => {
   });
 
   it("Add a passkey opens managed login's page and is done", async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    mockOpenPasskeyPage.mockResolvedValueOnce(true);
     render(<PasskeyPrompt location="in" />);
     await waitFor(() => expect(screen.getByText(TITLE)).toBeTruthy());
     await act(async () =>
       fireEvent.press(screen.getByLabelText('Add a passkey')),
     );
-    expect(open).toHaveBeenCalledWith(
-      'https://auth-in.example.test/passkeys/add?x=1',
-    );
+    expect(mockOpenPasskeyPage).toHaveBeenCalledWith('in');
     expect(screen.queryByText(TITLE)).toBeNull();
     expect(await passkeyPromptWanted()).toBe(false);
   });
 
   it("a page that can't open says so and keeps the prompt", async () => {
-    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
+    mockOpenPasskeyPage.mockRejectedValueOnce(new Error('no browser'));
     render(<PasskeyPrompt location="in" />);
     await waitFor(() => expect(screen.getByText(TITLE)).toBeTruthy());
     await act(async () =>

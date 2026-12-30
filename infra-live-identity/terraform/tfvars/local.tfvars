@@ -17,3 +17,6 @@ enable_security_hub = false
 
 # No trigger alarms here (alarms.tf); stg and prod email OPS_EMAIL.
 enable_alarms = false
+
+# No DMARC record: local-mail.<domain> takes dev's, from _dmarc.<domain> (ses.tf).
+dmarc_policy = ""

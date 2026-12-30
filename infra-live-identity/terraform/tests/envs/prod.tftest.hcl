@@ -28,8 +28,17 @@ run "prod_ap_south_1_plans" {
   command = plan
 
   assert {
+    condition     = [for r in aws_route53_record.dmarc : join(",", r.records)] == ["v=DMARC1; p=quarantine"]
+    error_message = "prod's ap-south-1 run publishes DMARC p=quarantine (ses.tf)."
+  }
+
+  assert {
     condition     = join(",", keys(aws_cloudwatch_metric_alarm.pre_token)) == "errors,throttles" && length(aws_sns_topic_subscription.identity_ops_email) == 1
     error_message = "prod emails OPS_EMAIL on the Pre token generation trigger's errors and throttles (alarms.tf)."
+  }
+  assert {
+    condition     = alltrue([for l, p in module.pool : join(",", p.activity_log_delivery) == "userAuthEvents"])
+    error_message = "prod keeps every pool's user activity logs, for the audit-only period's risk decisions (6.1, 14.3)."
   }
 
   variables {

@@ -170,9 +170,10 @@ jobs:
   # infra-live-identity is long-lived and applied on its own (terraform-live-identity),
   # never by this workflow. The backend reads every location's pool, and the ledgers of the
   # locations it serves, from its SSM parameters (infra-live-backend's identity.tf), and the
-  # edge reads every location's pool too: so every region's. An apply stops here when
-  # one of those regions' identity stack is missing (its deletion_ledger_bucket parameter,
-  # written last); a plan only warns.
+  # edge reads every location's pool too: so every region's. A plan or an apply stops here
+  # when one of those regions' identity stack is missing (its deletion_ledger_bucket
+  # parameter, written last): either would fail later anyway, inside Terraform, on the
+  # missing parameters, with a less useful message.
   # ---------------------------------------------------------------------------
   identity:
     permissions:
@@ -201,7 +202,6 @@ jobs:
         env:
           APP_NAME:    ${{ vars.APP_NAME }}
           ENVIRONMENT: ${{ inputs.environment }}
-          ACTION:      ${{ inputs.action }}
         run: |
           set -euo pipefail
           source scripts/drift.sh
@@ -211,12 +211,8 @@ jobs:
           applied=$(identity_regions "$APP_NAME" "$ENVIRONMENT" "${wanted[@]}")
           missing=$(jq -rn --argjson w "$needed" --argjson a "$applied" '$w - $a | join(", ")')
           [ -z "$missing" ] && { echo "Identity stack applied in every region."; exit 0; }
-          msg="the identity stack isn't applied in ${ENVIRONMENT} (${missing}): run terraform-live-identity (apply) for these regions first."
-          if [ "$ACTION" = "apply" ]; then
-            echo "::error::${msg}"
-            exit 1
-          fi
-          echo "::warning::${msg}"
+          echo "::error::the identity stack isn't applied in ${ENVIRONMENT} (${missing}): run terraform-live-identity (apply) for these regions first."
+          exit 1
 
   # ---------------------------------------------------------------------------
   # Step 1 — Backend infrastructure (one independent stack per region)
