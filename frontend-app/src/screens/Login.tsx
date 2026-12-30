@@ -72,7 +72,7 @@ export default function Login() {
       );
     } catch (e) {
       console.warn('[Login] Sign-in failed:', e);
-      setError(signInErrorMessage(e) ?? '');
+      setError(signInErrorMessage(e));
     } finally {
       setBusy(false);
     }

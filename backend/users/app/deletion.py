@@ -237,6 +237,22 @@ async def _cognito_user(deleter: Deleter, account: dict[str, Any]) -> tuple[Iden
     return identity, found.username
 
 
+async def gone_from_pool(identity: Identity, account: dict[str, Any]) -> bool:
+    """Whether the account's Cognito user no longer exists: deleted with the person's own
+    access token (DeleteUser, which its scope allows; 4.7). Asked with an admin call
+    (AdminGetUser, as an export does) before a deletion starts on GetUser's word, since
+    nothing undoes a deletion started by mistake. Cognito's errors other than the user
+    being gone are raised."""
+    if account.get("username"):
+        try:
+            await identity.export_user(account["location"], str(account["username"]))
+        except UserGone:
+            return True
+        return False
+    found = await identity.find_user(account["location"], account["email"])
+    return found is None or found.uid != account["_id"]
+
+
 async def disable(deleter: Deleter, account: dict[str, Any]) -> dict[str, Any]:
     """Step 3: no new sign-in, every refresh token revoked. Safe to repeat."""
     if user := await _cognito_user(deleter, account):
@@ -262,7 +278,8 @@ async def confirm(deleter: Deleter, received: ReceivedEvent) -> bool:
     # Only a confirmation of the deletion as it stands: one answering a request from before a
     # restart (an older version; restart, after an Atlas restore) is no proof that the
     # service deleted the data the restore brought back. While a deletion is open nothing
-    # else changes the account's version: every route and command refuses it.
+    # else changes the account's version: every other write that bumps it filters on
+    # store.NOT_BEING_DELETED.
     account = await deleter.db[ACCOUNTS].find_one_and_update(
         {
             "_id": uid,

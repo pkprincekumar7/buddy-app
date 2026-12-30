@@ -20,7 +20,7 @@ import { ViewModeProvider, useViewMode } from '@/lib/ViewModeContext';
 import { allowedInChildView, childViewHome } from '@/lib/childView';
 import { AmbientAudioProvider } from '@/lib/AmbientAudioContext';
 import { AppThemeProvider } from '@/lib/theme';
-import { PUBLIC_AUTH_PATHS, SIGN_IN_PATH } from '@/lib/authPaths';
+import { PUBLIC_AUTH_PATHS, returnPathOf, SIGN_IN_PATH } from '@/lib/authPaths';
 import Login from './pages/Login';
 import FirstRun from './pages/FirstRun';
 import { Button } from '@/components/ui/button';
@@ -311,7 +311,7 @@ function AppShell() {
       <Navigate
         to={{ pathname: SIGN_IN_PATH, search: location.search }}
         replace
-        state={{ from: location.pathname }}
+        state={{ from: returnPathOf(location) }}
       />
     );
   }

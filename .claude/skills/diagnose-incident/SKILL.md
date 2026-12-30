@@ -65,6 +65,7 @@ Ask, in one message:
 | `log-retention-failed` | The sweeper's log (`/<app>/<env>/edge/log-retention`, `us-east-1`): the region and error | A region's API refused (an opt-in region, throttling); it retries the next day. Until then new Lambda@Edge or canary log groups have no retention |
 | `llm-tokens` | Generation logs by service and user hash | A loop, abuse, or a large legitimate peak → step 4 |
 | `users-deletion-stuck` | users-worker's `users.deletion.stuck` lines: `waiting_for=` names the participants that haven't confirmed (the account record's `deletion.expected` vs `confirmed`), or `cognito` | A participant's consumer failing on `user.deletion_requested`; or Cognito refusing `AdminDeleteUser` (`waiting_for=cognito`) |
+| `users-deletion-not-started` | users' (the API's) `users.deletion.not_started` lines: the user id and location, and `error_type` (an `IdentityError`: Cognito didn't answer; `DeletionUnavailable`: the ledger) | A person deleted their Cognito user themselves and `GET /users/me` couldn't start the account deletion. Once Cognito or the ledger answers again, start it with `python -m users.delete <location> <uid>` (`docs/infra-operations.md`); it's safe to repeat |
 | `scheduler-dispatch-failed` | The dispatcher Lambda's log group | An expired `GIT_ACTIONS_PAT` (`/rotate-secret` E). The environment didn't start or stop |
 
 For any alarm not in the table, read its `alarm_description` in the Terraform files above and

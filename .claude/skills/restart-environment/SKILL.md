@@ -45,7 +45,7 @@ current task definition**, with no new build:
 | An env var, model, CPU or memory (tfvars, or a GitHub value that feeds an env var) | **No.** Run `terraform-live-backend` apply, then `deploy-live-backend` (dev, sbx, stg) or `promote-live-backend` from stg (prod) |
 | Application code | **No.** That's a deploy (or a promote in prod) |
 | Service-token keys | **No.** Follow `/rotate-secret` D, which needs a rollout |
-| A change to the identity stack (a pool, an app client) | **No.** The backend reads its SSM parameters at apply time: run `terraform-live-backend` apply, then a deploy (or a promote in prod) |
+| A change to the identity stack (a pool, an app client) | **No.** The backend and the edge read its SSM parameters at apply time: run `terraform-live-backend` apply, then a deploy (or a promote in prod), then `terraform-live-edge` apply with the full `backend_regions` (its Lambda@Edge functions carry the pools' client IDs) |
 
 Then give the run:
 1. `restart-live-backend`: `environment`; `service` = `all` or a comma-separated list of

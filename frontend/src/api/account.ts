@@ -4,6 +4,7 @@
 // in and out themselves are page visits to the edge (lib/signIn.ts), never API calls.
 
 import { dispatchAuthExpired, ensureRefreshed, isSessionEnded } from './client';
+import { ApiError } from './errors';
 import type { components as UsersComponents } from './generated/users';
 import { services, unwrap } from './services';
 
@@ -31,8 +32,13 @@ export const account = {
       await ensureRefreshed();
     } catch (err) {
       // The session ended meanwhile: the sign-in screen, as for any other call's refresh.
-      if (isSessionEnded(err)) dispatchAuthExpired();
-      throw err;
+      if (isSessionEnded(err)) {
+        dispatchAuthExpired();
+        throw err;
+      }
+      // Saved, but no new token (the edge's 503, or no answer at all): the step says the
+      // answers were kept, whichever it was.
+      throw new ApiError(503, { code: 'refresh_unavailable', msg: "Couldn't refresh the session" });
     }
     return done;
   },

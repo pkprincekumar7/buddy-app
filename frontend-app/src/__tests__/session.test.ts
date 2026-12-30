@@ -85,6 +85,20 @@ describe('managed login (Amplify)', () => {
     expect(REDIRECT_SIGN_IN).toBe('com.superpowerapp://auth/callback');
   });
 
+  it("moves Amplify's token provider to the new pool when the location changes", () => {
+    const setAuth = jest.mocked(cognitoUserPoolsTokenProvider.setAuthConfig);
+    configureAmplify('in', POOLS);
+    configureAmplify('eu', POOLS);
+    configureAmplify('in', POOLS);
+    // Each change of location, not only the first configure: the tokens are kept under,
+    // and refreshed against, the pool the provider was last told.
+    const clients = setAuth.mock.calls.map(([c]) => c.Cognito.userPoolClientId);
+    expect(clients.slice(-3)).toEqual(['client-in', 'client-eu', 'client-in']);
+    expect(jest.mocked(Amplify.configure).mock.calls.at(-1)?.[0]).toEqual({
+      Auth: setAuth.mock.calls.at(-1)?.[0],
+    });
+  });
+
   it('refuses a location this build has no pool for', () => {
     expect(() => configureAmplify('us', POOLS)).toThrow(ApiError);
     try {

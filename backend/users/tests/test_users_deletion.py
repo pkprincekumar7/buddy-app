@@ -205,6 +205,91 @@ def test_deleting_needs_the_ledger(mongo_uri, missing):
     live(mongo_uri, test, ledger=missing != "ledger", identity=missing != "identity")
 
 
+@pytest.mark.parametrize("username", [USERNAME, None])
+def test_a_user_deleted_in_cognito_has_the_account_deleted(mongo_uri, username):
+    """DeleteUser with the person's own token (4.7): the next GET /me starts the deletion,
+    once an admin call agrees the user is gone."""
+
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        await create_account(r, username=username)
+        fake.errors["get_user"] = idp.UserGone("UserNotFoundException")
+        fake.errors["export_user"] = idp.UserGone("UserNotFoundException")
+        fake.found = None
+        assert (await r.http.get(ME, headers=auth_header())).status_code == 401
+        account = await stored(r)
+        assert account is not None and account["deletion"]["expected"] == list(PARTICIPANTS)
+        rows = await r.runtime.db.outbox.find().to_list(None)
+        assert [(x["event_type"], x["version"]) for x in rows] == [("user.deletion_requested", 2)]
+        assert ledger_keys() == [f"deletions/{LOCATION}/{PARENT}"]
+
+    live(mongo_uri, test)
+
+
+@pytest.mark.parametrize("still_there", ["by_username", "by_email"])
+def test_a_user_cognito_still_holds_isnt_deleted_on_get_users_word(mongo_uri, still_there):
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        by_email = still_there == "by_email"
+        await create_account(r, username=None if by_email else USERNAME)
+        fake.errors["get_user"] = idp.UserGone("UserNotFoundException")
+        fake.found = PoolUser(username=USERNAME, uid=PARENT)
+        assert (await r.http.get(ME, headers=auth_header())).status_code == 401
+        account = await stored(r)
+        assert account is not None and "deletion" not in account
+        assert await r.runtime.db.outbox.count_documents({}) == 0
+
+    live(mongo_uri, test)
+
+
+@pytest.mark.parametrize("failing", ["cognito", "ledger"])
+def test_a_deletion_that_cant_start_on_get_me_is_logged(mongo_uri, caplog, failing):
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        await create_account(r)
+        fake.errors["get_user"] = idp.UserGone("UserNotFoundException")
+        fake.errors["export_user"] = (
+            idp.IdentityUnavailable("boom")
+            if failing == "cognito"
+            else idp.UserGone("UserNotFoundException")
+        )
+        if failing == "ledger":
+            r.runtime.ledger = Ledger({REGION: "no-such-bucket"})
+        with caplog.at_level(logging.WARNING, logger="users.app.main"):
+            assert (await r.http.get(ME, headers=auth_header())).status_code == 401
+        account = await stored(r)
+        assert account is not None and "deletion" not in account
+        assert any("users.deletion.not_started" in m for m in caplog.messages)
+
+    live(mongo_uri, test)
+
+
+def test_nothing_moves_the_version_of_an_account_being_deleted(mongo_uri):
+    """A request or command that read the account before its deletion started can't bump
+    the version after: every confirmation would then count as late (deletion.confirm)."""
+
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        from users.app import commands
+        from users.app import main as users_main
+
+        await create_account(r, username=None)
+        before = await stored(r)
+        assert before is not None
+        assert (
+            await r.http.request("DELETE", ME, json=CONFIRM, headers=auth_header())
+        ).status_code == 202
+        started = await stored(r)
+        assert started is not None
+        await users_main._follow_email(r.runtime, before, "new@example.com")
+        assert r.runtime.identity is not None
+        context = commands.Context(r.runtime.db, r.runtime.identity, None)
+        await commands._save_username(context, LOCATION, PARENT, "someone")
+        await commands._set_locked(context, LOCATION, PARENT, True)
+        after = await stored(r)
+        assert after is not None
+        assert after["version"] == started["version"]
+        assert after["email"] == EMAIL and after["username"] is None and not after["locked"]
+
+    live(mongo_uri, test)
+
+
 def test_a_cognito_failure_doesnt_stop_the_deletion(mongo_uri):
     async def test(r: Running, fake: FakeIdentity) -> None:
         await create_account(r)

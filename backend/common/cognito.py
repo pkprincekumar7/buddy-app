@@ -54,6 +54,10 @@ ALGORITHM = "RS256"
 # How long an unknown `kid` waits before a pool's JWKS is fetched again: a flood of tokens
 # with made-up key IDs costs one fetch a minute, not one per request.
 JWKS_REFETCH_SECONDS = 60.0
+# How long a pool whose JWKS couldn't be fetched, with no keys held yet, answers 503 at once
+# before it's tried again: a task started while Cognito is out of reach fails each request
+# fast instead of queueing every one behind a fetch that waits out its timeout.
+JWKS_RETRY_SECONDS = 5.0
 JWKS_TIMEOUT_SECONDS = 5.0
 
 _REQUIRED_CLAIMS = ["exp", "iat", "iss", "sub", "token_use", "client_id"]
@@ -203,6 +207,8 @@ class JwksUnavailable(Exception):
 class _PoolKeys:
     keys: dict[str, Any] = field(default_factory=dict)
     fetched_at: float | None = None
+    # When a fetch last failed while no keys were held (None once one succeeds).
+    failed_at: float | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -215,9 +221,11 @@ class JwksCache:
         transport: httpx.AsyncBaseTransport | None = None,
         refetch_seconds: float = JWKS_REFETCH_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        retry_seconds: float = JWKS_RETRY_SECONDS,
     ) -> None:
         self._transport = transport
         self.refetch_seconds = refetch_seconds
+        self.retry_seconds = retry_seconds
         self.clock = clock
         self._pools: dict[str, _PoolKeys] = {}
 
@@ -230,6 +238,12 @@ class JwksCache:
             # Another request may have fetched while this one waited.
             if kid in held.keys:
                 return held.keys[kid]
+            if (
+                not held.keys
+                and held.failed_at is not None
+                and self.clock() - held.failed_at < self.retry_seconds
+            ):
+                raise JwksUnavailable(pool.location)
             recent = (
                 held.fetched_at is not None
                 and self.clock() - held.fetched_at < self.refetch_seconds
@@ -253,12 +267,14 @@ class JwksCache:
         except (httpx.HTTPError, ValueError, PyJWTError) as exc:
             _logger.warning("cognito jwks fetch failed for %s", pool.location, exc_info=True)
             if not held.keys:
+                held.failed_at = self.clock()
                 raise JwksUnavailable(pool.location) from exc
             # Keep the keys already held; try again after the wait.
             held.fetched_at = self.clock()
             return
         held.keys = keys
         held.fetched_at = self.clock()
+        held.failed_at = None
 
 
 # ── the authorizer ─────────────────────────────────────────────────────────────

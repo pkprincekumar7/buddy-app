@@ -545,6 +545,42 @@ resource "aws_cloudwatch_metric_alarm" "deletion_stuck" {
   ok_actions          = local.alarm_actions
 }
 
+# A person deleted their Cognito user with their own access token (DeleteUser; 4.7) and
+# `GET /users/me` couldn't start the account deletion (Cognito or the deletion ledger didn't
+# answer). The app retries while its token lasts, about 5 minutes; after that nothing does,
+# so every such line alarms: start it with users.delete (docs/infra-operations.md).
+resource "aws_cloudwatch_log_metric_filter" "deletion_not_started" {
+  count = var.enable_all_alarms ? 1 : 0
+
+  name           = "${var.app_name}-users-deletion-not-started-${var.environment}"
+  log_group_name = aws_cloudwatch_log_group.service["users"].name
+  pattern        = "\"users.deletion.not_started\""
+
+  metric_transformation {
+    name          = "DeletionsNotStarted"
+    namespace     = "Superpower/users"
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "deletion_not_started" {
+  count = var.enable_all_alarms ? 1 : 0
+
+  alarm_name          = "${var.app_name}-users-deletion-not-started-${var.environment}"
+  alarm_description   = "A user deleted in Cognito still has their account: GET /users/me couldn't start its deletion. The users log line names the user id and location; if no deletion follows, run users.delete for it."
+  namespace           = "Superpower/users"
+  metric_name         = aws_cloudwatch_log_metric_filter.deletion_not_started[0].metric_transformation[0].name
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
 # ---------------------------------------------------------------------------
 # Generation and runtime alarms — enable_all_alarms (stg, prod)
 # (production-readiness review: OBS-02, JOB-02, JOB-03, OBS-03)

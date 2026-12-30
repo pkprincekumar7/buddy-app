@@ -177,8 +177,8 @@ From `backend/common/events/catalogue.json`, for the 9 services only (`modules/e
 | Alarms: pending jobs high, processing stuck, pending jobs missing, jobs waiting, failed jobs (per generating service) — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
 | Alarms: outbox stale, outbox set aside (per worker) — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
 | Alarms: Redis connections, Valkey CPU / memory / evictions, Valkey degraded — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
-| Alarms (one each): deletion stuck, authz change skipped, security events, index problems, LLM tokens — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
-| Log metric filters for those alarms: failed jobs (per generating worker), outbox set aside (per worker), deletion stuck and authz change skipped (auth worker) | `aws_cloudwatch_log_metric_filter` | ❌ | ❌ | ✅ | ✅ |
+| Alarms (one each): deletion stuck, deletion not started, authz change skipped, security events, index problems, LLM tokens — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
+| Log metric filters for those alarms: failed jobs (per generating worker), outbox set aside (per worker), deletion stuck and authz change skipped (auth worker), deletion not started (users) | `aws_cloudwatch_log_metric_filter` | ❌ | ❌ | ✅ | ✅ |
 | Log metric filters in every environment: LLM tokens (input and output, per generating worker), Valkey degraded and index problems (every runtime but the collector), security events (auth) | `aws_cloudwatch_log_metric_filter` | ✅ | ✅ | ✅ | ✅ |
 | Scaling alarms: queue depth and queue low (per worker), pending jobs (per generating worker) | `aws_cloudwatch_metric_alarm` | ✅ | ✅ | ✅ | ✅ |
 

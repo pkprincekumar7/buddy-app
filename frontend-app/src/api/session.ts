@@ -17,7 +17,7 @@
 // configured again when the app starts.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Amplify } from 'aws-amplify';
+import { Amplify, type ResourcesConfig } from 'aws-amplify';
 import {
   fetchAuthSession,
   signInWithRedirect,
@@ -93,23 +93,26 @@ export function configureAmplify(
       msg: 'No pool for that location',
     });
   if (configuredFor !== location) {
-    Amplify.configure({
-      Auth: {
-        Cognito: {
-          userPoolId: pool.user_pool_id,
-          userPoolClientId: pool.client_id,
-          loginWith: {
-            oauth: {
-              domain: pool.domain,
-              scopes: SCOPES,
-              redirectSignIn: [REDIRECT_SIGN_IN],
-              redirectSignOut: [REDIRECT_SIGN_OUT],
-              responseType: 'code',
-            },
+    const auth: NonNullable<ResourcesConfig['Auth']> = {
+      Cognito: {
+        userPoolId: pool.user_pool_id,
+        userPoolClientId: pool.client_id,
+        loginWith: {
+          oauth: {
+            domain: pool.domain,
+            scopes: SCOPES,
+            redirectSignIn: [REDIRECT_SIGN_IN],
+            redirectSignOut: [REDIRECT_SIGN_OUT],
+            responseType: 'code',
           },
         },
       },
-    });
+    };
+    Amplify.configure({ Auth: auth });
+    // Amplify hands the pool to its token provider on the first configure only: told here
+    // each time, or after a change of location the tokens would be stored under, and
+    // refreshed against, the first pool's client.
+    cognitoUserPoolsTokenProvider.setAuthConfig(auth);
     cognitoUserPoolsTokenProvider.setKeyValueStorage(secureStorage);
     configuredFor = location;
   }

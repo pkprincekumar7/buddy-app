@@ -653,7 +653,7 @@ There's no restore endpoint; within the 30 days, support can restore a child by 
 
 ### 10.3 Account deletion
 
-`DELETE /api/v1/users/me`, run by the `users` service ([cognito-auth-plan.md](cognito-auth-plan.md) 4.9):
+`DELETE /api/v1/users/me`, run by the `users` service ([cognito-auth-plan.md](cognito-auth-plan.md) 4.9). The same steps start from `python -m users.delete`, from the inactivity rule, and from a `GET /api/v1/users/me` that finds the caller's Cognito user deleted (DeleteUser with their own token, 4.7; when it can't start, it logs `users.deletion.not_started`, the `users-deletion-not-started` alarm):
 1. **Start (synchronous):**
    - `users` writes the user's entry in the region's deletion ledger (S3, Object Lock), so a restored backup can't bring the account back.
    - In one transaction in the user's region's cluster, it records the deletion on the account record (`deletion.expected` from `common.deletion.PARTICIPANTS`, `confirmed: []`) and puts `user.deletion_requested` in its outbox.

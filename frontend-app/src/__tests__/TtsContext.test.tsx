@@ -12,8 +12,12 @@ jest.mock('@/api/account', () => ({
   },
 }));
 let mockAuthenticated = true;
+let mockNeedsFirstRun = false;
 jest.mock('@/lib/AuthContext', () => ({
-  useAuth: () => ({ isAuthenticated: mockAuthenticated }),
+  useAuth: () => ({
+    isAuthenticated: mockAuthenticated,
+    needsFirstRun: mockNeedsFirstRun,
+  }),
 }));
 
 import { TtsProvider, useTts } from '@/lib/TtsContext';
@@ -25,6 +29,7 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
 let warn: jest.SpyInstance;
 beforeEach(() => {
   mockAuthenticated = true;
+  mockNeedsFirstRun = false;
   mockGet.mockReset().mockResolvedValue({ tts_enabled: false });
   mockPatch.mockReset().mockResolvedValue({});
   warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -66,6 +71,20 @@ describe('TtsContext', () => {
     await act(async () => {});
     expect(result.current.ttsEnabled).toBe(true);
     expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it('waits for the first-run step, then reads the preference', async () => {
+    // The route refuses an account before the step (403 onboarding_required).
+    mockNeedsFirstRun = true;
+    const { result, rerender } = renderHook(() => useTts(), { wrapper });
+    await act(async () => {});
+    expect(mockGet).not.toHaveBeenCalled();
+    expect(result.current.ttsEnabled).toBe(true);
+
+    mockNeedsFirstRun = false;
+    rerender({});
+    await waitFor(() => expect(result.current.ttsEnabled).toBe(false));
+    expect(mockGet).toHaveBeenCalledTimes(1);
   });
 
   it('toggles and saves each change, keeping the toggle when the save fails', async () => {

@@ -47,7 +47,9 @@ resource "aws_ssm_parameter" "user_pool_arns" {
   value = jsonencode([for l in sort(tolist(local.locations)) : module.pool[l].user_pool_arn])
 }
 
-# The region-level parameter terraform-live-all checks for: written last, after the pools.
+# The region-level parameter terraform-live-all checks for: written last, after the pools and
+# every other hand-off the backend and edge read (a first apply that stops part-way leaves it
+# unwritten, so the next stack doesn't start on a missing one).
 resource "aws_ssm_parameter" "deletion_ledger_bucket" {
   provider = aws.us_east_1
   #checkov:skip=CKV2_AWS_34:Not a secret: a bucket name
@@ -55,7 +57,14 @@ resource "aws_ssm_parameter" "deletion_ledger_bucket" {
   type  = "String"
   value = aws_s3_bucket.deletion_ledger.bucket
 
-  depends_on = [aws_ssm_parameter.user_pool_id, aws_ssm_parameter.issuer, aws_ssm_parameter.client_ids]
+  depends_on = [
+    aws_ssm_parameter.user_pool_id,
+    aws_ssm_parameter.issuer,
+    aws_ssm_parameter.client_ids,
+    aws_ssm_parameter.domain,
+    aws_ssm_parameter.user_pool_arns,
+    aws_secretsmanager_secret_version.web_client,
+  ]
 }
 
 # The web clients' secrets, for the edge token handler (5.1), in us-east-1 where Lambda@Edge

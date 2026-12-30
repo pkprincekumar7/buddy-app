@@ -59,6 +59,7 @@ jest.mock('@aws-amplify/react-native', () => ({
 }));
 jest.mock('aws-amplify/auth/cognito', () => ({
   cognitoUserPoolsTokenProvider: {
+    setAuthConfig: jest.fn(),
     setKeyValueStorage: jest.fn(),
     tokenOrchestrator: { clearTokens: jest.fn().mockResolvedValue(undefined) },
   },

@@ -46,8 +46,9 @@ export async function rememberChoice(country: string): Promise<void> {
   );
 }
 
-/** What a failed sign-in says, or null when it says nothing (cancelled by the person). */
-export function signInErrorMessage(err: unknown): string | null {
+/** What a failed sign-in says. A cancel Amplify reports as an error says so; a browser
+ *  closed with nothing sent may instead come back as no error at all (the screen resets). */
+export function signInErrorMessage(err: unknown): string {
   if (isCancelled(err)) return 'Sign-in was cancelled.';
   if (err instanceof ApiError) {
     if (err.code === 'unknown_location') {

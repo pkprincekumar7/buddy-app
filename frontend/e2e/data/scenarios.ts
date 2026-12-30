@@ -319,6 +319,19 @@ export const scenarios = {
         current = onboardedAccount(sent);
         return { body: current };
       },
+      // Refused before the step, as require_self refuses it (403 onboarding_required).
+      'GET /users/{user_id}/preferences': () =>
+        current.onboarded
+          ? { body: somePreferences() }
+          : {
+              status: 403,
+              body: {
+                detail: {
+                  code: 'onboarding_required',
+                  msg: 'Finish setting up your account first.',
+                },
+              },
+            },
     };
   },
 

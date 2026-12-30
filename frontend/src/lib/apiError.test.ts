@@ -63,8 +63,20 @@ describe('httpErrorMessage', () => {
     expect(httpErrorMessage(err(400, 'Bad thing'), { fallback: 'x' })).toBe('Bad thing');
   });
 
+  it("a body that was not the API's gets the fallback, not its status line", () => {
+    // A CloudFront or load balancer HTML page: services.ts gives it as `<status> <text>`.
+    expect(httpErrorMessage(err(502, '502 Bad Gateway'), { fallback: 'x' })).toBe('x');
+    expect(httpErrorMessage(err(503, '503'), { fallback: 'x' })).toBe('x');
+  });
+
+  it("no answer at all says so, not the browser's words", () => {
+    expect(httpErrorMessage(new TypeError('Failed to fetch'), { fallback: 'x' })).toBe(
+      "We couldn't reach Superpower. Check your connection and try again.",
+    );
+  });
+
   it("an error that isn't the API's shows its own message, or the fallback", () => {
-    expect(httpErrorMessage(new Error('Failed to fetch'))).toBe('Failed to fetch');
+    expect(httpErrorMessage(new Error('Pick a smaller photo'))).toBe('Pick a smaller photo');
     expect(httpErrorMessage(null, { fallback: 'Nope' })).toBe('Nope');
     expect(httpErrorMessage(undefined)).toBe('Something went wrong.');
   });

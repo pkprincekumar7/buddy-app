@@ -221,6 +221,36 @@ run "local_is_ap_south_1_only" {
   expect_failures = [var.aws_region]
 }
 
+run "a_region_routing_json_lacks_is_refused" {
+  command = plan
+
+  variables {
+    aws_region = "eu-central-1"
+  }
+
+  expect_failures = [var.aws_region]
+}
+
+run "a_ledger_retention_under_a_day_is_refused" {
+  command = plan
+
+  variables {
+    deletion_ledger_retention_days = 0
+  }
+
+  expect_failures = [var.deletion_ledger_retention_days]
+}
+
+run "a_ledger_retention_of_part_of_a_day_is_refused" {
+  command = plan
+
+  variables {
+    deletion_ledger_retention_days = 1.5
+  }
+
+  expect_failures = [var.deletion_ledger_retention_days]
+}
+
 run "unknown_environment_is_refused" {
   command = plan
 

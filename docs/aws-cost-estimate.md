@@ -243,13 +243,13 @@ Prices (✓, ap-south-1): log ingestion $0.67/GB (Standard class; 5 GB/month fre
   - 18 step-scaling alarms (`modules/ecs-service/autoscaling.tf`): queue-depth and queue-low for each of the 7 workers, and pending-jobs for the 4 generating workers;
   - 57 alarms AWS creates for the 32 target-tracking policies: 2 each for the 24 HTTP policies (CPU, memory and ALB requests on 8 runtimes) and the collector's CPU policy, and 1 each for the 7 workers' CPU policies, which disable scale-in so get no low alarm.
 - **`enable_basic_alarms`, stg and prod (+10):** one healthy-hosts alarm per HTTP service (8), ALB 5xx and ALB slow (p95).
-- **`enable_all_alarms`, stg and prod (+138 in stg, +139 in prod):**
+- **`enable_all_alarms`, stg and prod (+139 in stg, +140 in prod):**
   - 64 from `modules/ecs-service`: sustained and immediate CPU and memory alarms for each of the 16 runtimes;
-  - 60 in `cloudwatch.tf` (61 in prod): 16 no-running-task (one per runtime); per generating service (4 each) pending-jobs-high, processing-stuck, pending-jobs-missing, jobs-waiting and failed-jobs; per service with a worker (7 each) outbox-stale and outbox-set-aside; 3 Valkey (CPU, memory, evictions), Valkey replication lag (prod only: it exists when `elasticache_replica_count > 0`), Redis connections, LLM tokens, Valkey degraded, index problems and deletion stuck (1 each), and MongoDB and Valkey unreachable (`DependencyUnreachable`, 1 each);
+  - 61 in `cloudwatch.tf` (62 in prod): 16 no-running-task (one per runtime); per generating service (4 each) pending-jobs-high, processing-stuck, pending-jobs-missing, jobs-waiting and failed-jobs; per service with a worker (7 each) outbox-stale and outbox-set-aside; 3 Valkey (CPU, memory, evictions), Valkey replication lag (prod only: it exists when `elasticache_replica_count > 0`), Redis connections, LLM tokens, Valkey degraded, index problems, deletion stuck and deletion not started (1 each), and MongoDB and Valkey unreachable (`DependencyUnreachable`, 1 each);
   - 14 in `modules/events`: a DLQ-depth and an oldest-message alarm for each of the 7 consumer queues.
 - **`enable_api_canary`, stg and prod (+1):** the API health canary's failure alarm (`canary.tf`).
 - **Other stacks:** edge `cloudfront_5xx` and `log-retention-failed` in us-east-1 (stg, prod; edge `enable_alarms`), and the scheduler's dispatch-failed alarm (stg only; scheduler `enable_alarms`).
-- **Totals:** dev 75, sbx 75, stg 227, prod 227. Metric-math alarms are billed per metric they read (ALB 5xx reads 3, LLM tokens 8, and Redis connections and the Valkey alarms one per node), so stg bills 236 alarm metrics and prod 241. Each environment's own 10 free alarms come off that.
+- **Totals:** dev 75, sbx 75, stg 228, prod 228. Metric-math alarms are billed per metric they read (ALB 5xx reads 3, LLM tokens 8, and Redis connections and the Valkey alarms one per node), so stg bills 237 alarm metrics and prod 242. Each environment's own 10 free alarms come off that.
 
 **Custom metrics (per environment):** 29 in every environment:
 - 19 the services publish (`common/metrics.py`): `PendingJobCount`, `OldestPendingJobAgeSeconds` and `OldestRunningJobAgeSeconds` for each generating service, and `OldestUnpublishedOutboxAgeSeconds` for each of the 7 services with a worker (its relay);
@@ -272,7 +272,7 @@ That's $123.60/month per region in prod, plus a little log ingestion for its per
 |---|---|---|---|---|---|---|---|---|---|
 | Log ingestion (175 KB/MAU; 5 GB free) | $0 | $0 | $0 | $0 | $0 | $8 | $114 | $1,169 | $11,722 |
 | Log storage (prod: 90-day retention, upper bound) | $0 | $0 | $0 | $0 | $0 | $2 | $16 | $158 | $1,575 |
-| Alarms (75 / 75 / 236 / 241 alarm metrics, less 10 free) | $7 | $7 | $23 | $23 | $23 | $23 | $23 | $23 | $23 |
+| Alarms (75 / 75 / 237 / 242 alarm metrics, less 10 free) | $7 | $7 | $23 | $23 | $23 | $23 | $23 | $23 | $23 |
 | Custom metrics (29 / 29 / 41 / 41, less 10 free) | $6 | $6 | $9 | $9 | $9 | $9 | $9 | $9 | $9 |
 | Dashboard (prod only, one per region) | $0 | $0 | $0 | $3 | $3 | $3 | $3 | $3 | $3 |
 | Container Insights (~412 metrics; prod only) | $0 | $0 | $0 | $124 | $124 | $124 | $124 | $124 | $124 |
@@ -280,7 +280,7 @@ That's $123.60/month per region in prod, plus a little log ingestion for its per
 | X-Ray traces | $0 | $0 | $0 | $0 | $0 | $0 | $0 | $0 | $0 |
 | **Subtotal** | **$13** | **$13** | **$42** | **$169** | **$169** | **$179** | **$299** | **$1,496** | **$13,466** |
 
-> **Alarms:** dev/sbx (75 − 10) × $0.10 = $6.50, so $7; stg (236 − 10) × $0.10 = $23; prod (241 − 10) × $0.10 = $23.
+> **Alarms:** dev/sbx (75 − 10) × $0.10 = $6.50, so $7; stg (237 − 10) × $0.10 = $23; prod (242 − 10) × $0.10 = $23.
 > **Custom metrics:** dev/sbx (29 − 10) × $0.30 = $6; stg and prod (41 − 10) × $0.30 = $9. Container Insights: 412 × $0.30 = $124.
 
 > **Log ingestion** at 100M MAU: 100M × 175 KB = 17,500 GB → (17,500 − 5) × $0.67 = $11,722. That assumes a log line per API request; error-and-summary logging would cut it sharply.

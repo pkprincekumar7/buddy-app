@@ -29,6 +29,10 @@ from common.events.store import Db, ensure_validated_collection
 
 USERS = "users"
 ACCOUNTS = "accounts"
+# In the filter of every account write that bumps its version: a deletion counts only the
+# confirmations of its own version (deletion.confirm), so nothing may move it once one is
+# open, even a request or command that read the account just before the deletion started.
+NOT_BEING_DELETED: dict[str, Any] = {"deletion": {"$exists": False}}
 SCHEMA_VERSION = 1
 ACCOUNT_SCHEMA_VERSION = 1
 

@@ -82,10 +82,12 @@ const deps = {
     // In the nodejs22.x runtime; not bundled.
     const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
     // Bounded, so a slow Secrets Manager answers the caller (signin_failed, a 503) inside
-    // the function's own timeout instead of CloudFront's error page.
+    // the function's own timeout (10 s, lambda_edge.tf) instead of CloudFront's error page:
+    // one try of at most 2 s to connect and 3 s to answer, then at most FETCH_TIMEOUT_MS
+    // for Cognito, is 8 s. A retry would take it past the timeout.
     const client = new SecretsManagerClient({
       region: SECRETS_REGION,
-      maxAttempts: 2,
+      maxAttempts: 1,
       requestHandler: { connectionTimeout: 2000, requestTimeout: 3000 },
     })
     const out = await client.send(new GetSecretValueCommand({ SecretId: name }))

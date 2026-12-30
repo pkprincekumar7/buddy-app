@@ -45,10 +45,16 @@ function serviceMessage(
   return undefined;
 }
 
+const UNAVAILABLE = 'Service temporarily unavailable. Please try again later.';
+const UNREACHABLE =
+  "We couldn't reach Superpower. Check your connection and try again.";
+
 /**
  * The message to show for a failed call. In order: a blocked country; `codeMessages` for
  * the service's `detail.code` (match on codes, not text); `statusMessages` by status; the
- * service's own message; a plain-text detail; then `fallback`.
+ * service's own message; a plain-text detail; then `fallback`. No answer at all (fetch's
+ * TypeError: offline, or the request never left) says so; a body that wasn't the API's (an
+ * HTML error page, given as `<status> <statusText>`) gets `fallback`, not its status line.
  */
 export function httpErrorMessage(
   err: ApiError | Error | null | undefined,
@@ -67,14 +73,14 @@ export function httpErrorMessage(
     if (byStatus != null) return byStatus;
     const fromService = serviceMessage(err);
     if (fromService != null) return fromService;
-    return typeof err.detail === 'string' ? err.detail : fallback;
+    if (typeof err.detail !== 'string') return fallback;
+    const statusLine =
+      err.detail === `${err.status}` || err.detail.startsWith(`${err.status} `);
+    return statusLine ? fallback : err.detail;
   }
+  if (err instanceof TypeError) return UNREACHABLE;
   return err?.message ?? fallback;
 }
-
-const UNAVAILABLE = 'Service temporarily unavailable. Please try again later.';
-const UNREACHABLE =
-  "We couldn't reach Superpower. Check your connection and try again.";
 
 /** What the error screen says for a failed `GET /users/me`: a sentence for the codes that
  *  keep a signed-in person out (the screen also offers Sign out), never the raw response. */

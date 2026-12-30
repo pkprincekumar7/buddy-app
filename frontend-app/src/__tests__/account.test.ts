@@ -94,6 +94,21 @@ describe('the account', () => {
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
+  it('says the step was saved when only the refresh after it fails', async () => {
+    network(() => json(200, ACCOUNT));
+    mockRefresh.mockRejectedValueOnce(new TypeError('Network request failed'));
+    const step = {
+      country_code: 'IN',
+      first_name: 'Sarah',
+      adult_and_guardian: true as const,
+      consents: [{ type: 'terms' as const, version: 'v1' }],
+    };
+    await expect(account.completeOnboarding(step)).rejects.toMatchObject({
+      status: 503,
+      code: 'refresh_unavailable',
+    });
+  });
+
   it('signs out everywhere, deletes, withdraws and exports through the users service', async () => {
     const seen = network(
       () => new Response(null, { status: 204 }),

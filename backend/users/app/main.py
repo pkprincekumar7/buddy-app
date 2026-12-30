@@ -61,6 +61,7 @@ from users.app.store import (
     CONSENT_TYPES,
     EMAIL_MAX,
     NAME_MAX,
+    NOT_BEING_DELETED,
     PROFILE_FIELDS,
     USERS,
     new_profile,
@@ -410,10 +411,32 @@ async def _username(
         return str(account["username"])
     user = await _cognito(identity.get_user(caller.location, token))
     await runtime.db[ACCOUNTS].update_one(
-        {"_id": caller.user_id, "location": caller.location, "username": None},
+        {"_id": caller.user_id, "location": caller.location, "username": None, **NOT_BEING_DELETED},
         {"$set": {"username": user.username}, "$inc": {"version": 1}},
     )
     return user.username
+
+
+async def _deleted_in_cognito(
+    runtime: Runtime, identity: idp.Identity, account: dict[str, Any]
+) -> None:
+    """GetUser says the caller's Cognito user is gone: they deleted it with their own access
+    token (DeleteUser, which its scope allows; 4.7). That's a request to delete the account,
+    so start the deletion (4.9), once an admin call agrees the user is gone. When Cognito or
+    the ledger can't answer, the next `GET /me` tries again while the token lasts; the log
+    line is the operator's cue for `users.delete`."""
+    try:
+        if not await deletion.gone_from_pool(identity, account):
+            return
+        await deletion.start(deletion.Deleter.from_runtime(runtime), account)
+    except (idp.IdentityError, deletion.DeletionUnavailable) as exc:
+        _logger.warning(
+            "users.deletion.not_started id=%s location=%s: the cognito user is gone",
+            account["_id"], account["location"],
+            extra={"error_type": type(exc).__name__},
+        )  # fmt: skip
+        return
+    _logger.info("deletion started: the cognito user was deleted id=%s", account["_id"])
 
 
 def _cognito_error(exc: idp.IdentityError) -> HTTPException:
@@ -547,7 +570,7 @@ async def _follow_email(runtime: Runtime, account: dict[str, Any], email: str) -
         return account
     try:
         updated = await runtime.db[ACCOUNTS].find_one_and_update(
-            {"_id": account["_id"], "location": account["location"]},
+            {"_id": account["_id"], "location": account["location"], **NOT_BEING_DELETED},
             {"$set": {"email": email}, "$inc": {"version": 1}},
             return_document=ReturnDocument.AFTER,
         )
@@ -583,7 +606,10 @@ async def get_me(request: Request, runtime: Ready, caller: SignedInBeforeOnboard
     if runtime.identity is not None and runtime.identity.has(caller.location):
         try:
             user = await runtime.identity.get_user(caller.location, _token(request))
-        except (idp.NotAuthorized, idp.UserGone):
+        except idp.NotAuthorized:
+            raise _signed_out() from None
+        except idp.UserGone:
+            await _deleted_in_cognito(runtime, runtime.identity, account)
             raise _signed_out() from None
         except idp.IdentityError as exc:
             _logger.warning("cognito get_user failed", extra={"error_type": type(exc).__name__})
@@ -649,7 +675,7 @@ async def _onboard(runtime: Runtime, caller: Caller, body: OnboardingIn) -> dict
             doc = new_profile(caller.user_id, caller.location, body.fields(), now)
             await runtime.db[USERS].insert_one(doc, session=session)
         result["account"] = await runtime.db[ACCOUNTS].find_one_and_update(
-            {**key, "onboarded_at": None},
+            {**key, "onboarded_at": None, **NOT_BEING_DELETED},
             {
                 "$set": {
                     "onboarded_at": now,
@@ -850,9 +876,15 @@ async def withdraw_child_data(
     # fails, the parent is only asked to consent again (withdrawal.py).
     await _cognito(identity.set_onboarded(caller.location, username, False))
     await withdrawal.withdraw(runtime, account, datetime.now(UTC))
-    # Again after the record: a first-run step at the same time may have set the attribute
-    # between the two (put_onboarding reads the record again after its own write).
-    await _cognito(identity.set_onboarded(caller.location, username, False))
+    # Again after the record, as the record now is: a first-run step at the same time may
+    # have set the attribute between the two writes (put it back to false), or finished
+    # after this withdrawal cleared the record (leave its true; put_onboarding reads the
+    # record again after its own write too).
+    current = await runtime.db[ACCOUNTS].find_one(
+        {"_id": caller.user_id, "location": caller.location}, {"onboarded_at": 1}
+    )
+    onboarded = current is not None and current.get("onboarded_at") is not None
+    await _cognito(identity.set_onboarded(caller.location, username, onboarded))
     return Response(status_code=202)
 
 

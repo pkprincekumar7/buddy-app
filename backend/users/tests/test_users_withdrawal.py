@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from users_testkit import (
@@ -127,6 +128,34 @@ def test_a_withdrawal_racing_the_first_run_step_leaves_the_attribute_false(mongo
         assert response.json()["onboarded"] is False
         assert fake.calls[-1] == ("set_onboarded", LOCATION, USERNAME, False)
         assert (await stored(r))["onboarded_at"] is None
+
+    live(mongo_uri, test)
+
+
+def test_a_first_run_step_finished_during_a_withdrawal_keeps_the_attribute_true(mongo_uri):
+    """The step ran between the withdrawal's record and its last attribute write: that write
+    follows the record (onboarded again), so tokens and record agree."""
+
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        await onboarded(r)
+        real = withdrawal.withdraw
+
+        async def then_the_step(*args: Any, **kwargs: Any) -> bool:
+            done = await real(*args, **kwargs)
+            response = await r.http.put(
+                f"{ME}/onboarding", json=onboarding(), headers=auth_header(onboarded=False)
+            )
+            assert response.status_code == 200
+            return done
+
+        withdrawal.withdraw = then_the_step
+        try:
+            fake.calls.clear()
+            assert (await r.http.delete(WITHDRAW, headers=auth_header())).status_code == 202
+        finally:
+            withdrawal.withdraw = real
+        assert fake.calls[-1] == ("set_onboarded", LOCATION, USERNAME, True)
+        assert (await stored(r))["onboarded_at"] is not None
 
     live(mongo_uri, test)
 

@@ -32,7 +32,13 @@ from users.app.identity import (
 )
 from users.app.ledger import Ledger, LedgerUnavailable
 from users.app.runtime import UsersSettings
-from users.app.store import ACCOUNTS, ensure_accounts, ensure_users, new_account
+from users.app.store import (
+    ACCOUNTS,
+    NOT_BEING_DELETED,
+    ensure_accounts,
+    ensure_users,
+    new_account,
+)
 
 
 class CommandError(Exception):
@@ -163,7 +169,7 @@ async def _save_username(
 ) -> None:
     """Record the account's Cognito username: only where none is (an invitation), or in
     place of the lost pool's (`replace`, a recovery)."""
-    selector: dict[str, Any] = {"_id": uid, "location": location}
+    selector: dict[str, Any] = {"_id": uid, "location": location, **NOT_BEING_DELETED}
     if not replace:
         selector["username"] = None
     await context.db[ACCOUNTS].update_one(
@@ -206,7 +212,7 @@ async def unlock(context: Context, location: str, uid: str) -> None:
 
 async def _set_locked(context: Context, location: str, uid: str, locked: bool) -> None:
     await context.db[ACCOUNTS].update_one(
-        {"_id": uid, "location": location, "locked": not locked},
+        {"_id": uid, "location": location, "locked": not locked, **NOT_BEING_DELETED},
         {"$set": {"locked": locked}, "$inc": {"version": 1}},
     )
 

@@ -1015,7 +1015,7 @@ def _photos_of(collection: str, doc: Mapping[str, Any]) -> list[str]:
 
 
 add_export_route(
-    internal_router, service=SERVICE, collections=(CHILDREN, KID_ACTIVITY, CHILD_INTROS),
+    internal_router, service=SERVICE, collections=(CHILDREN, KID_ACTIVITY, CHILD_INTROS, withdrawals.CONSENT_WITHDRAWALS),
     ready=runtime_ready, files_of=_photos_of,
 )  # fmt: skip
 

@@ -6,6 +6,7 @@
 import type { components as UsersComponents } from './generated/users';
 import { services, unwrap } from './services';
 import { dispatchAuthExpired, isSessionEnded } from './client';
+import { ApiError } from './errors';
 import { ensureRefreshed } from './session';
 
 type UsersSchemas = UsersComponents['schemas'];
@@ -36,8 +37,16 @@ export const account = {
       await ensureRefreshed();
     } catch (err) {
       // The session ended meanwhile: the sign-in screen, as for any other call's refresh.
-      if (isSessionEnded(err)) dispatchAuthExpired();
-      throw err;
+      if (isSessionEnded(err)) {
+        dispatchAuthExpired();
+        throw err;
+      }
+      // Saved, but no new token (Amplify or the network failed): what the web's edge says
+      // for the same failure, so the step can say the answers were kept.
+      throw new ApiError(503, {
+        code: 'refresh_unavailable',
+        msg: "Couldn't refresh the session",
+      });
     }
     return done;
   },

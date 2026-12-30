@@ -307,6 +307,25 @@ def test_no_keys_and_no_answer_is_unavailable() -> None:
         asyncio.run(cache(fake).key(POOL_IN, KID))
 
 
+def test_no_keys_and_no_answer_fails_fast_until_the_retry() -> None:
+    """A task started while the JWKS can't be reached: each request answers 503 at once for
+    the retry wait, rather than every one waiting out a fetch of its own."""
+    fake, clock = Jwks(), Clock()
+    fake.status = 503
+    keys = cache(fake, clock)
+    for _ in range(3):
+        with pytest.raises(JwksUnavailable):
+            asyncio.run(keys.key(POOL_IN, KID))
+    assert len(fake.fetches) == 1
+    clock.now += 5
+    fake.status = 200
+    assert asyncio.run(keys.key(POOL_IN, KID)) is not None
+    assert len(fake.fetches) == 2
+    # Fetched: an unknown kid waits the refetch wait, not the retry.
+    assert asyncio.run(keys.key(POOL_IN, "unknown")) is None
+    assert len(fake.fetches) == 2
+
+
 def test_a_failed_refetch_keeps_the_keys_already_held() -> None:
     fake, clock = Jwks(), Clock()
     keys = cache(fake, clock)

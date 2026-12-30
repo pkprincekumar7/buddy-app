@@ -110,9 +110,12 @@ test.describe('the first-run step', () => {
     await page.getByLabel('I accept the terms of use.').check();
     await page.getByLabel('I have read the privacy notice.').check();
     await page.getByLabel("I agree to Superpower processing my child's details").check();
+    // The voice preference waits for the step: its route refuses an account before it.
+    expect(api.callsTo('GET /users/{user_id}/preferences')).toHaveLength(0);
     const refreshes = api.edge.refreshes;
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('button', { name: 'Start Your Journey' })).toBeVisible();
+    await expect.poll(() => api.callsTo('GET /users/{user_id}/preferences').length).toBe(1);
     expect(api.sent('PUT /users/me/onboarding')).toEqual([
       {
         country_code: 'IN',
@@ -200,6 +203,26 @@ test.describe('the first-run step', () => {
     expect(api.edge.signOuts).toBe(1);
   });
 
+  test('AUTH-03 a step saved while the sign-in service is out of reach says it was saved', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/Login');
+    await chooseCountry(page, 'India');
+    await page.getByLabel('First name').fill('Sarah');
+    await page.getByLabel('I am an adult').check();
+    await page.getByLabel('I accept the terms of use.').check();
+    await page.getByLabel('I have read the privacy notice.').check();
+    await page.getByLabel("I agree to Superpower processing my child's details").check();
+    // No answer at all from the edge's refresh (offline), after the save went through.
+    await page.route('**/auth/refresh', (route) => route.abort('internetdisconnected'));
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(
+      page.getByText("Saved, but we couldn't reach the sign-in service.", { exact: false }),
+    ).toBeVisible();
+    expect(api.callsTo('PUT /users/me/onboarding')).toHaveLength(1);
+  });
+
   test('AUTH-03 a session that ends as the step is saved goes to sign in', async ({
     api,
     page,
@@ -226,14 +249,23 @@ test.describe('the first-run step', () => {
     await page.goto('/Login');
     await chooseCountry(page, 'India');
     await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
-    // The consent was withdrawn elsewhere: the services refuse, and /users/me says so.
-    api.set('GET /users/me', { body: aUserAccount({ onboarded: false, consents: [] }) });
+    // The consent is withdrawn elsewhere once the page is open: the account first reads as
+    // onboarded, then the services refuse and /users/me, read again, says it no longer is.
+    let reads = 0;
+    api.set('GET /users/me', () => ({
+      body: reads++ === 0 ? aUserAccount() : aUserAccount({ onboarded: false, consents: [] }),
+    }));
     api.fail('GET /children/{id}/observations', 403, {
       code: 'onboarding_required',
       msg: 'Finish setting up your account first.',
     });
+    const refreshes = api.edge.refreshes;
     await page.goto(`/Observations/${C}`);
     await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeVisible();
+    // Brought back by the refusal (a refresh, then /users/me read again), not by the load.
+    expect(api.edge.refreshes).toBeGreaterThan(refreshes);
+    expect(api.callsTo('GET /children/{id}/observations').length).toBeGreaterThan(0);
+    expect(reads).toBeGreaterThan(1);
   });
 
   test('AUTH-03 a token still without the claim after a refresh brings the step back, filled in', async ({

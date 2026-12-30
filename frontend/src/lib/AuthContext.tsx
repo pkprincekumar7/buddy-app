@@ -14,7 +14,7 @@ import { ApiError } from '@/api/errors';
 import { queryClientInstance } from '@/lib/query-client';
 import { createPageUrl } from '@/utils';
 import { pagesConfig } from '@/pages.config';
-import { afterSignIn, isPublicAuthPath, SIGN_IN_PATH } from '@/lib/authPaths';
+import { afterSignIn, isPublicAuthPath, returnPathOf, SIGN_IN_PATH } from '@/lib/authPaths';
 import { submitSignOut, takeReturnPath } from '@/lib/signIn';
 import { authErrorMessage } from '@/lib/apiError';
 
@@ -108,7 +108,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (!isPublicAuthPath(here)) {
         void navigate(
           { pathname: SIGN_IN_PATH, search: window.location.search },
-          { replace: true, state: { from: here } },
+          { replace: true, state: { from: returnPathOf(window.location) } },
         );
       }
     };

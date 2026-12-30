@@ -173,6 +173,8 @@ export default function FirstRun() {
             consent_outdated:
               'The terms have just been updated. Please read and accept them again.',
             consents_required: 'Please accept each of the statements.',
+            refresh_unavailable:
+              "Saved, but we couldn't reach the sign-in service. Check your connection and press Continue again.",
           },
         }),
       );
