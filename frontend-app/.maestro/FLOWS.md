@@ -89,7 +89,7 @@ tagged `smoke`.
 | TRN-04 / TRN-07 | Log today counts a day and saves it once, on the current version | `transform/TRN-04-log-a-day-saved-once.yaml` | pass | pass |
 | TRN-05 | with a plan, the popup opens on the dashboard; Done for now; nothing generated | `transform/TRN-05-plan-opens-dashboard.yaml` | pass | pass |
 | REL-02 | two patterns (one un-watched first) and a span; Start tracking saves them once | `release/REL-02-watch-patterns-saved.yaml` | pass | pass |
-| ALL-06 | AI content labelled; Report, a reason, Send report sends one report | `release/ALL-06-report-ai-content.yaml` | pass | |
+| ALL-06 | AI content labelled; Report, a reason, Send report sends one report | `release/ALL-06-report-ai-content.yaml` | pass | pass |
 | CON-01 / CON-03 | the child's own wins listed; one tapped loads the card; the visit recorded once | `connect/CON-01-wins-load-the-card.yaml` | pass | pass |
 | CON-02 | WhatsApp: the card and join link, a second chat, Send names both, Done closes | `connect/CON-02-whatsapp-share.yaml` | pass | pass |
 | ACC-01 | Save waits for a change, then sends only what changed | `account/ACC-01-save-sends-only-changes.yaml` | pass | pass |
@@ -102,8 +102,8 @@ tagged `smoke`.
 | ACC-07 | Download my data fetches the export once and offers it as a `.json` file through the share sheet | `account/ACC-07-download-my-data.yaml` | | |
 | ACC-08 | withdrawing consent for the children's data asks first; Cancel sends nothing | `account/ACC-08-withdraw-cancel-sends-nothing.yaml` | pass | |
 | ACC-08 | Withdraw consent sends it once and opens the first-run step | `account/ACC-08-withdraw-child-data.yaml` | pass | |
-| ACC-12 | Withdraw permission to use AI sends it once, deletes nothing, and opens the first-run step | `account/ACC-12-withdraw-ai-processing.yaml` | pass | |
-| ACC-13 | Questions and complaints shows the contact person and the 30-day grievance period | `account/ACC-13-contact-and-grievance-period.yaml` | pass | |
+| ACC-12 | Withdraw permission to use AI sends it once, deletes nothing, and opens the first-run step | `account/ACC-12-withdraw-ai-processing.yaml` | pass | pass |
+| ACC-13 | Questions and complaints shows the contact person and the 30-day grievance period | `account/ACC-13-contact-and-grievance-period.yaml` | pass | pass |
 | ACC-10 | the email code at sign-in turns on and off (`PUT /users/me/mfa`, each sent once); Add a passkey opens managed login, which the test build hasn't, so it's checked in dev | `account/ACC-10-email-code-at-sign-in.yaml` | pass | |
 | ACC-11 | Home's prompt to add a passkey: no flow, since the test build has no managed login and never shows it (Jest: `src/__tests__/passkeyPrompt.test.tsx`; checked in dev) | — | | |
 
