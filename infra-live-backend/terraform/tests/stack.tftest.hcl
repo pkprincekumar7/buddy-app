@@ -120,7 +120,6 @@ variables {
   mongodb_connection_budget = 2805
   openai_model              = "gpt-test"
   anthropic_model           = "claude-test"
-  gemini_model              = "gemini-test"
   llm_timeout_seconds       = 60
   llm_hourly_limit          = 200
   cookie_domain             = "superpower.example.com"
@@ -355,7 +354,7 @@ run "prod_stack_wiring" {
     error_message = "A generating circle's HTTP runtime gets no LLM keys: only its worker calls an LLM."
   }
   assert {
-    condition     = [for x in jsondecode(module.service["discover-worker"].container_definitions)[0].secrets : x.name] == ["MONGODB_URI", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "INTERNAL_SIGNING_KEY"]
+    condition     = [for x in jsondecode(module.service["discover-worker"].container_definitions)[0].secrets : x.name] == ["MONGODB_URI", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "INTERNAL_SIGNING_KEY"]
     error_message = "The generating worker gets the LLM keys."
   }
   assert {

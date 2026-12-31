@@ -40,18 +40,18 @@ ARNS='{"users":"arn:aws:secretsmanager:ap-south-1:1:secret:users","grow":"arn:aw
 placeholders() {
   rm -f "$FAKE/puts"
   echo '{"MONGODB_URI":"REPLACE_ME"}' > "$FAKE/secrets/users"
-  echo '{"MONGODB_URI":"REPLACE_ME","OPENAI_API_KEY":"REPLACE_ME","ANTHROPIC_API_KEY":"REPLACE_ME","GEMINI_API_KEY":"REPLACE_ME"}' > "$FAKE/secrets/grow"
+  echo '{"MONGODB_URI":"REPLACE_ME","OPENAI_API_KEY":"REPLACE_ME","ANTHROPIC_API_KEY":"REPLACE_ME"}' > "$FAKE/secrets/grow"
   echo '{"OPENAI_API_KEY":"REPLACE_ME"}' > "$FAKE/secrets/shared"
 }
 export MONGODB_URIS='{"users":"mongodb+srv://users-user@test","grow":"mongodb+srv://grow-user@test"}'
 export OPENAI_API_KEY="fake-openai"
-unset ANTHROPIC_API_KEY GEMINI_API_KEY
+unset ANTHROPIC_API_KEY
 
 # -- first apply ---------------------------------------------------------------
 placeholders
 out=$(fill_service_secrets "$ARNS" 2>&1)
 check "users gets its own MONGODB_URI" "$(jq -c . "$FAKE/secrets/users")" '{"MONGODB_URI":"mongodb+srv://users-user@test"}'
-check "each service gets its own MONGODB_URI; an unset LLM key stays REPLACE_ME" "$(jq -c . "$FAKE/secrets/grow")" '{"MONGODB_URI":"mongodb+srv://grow-user@test","OPENAI_API_KEY":"fake-openai","ANTHROPIC_API_KEY":"REPLACE_ME","GEMINI_API_KEY":"REPLACE_ME"}'
+check "each service gets its own MONGODB_URI; an unset LLM key stays REPLACE_ME" "$(jq -c . "$FAKE/secrets/grow")" '{"MONGODB_URI":"mongodb+srv://grow-user@test","OPENAI_API_KEY":"fake-openai","ANTHROPIC_API_KEY":"REPLACE_ME"}'
 check "shared, with no database, needs no MONGODB_URI" "$(jq -c . "$FAKE/secrets/shared")" '{"OPENAI_API_KEY":"fake-openai"}'
 [[ "$out" != *fake-* && "$out" != *mongodb* ]] && ok "no value is printed" || fail "no value is printed" "$out"
 
@@ -63,21 +63,21 @@ check "a filled secret is never overwritten" "$(jq -r .MONGODB_URI "$FAKE/secret
 check "nothing is written when nothing needs it (optional LLM keys still REPLACE_ME)" "$(cat "$FAKE/puts" 2>/dev/null || echo none)" "none"
 [[ "$out" == *"users: already set"* ]] && ok "says which secrets it left alone" || fail "left-alone message" "$out"
 
-echo '{"MONGODB_URI":"REPLACE_ME","OPENAI_API_KEY":"x","ANTHROPIC_API_KEY":"y","GEMINI_API_KEY":"z"}' > "$FAKE/secrets/grow"
+echo '{"MONGODB_URI":"REPLACE_ME","OPENAI_API_KEY":"x","ANTHROPIC_API_KEY":"y"}' > "$FAKE/secrets/grow"
 fill_service_secrets "$ARNS" >/dev/null 2>&1
 check "a required key still REPLACE_ME refills that secret only" "$(sed 's/.*://' "$FAKE/puts" | paste -sd, -)" "grow"
-check "only that key is filled; the others keep their values (SEC-05)" "$(jq -c . "$FAKE/secrets/grow")" '{"MONGODB_URI":"mongodb+srv://grow-user@test","OPENAI_API_KEY":"x","ANTHROPIC_API_KEY":"y","GEMINI_API_KEY":"z"}'
+check "only that key is filled; the others keep their values (SEC-05)" "$(jq -c . "$FAKE/secrets/grow")" '{"MONGODB_URI":"mongodb+srv://grow-user@test","OPENAI_API_KEY":"x","ANTHROPIC_API_KEY":"y"}'
 
 rm -f "$FAKE/puts"
-echo '{"MONGODB_URI":"REPLACE_ME","OPENAI_API_KEY":"rotated","ANTHROPIC_API_KEY":"rotated","GEMINI_API_KEY":"rotated"}' > "$FAKE/secrets/grow"
+echo '{"MONGODB_URI":"REPLACE_ME","OPENAI_API_KEY":"rotated","ANTHROPIC_API_KEY":"rotated"}' > "$FAKE/secrets/grow"
 OPENAI_API_KEY="" fill_service_secrets "$ARNS" >/dev/null 2>&1 \
-  && check "a set key needs no value: only the REPLACE_ME one is read" "$(jq -c . "$FAKE/secrets/grow")" '{"MONGODB_URI":"mongodb+srv://grow-user@test","OPENAI_API_KEY":"rotated","ANTHROPIC_API_KEY":"rotated","GEMINI_API_KEY":"rotated"}' \
+  && check "a set key needs no value: only the REPLACE_ME one is read" "$(jq -c . "$FAKE/secrets/grow")" '{"MONGODB_URI":"mongodb+srv://grow-user@test","OPENAI_API_KEY":"rotated","ANTHROPIC_API_KEY":"rotated"}' \
   || fail "a set key needs no value"
 
 rm -f "$FAKE/puts"
-echo '{"MONGODB_URI":"mongodb+srv://grow-user@test","OPENAI_API_KEY":"x","ANTHROPIC_API_KEY":"REPLACE_ME","GEMINI_API_KEY":"z"}' > "$FAKE/secrets/grow"
+echo '{"MONGODB_URI":"mongodb+srv://grow-user@test","OPENAI_API_KEY":"x","ANTHROPIC_API_KEY":"REPLACE_ME"}' > "$FAKE/secrets/grow"
 ANTHROPIC_API_KEY="fake-anthropic" fill_service_secrets "$ARNS" >/dev/null 2>&1
-check "an optional key added later is filled, the rest kept" "$(jq -c . "$FAKE/secrets/grow")" '{"MONGODB_URI":"mongodb+srv://grow-user@test","OPENAI_API_KEY":"x","ANTHROPIC_API_KEY":"fake-anthropic","GEMINI_API_KEY":"z"}'
+check "an optional key added later is filled, the rest kept" "$(jq -c . "$FAKE/secrets/grow")" '{"MONGODB_URI":"mongodb+srv://grow-user@test","OPENAI_API_KEY":"x","ANTHROPIC_API_KEY":"fake-anthropic"}'
 
 # -- missing values -----------------------------------------------------------------
 placeholders

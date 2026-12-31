@@ -1,6 +1,6 @@
 """The LLM provider client for the generating services (docs/backend-design.md, 8, 15.5).
 
-A class a service builds once: OpenAI, Anthropic or Gemini (the first configured, unless
+A class a service builds once: OpenAI or Anthropic (the first configured, unless
 one is asked for), JSON output only, a timeout and an output-token cap on every call. Each
 call logs one structured `llm_call` line (circle, provider, model, tokens, duration,
 outcome), which the Logs Insights cost query sums. Prompts and answers are never logged.
@@ -10,7 +10,7 @@ attempts, common.generation.jobs), so SDK retries on top would multiply the call
 can make, and their cost (production-readiness review, JOB-02).
 
 A call that fails at one provider is tried at the next one configured, in PRIORITY order
-(JOB-04): an OpenAI 429 or outage no longer fails the job while Anthropic or Gemini could
+(JOB-04): an OpenAI 429 or outage no longer fails the job while Anthropic could
 answer. A provider whose call errored or timed out is then skipped for BREAKER_SECONDS (a
 circuit breaker, per task), so later calls don't wait on it; an unusable answer falls back
 too but doesn't trip it. A provider asked for by name gets no fallback.
@@ -19,18 +19,18 @@ One invoke() has one time budget, LlmConfig.timeout_seconds (LLM_TIMEOUT_SECONDS
 fallbacks included (APP-03): each provider gets what's left of it, and a hard
 asyncio.timeout ends the call there even if the SDK's own timeout (which applies per read,
 not to the whole call) hasn't. A stopping worker gets LLM_TIMEOUT_SECONDS + 30 s and the
-ALB drains for as long (infra-live-backend), so a fallback can't outlast either. Gemini
-runs on the async google-genai SDK (its client.aio), as OpenAI and Anthropic do, so a
-timed-out Gemini call is cancelled, not left running on a thread.
+ALB drains for as long (infra-live-backend), so a fallback can't outlast either. Both
+providers run on their SDKs' async clients, so a timed-out call is cancelled, not left
+running on a thread.
 
-Gemini is never used in stg or prod, where the children are real (docs/compliance.md C-04):
-every prompt carries a child's details, and the Gemini API's terms forbid services likely to
-be used by anyone under 18. LlmConfig.from_env drops its key there, so it's never called, by
-fallback or by name; dev, sbx and local keep it, with test data. Using Gemini for real
-children would need a Google Cloud agreement that allows it, and Vertex AI in place of the
-API-key client below: new code, not a setting. OpenAI's calls ask it not to store the
-completion (`store=False`); zero data retention itself is an account setting with each
-provider (C-04).
+Why only these two (docs/compliance.md C-04 and section 13): every prompt carries a child's
+details. The Gemini API's terms forbid its use in a service likely to be accessed by anyone
+under 18, so it can't be a provider here, in any environment; only a Google Cloud agreement
+that allows the use, through Vertex AI, would change that. OpenAI's and Anthropic's terms
+allow services used by minors on conditions: zero data retention for under-13 data
+(OpenAI), and Anthropic's guidelines for services serving minors. OpenAI's calls ask it not
+to store the completion (`store=False`); zero data retention itself is an account setting
+with each provider (C-04).
 
 The provider SDKs come with the `[generation]` extra; only the workers of discover, grow,
 transform and release get LLM keys.
@@ -48,10 +48,10 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from common.generation.prompts import system_message
-from common.settings_base import STRICT_ENVS, filled
+from common.settings_base import filled
 
-ProviderName = Literal["openai", "anthropic", "gemini"]
-PRIORITY: tuple[ProviderName, ...] = ("openai", "anthropic", "gemini")
+ProviderName = Literal["openai", "anthropic"]
+PRIORITY: tuple[ProviderName, ...] = ("openai", "anthropic")
 # How long a provider that failed is skipped for (JOB-04).
 BREAKER_SECONDS = 60.0
 
@@ -76,31 +76,18 @@ class LlmConfig:
     openai_model: str = "gpt-5.4-mini"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-4-6"
-    gemini_api_key: str = ""
-    gemini_model: str = "gemini-3-flash"
     timeout_seconds: float = 60.0
     max_output_tokens: int = 4096
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] = os.environ) -> LlmConfig:
         defaults = cls()
-        gemini_api_key = filled(environ.get("GEMINI_API_KEY"))
-        if gemini_api_key and environ.get("APP_ENV", "local") in STRICT_ENVS:
-            # Real children's data: not for the Gemini API (the module's docstring).
-            _logger.warning(
-                "GEMINI_API_KEY is set but unused in APP_ENV=%s: Gemini isn't cleared for "
-                "children's data (docs/compliance.md C-04)",
-                environ.get("APP_ENV"),
-            )
-            gemini_api_key = ""
         return cls(
             # A provider with no key yet is unconfigured, not one to call and fail.
             openai_api_key=filled(environ.get("OPENAI_API_KEY")),
             openai_model=environ.get("OPENAI_MODEL", defaults.openai_model),
             anthropic_api_key=filled(environ.get("ANTHROPIC_API_KEY")),
             anthropic_model=environ.get("ANTHROPIC_MODEL", defaults.anthropic_model),
-            gemini_api_key=gemini_api_key,
-            gemini_model=environ.get("GEMINI_MODEL", defaults.gemini_model),
             timeout_seconds=float(environ.get("LLM_TIMEOUT_SECONDS", defaults.timeout_seconds)),
         )
 
@@ -108,7 +95,6 @@ class LlmConfig:
         return {
             "openai": self.openai_model,
             "anthropic": self.anthropic_model,
-            "gemini": self.gemini_model,
         }[provider]
 
 
@@ -141,7 +127,6 @@ class LlmClient:
         circle: str,
         openai_client: Any = None,
         anthropic_client: Any = None,
-        gemini_client: Any = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Clients may be passed in (tests); otherwise each is built from its key, if set."""
@@ -153,7 +138,6 @@ class LlmClient:
         self._anthropic = (
             anthropic_client if anthropic_client is not None else self._build_anthropic()
         )
-        self._gemini = gemini_client if gemini_client is not None else self._build_gemini()
 
     def _build_openai(self) -> Any:
         if not self.config.openai_api_key:
@@ -169,19 +153,10 @@ class LlmClient:
 
         return anthropic.AsyncAnthropic(api_key=self.config.anthropic_api_key, max_retries=0)
 
-    def _build_gemini(self) -> Any:
-        """google-genai's async client. It retries nothing unless asked (no retry_options)."""
-        if not self.config.gemini_api_key:
-            return None
-        from google import genai
-
-        return genai.Client(api_key=self.config.gemini_api_key).aio
-
     def available(self) -> dict[ProviderName, bool]:
         return {
             "openai": self._openai is not None,
             "anthropic": self._anthropic is not None,
-            "gemini": self._gemini is not None,
         }
 
     def resolve(self, preferred: ProviderName | None = None) -> ProviderName:
@@ -195,10 +170,7 @@ class LlmClient:
         for provider in PRIORITY:
             if available[provider]:
                 return provider
-        raise LlmConfigError(
-            "no LLM provider is configured (OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY;"
-            " GEMINI_API_KEY is ignored in stg and prod)"
-        )
+        raise LlmConfigError("no LLM provider is configured (OPENAI_API_KEY or ANTHROPIC_API_KEY)")
 
     def candidates(self, preferred: ProviderName | None = None) -> list[ProviderName]:
         """The providers to try, in order: the one asked for alone, else every configured
@@ -270,7 +242,6 @@ class LlmClient:
                 result = await {
                     "openai": self._call_openai,
                     "anthropic": self._call_anthropic,
-                    "gemini": self._call_gemini,
                 }[resolved](prompt, system_message(schema), model, budget)
             outcome = "ok"
             return result
@@ -350,36 +321,8 @@ class LlmClient:
             getattr(usage, "output_tokens", None),
         )
 
-    async def _call_gemini(self, prompt: str, system: str, model: str, budget: float) -> LlmResult:
-        response = await self._gemini.models.generate_content(
-            model=model,
-            contents=prompt,
-            config={
-                "system_instruction": system,
-                "response_mime_type": "application/json",
-                "max_output_tokens": self.config.max_output_tokens,
-                # Milliseconds; _invoke_one's timeout is the hard stop.
-                "http_options": {"timeout": max(1, int(budget * 1000))},
-            },
-        )
-        candidates = getattr(response, "candidates", None) or []
-        finish = getattr(candidates[0], "finish_reason", None) if candidates else None
-        if getattr(finish, "value", finish) == "MAX_TOKENS":
-            raise LlmResponseError(_CAPPED.format(provider="gemini"))
-        usage = getattr(response, "usage_metadata", None)
-        return LlmResult(
-            _parse_json(getattr(response, "text", None), "gemini"),
-            "gemini",
-            model,
-            getattr(usage, "prompt_token_count", None),
-            getattr(usage, "candidates_token_count", None),
-        )
-
     async def aclose(self) -> None:
         for client in (self._openai, self._anthropic):
             close = getattr(client, "close", None)
             if close is not None:
                 await close()
-        close = getattr(self._gemini, "aclose", None)
-        if close is not None:
-            await close()

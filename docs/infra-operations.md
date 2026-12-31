@@ -202,7 +202,7 @@ registers a **new revision**:
 |---|---|
 | Compute | CPU, memory |
 | Plain env vars | Every service runtime: `SERVICE_NAME`, `APP_NAME`, `APP_ENV`, `AWS_REGION`, `MONGODB_DB_NAME` (= the service), `MONGODB_MAX_POOL_SIZE`, `REDIS_URL` + `REDIS_USERNAME` (its own RBAC user) + `REDIS_REPLICATION_GROUP_ID`, `INTERNAL_DNS_SUFFIX`, `INTERNAL_SIGNING_KID`, `INTERNAL_PUBLIC_KEYS`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `LOG_LEVEL`, `PUBLIC_ORIGINS` (the web app's origin, `https://<cookie_domain>`: the cross-site cookie check, AUTH-05), and the Amazon Cognito token check's `COGNITO_POOLS` (location → issuer) and `COGNITO_CLIENT_IDS`, for every location's pool (a token from a location the region doesn't serve is then refused with `403 location_not_served`, not a 401), read from the identity stack's SSM parameters (`identity.tf`). HTTP runtimes: `BEHIND_PROXY`, `HTTP_KEEP_ALIVE_SECONDS` (the ALB idle timeout + 5 s). users and its worker: `DELETION_PARTICIPANTS` (users runs account deletion, cognito-auth-plan.md 4.9), `MAIL_FROM` (the inactive-account warning's sender, cognito-auth-plan.md decision 11), `USER_POOL_IDS` (location → pool ID) and `DELETION_LEDGER_BUCKETS` (pool region → ledger bucket), from the same parameters; their task roles also get the pools' admin calls, the ledgers (put and list) and `ses:SendEmail` from `MAIL_FROM` only. Workers: their own `EVENTS_TOPIC_ARN` / `EVENTS_QUEUE_URL`. Generating services: `*_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_HOURLY_LIMIT`, `LLM_SWITCH_PARAMETER` (the generation kill switch). Children and transform (HTTP and worker): `UPLOADS_BUCKET_NAME`, `UPLOADS_URL_TTL_SECONDS`; shared: `ASSETS_BUCKET_NAME`. The collector: `AOT_CONFIG_CONTENT` |
-| Secret references | ARN pointers (not values) into the runtime's own service secret, plus `INTERNAL_SIGNING_KEY` from its SSM SecureString. Generating workers: `MONGODB_URI` + the three LLM keys (their HTTP runtimes get `MONGODB_URI` only). Shared: `OPENAI_API_KEY`. The others: `MONGODB_URI`. The collector: none |
+| Secret references | ARN pointers (not values) into the runtime's own service secret, plus `INTERNAL_SIGNING_KEY` from its SSM SecureString. Generating workers: `MONGODB_URI` + the two LLM keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) (their HTTP runtimes get `MONGODB_URI` only). Shared: `OPENAI_API_KEY`. The others: `MONGODB_URI`. The collector: none |
 | Infrastructure | log group, health check, execution/task role, network mode |
 | Image | the service's repository at `:latest` — a placeholder until the first deploy, which registers `<repo>@sha256:<digest>` (signed, CI-03); see below (the collector: the pinned `otel_collector_image`) |
 
@@ -407,7 +407,7 @@ Ed25519 key (`service_tokens.tf`).
 
 Each service has its own secret per region, `{app}/{env}/<service>-secrets`: a JSON object with
 the keys in `local.secret_keys` (`services.tf`). Every service with a database has its own
-`MONGODB_URI`. Discover, grow, transform and release also hold the three LLM keys; shared holds `OPENAI_API_KEY`.
+`MONGODB_URI`. Discover, grow, transform and release also hold the two LLM keys; shared holds `OPENAI_API_KEY`.
 A service and its worker share the secret, and each runtime's execution role can read only its
 own service's.
 
@@ -419,8 +419,8 @@ own service's.
   as it is, so manual rotations are never overwritten, and only placeholder keys need their
   GitHub value (SEC-05). A secret with nothing to fill isn't written. Nothing is written unless
   every secret that needs it can be, so a missing `MONGODB_URIS` entry leaves no secret
-  half-filled. An unset `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` stays `REPLACE_ME`: the services
-  start, but those providers are unavailable; set it in GitHub later and the next apply fills it.
+  half-filled. An unset `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` stays `REPLACE_ME`: the services
+  start, but that provider is unavailable; set it in GitHub later and the next apply fills it.
 - **Hard-deleted on destroy.** `recovery_window_in_days = 0` means `terraform destroy` deletes
   the secret immediately, with no 30-day recovery window, so a re-apply doesn't hit a name clash.
   ⚠ This is irreversible — back up the values first.

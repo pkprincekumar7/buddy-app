@@ -30,7 +30,6 @@ variables {
   cookie_domain        = "superpower.example.com"
   openai_model         = "gpt-test"
   anthropic_model      = "claude-test"
-  gemini_model         = "gemini-test"
   ops_email            = "ops@example.com"
   atlas_project_id     = "0123456789abcdef01234567"
 }

@@ -227,7 +227,7 @@ token is a 401, never routed, and only `GET /api/health` passes without one.
   AWS service traffic (ECR image pull, Secrets Manager, CloudWatch, X-Ray):
     ECS ──VPC Interface Endpoint──▶ AWS backbone (never leaves VPC)
 
-  External internet traffic (LLM API calls — OpenAI, Anthropic, Gemini):
+  External internet traffic (LLM API calls — OpenAI, Anthropic):
     ECS ──NAT Gateway──▶ internet
 
   MongoDB traffic:

@@ -30,7 +30,6 @@ variables {
   cookie_domain        = "superpower-sbx.example.com"
   openai_model         = "gpt-test"
   anthropic_model      = "claude-test"
-  gemini_model         = "gemini-test"
 }
 
 run "sbx_ap_south_1" {

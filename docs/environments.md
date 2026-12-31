@@ -270,7 +270,7 @@ Create the GitHub Environment (Settings → Environments → New environment →
 | `HOSTED_ZONE_ID` | Route 53 zone of `DOMAIN_NAME`, in the same account |
 | `ASSETS_BUCKET_NAME` | This environment's assets bucket (`us-east-1`) |
 | `SPA_BUCKET_NAME` | This environment's frontend bucket (`us-east-1`) |
-| `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `GEMINI_MODEL` | All three |
+| `OPENAI_MODEL`, `ANTHROPIC_MODEL` | Both |
 
 ### Secrets — required for every environment
 
@@ -279,7 +279,7 @@ Create the GitHub Environment (Settings → Environments → New environment →
 | `ORIGIN_VERIFY_SECRET` | Long random string with no `*` or `?` (the ALB treats them as wildcards), e.g. `openssl rand -hex 32` |
 | `ORIGIN_VERIFY_SECRET_NEXT` | **Don't create it at setup.** Optional, set only during a rotation; see [infra-operations.md](infra-operations.md#rotating-the-origin-verify-secret) |
 | `MONGODB_URIS` | JSON object, service → its own connection string (every service but shared), or, with one Atlas cluster per region, region → that object, with an entry for every backend region; see [ci-cd.md](ci-cd.md) |
-| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` | At least one; in stg and prod, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`: Gemini is never used there, so leave its key unset (the services ignore it, with a warning; [compliance.md](compliance.md) C-04) |
+| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | At least one. Not Gemini: its API terms forbid services likely to be used by under-18s, while OpenAI's and Anthropic's allow them on conditions ([compliance.md](compliance.md) C-04) |
 
 ### Required per backend region — environment **variables** (TF-01)
 

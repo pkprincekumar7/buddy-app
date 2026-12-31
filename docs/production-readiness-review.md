@@ -126,7 +126,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 | SEC-09 | 🟡 Medium | Security | CloudTrail design: per-region trails, gaps, no `SourceArn` | ⬜ Open · ⏸ Deferred |
 | APP-01 | 🟠 High | App | Client IP for rate limits | 🟡 Code done (`CloudFront-Viewer-Address`; IPv6 counted per /64); forwarding unverified in a deployed env |
 | APP-02 | 🟠 High | App | JWT key rotation (`kid`) | ✅ Done (per-environment `iss`/`aud` cover the per-env key check) |
-| APP-03 | 🟡 Medium | App | LLM call timeouts | ✅ Done — LLM calls run in worker jobs (no 504 path), SDK retries off, one time budget per call across fallbacks, Gemini on async `google-genai` |
+| APP-03 | 🟡 Medium | App | LLM call timeouts | ✅ Done — LLM calls run in worker jobs (no 504 path), SDK retries off, one time budget per call across fallbacks, async SDK clients |
 | APP-04 | 🟡 Medium | App | LLM limiter's Valkey connection | ✅ Done — Valkey retried after 30 s; `ValkeyDegraded` metric and alarm |
 | APP-05 | 🟡 Medium | App | Async Valkey calls | ✅ Done (rate limits and the login throttle count through `limits.aio`) |
 | APP-06 | 🟡 Medium | App | Worker graceful shutdown | ✅ Done (workers finish the job in hand on SIGTERM, get `llm_timeout_seconds` + 30 s to stop, and have a heartbeat health check) |
@@ -145,7 +145,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 | JOB-01 | 🟠 High | Jobs | Job lease and fencing | ✅ Done (10-min lease, `claim_id` fence) |
 | JOB-02 | 🟠 High | Jobs | Job retries and failed jobs | ✅ Done (attempts counted at claim, SDK retries off, failed-jobs alarm per circle) |
 | JOB-03 | 🟠 High | Jobs | LLM cost controls on the job path | ✅ Done (hourly limit, output caps, LLM token metrics with an hourly alarm, SSM kill switch) |
-| JOB-04 | 🟡 Medium | Jobs | LLM provider fallback | ✅ Done — next provider on a failure, per-provider breaker, Gemini on the async `google-genai` SDK |
+| JOB-04 | 🟡 Medium | Jobs | LLM provider fallback | ✅ Done — next provider on a failure, per-provider breaker (OpenAI, then Anthropic) |
 | JOB-05 | 🟡 Medium | Jobs | Job status polling and rate limits | ✅ Done (status routes 300/min; clients back off to 5 s and retry a 429) |
 | JOB-06 | 🟡 Medium | Jobs | Idempotent enqueue | ✅ Done (transactional target lock) |
 | JOB-07 | 🟢 Low | Jobs | Worker test coverage | ✅ Done (workers inside each service's 99% gate) |
@@ -475,7 +475,7 @@ It suits **dev and stg** today, and **prod in ap-south-1** once the stg checks p
 ✅ **Done.**
 - There is no synchronous LLM route: LLM calls run inside worker jobs (for example `backend/discover/app/generation.py`), so no HTTP request waits on one and there is no 504 path.
 - One `invoke()` has one budget, `LLM_TIMEOUT_SECONDS`, across every fallback provider: each provider gets what's left, and an `asyncio.timeout` ends the call there even when the SDK's per-read timeout wouldn't. SDK retries are off (JOB-02).
-- Gemini runs on the async `google-genai` client (`client.aio`, no `retry_options`), like OpenAI and Anthropic, so a timed-out call is cancelled, and a `MAX_TOKENS` stop is refused as a cut-off answer. Every service pins httpx 0.28.1 and auth pins google-auth 2.62.0, as `google-genai` needs.
+- OpenAI and Anthropic run on their SDKs' async clients, so a timed-out call is cancelled.
 - The ALB's `deregistration_delay` is `llm_timeout_seconds + 30` (`infra-live-backend/terraform/alb.tf`), and the worker's stop timeout covers the same budget (APP-06).
 
 ---
@@ -782,9 +782,9 @@ target        ≤ 70% of the tier's per-node limit   (M10 ≈ 1,500; M20 ≈ 3,0
 ### JOB-04 — LLM provider fallback 🟡
 
 **Status:** ✅ Done (`backend/common/generation/llm.py`).
-- **Fallback.** `LlmClient.invoke` tries every configured provider in `PRIORITY` order (OpenAI, Anthropic, Gemini) until one answers. Each attempt logs its own `llm_call` line with an `attempt` field (2 or more means a fallback). A provider asked for by name gets no fallback.
+- **Fallback.** `LlmClient.invoke` tries every configured provider in `PRIORITY` order (OpenAI, then Anthropic) until one answers. Each attempt logs its own `llm_call` line with an `attempt` field (2 or more means a fallback). A provider asked for by name gets no fallback.
 - **Breaker.** A provider whose call errored or timed out is skipped for `BREAKER_SECONDS` (60 s, per task). An unusable answer (empty, cut off, not JSON) falls back too but doesn't trip it. If every breaker is open, all providers are tried in order.
-- **Gemini** runs on the async `google-genai` SDK, so it uses no threads and a timed-out call is cancelled.
+- **Only OpenAI and Anthropic:** every prompt carries a child's details, and Gemini's API terms forbid services likely to be used by under-18s, while OpenAI's and Anthropic's allow them on conditions (compliance.md C-04).
 - **Tests:** an OpenAI 503 answered by Anthropic, then OpenAI skipped until the breaker closes; a bad answer falling back without tripping it; every provider failing; no fallback when one is named.
 - **Cost:** a fallback is one more LLM call for that attempt, at most one per configured provider.
 
@@ -917,7 +917,7 @@ The error is an `UnsafeSettingsError` naming every problem, not a pydantic `Vali
 **Status:** 🟡 Partial: documented; the legal steps are the owner's.
 
 **In place:**
-- **Residency matrix.** `docs/data-residency.md` lists each kind of personal data, where it's stored, which processor receives it and in which region, now and with DB-01 Stage 2. stg and prod store every user's data in ap-south-1 (India), one M10 each, served from there only (DEC-01, DEC-02), the owner's deliberate, temporary choice. What leaves India: generation prompts (the child's first name, age, pronouns, onboarding answers, personality and growth-area answers) and voice recordings to OpenAI, Anthropic or Gemini on their global endpoints; redacted WAF logs (us-east-1); backup copies if their copy region is abroad (ap-south-2 keeps them in India).
+- **Residency matrix.** `docs/data-residency.md` lists each kind of personal data, where it's stored, which processor receives it and in which region, now and with DB-01 Stage 2. stg and prod store every user's data in ap-south-1 (India), one M10 each, served from there only (DEC-01, DEC-02), the owner's deliberate, temporary choice. What leaves India: generation prompts (the child's first name, age, pronouns, onboarding answers, personality and growth-area answers) and voice recordings to OpenAI or Anthropic on their global endpoints; redacted WAF logs (us-east-1); backup copies if their copy region is abroad (ap-south-2 keeps them in India).
 - **Prompts** are built on the server from stored data (JOB-03); no endpoint accepts a client-built prompt, and no email, address or parent name is sent.
 - **Docs.** `GLOBAL_ROUTING_MONGO.md`, `GLOBAL_ROUTING_MONGO_ATLAS.md` and `docs/infra-architecture-multi-region.md` don't claim per-location residency is in effect.
 

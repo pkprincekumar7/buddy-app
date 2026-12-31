@@ -10,7 +10,7 @@ The backend is a set of services, each but `shared` with its own worker and its 
    cp .env.example .env
    ```
 
-   Set at least one LLM key (`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`). Signing in needs no key: the local stack signs in on Moto's Cognito pools (step 5). For the manual mode, also the Atlas connection strings, the bucket and the AWS profile; until they're set, use the test mode. Every variable is documented inline in `.env.example`.
+   Set at least one LLM key (`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`). Signing in needs no key: the local stack signs in on Moto's Cognito pools (step 5). For the manual mode, also the Atlas connection strings, the bucket and the AWS profile; until they're set, use the test mode. Every variable is documented inline in `.env.example`.
 
 2. Create the backend venv once (it runs the e2e scripts, the tests and the tools; the services themselves run in containers):
 

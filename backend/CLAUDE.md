@@ -232,7 +232,7 @@ A new public route is done only when all of these are:
   small `ThreadPoolExecutor` of its own through `run_in_executor`, so it can't hold up every
   other `to_thread` call. No service has any today.
 - The LLM providers use their SDKs' async clients (`AsyncOpenAI`, `AsyncAnthropic`,
-  google-genai's `client.aio`, in `common/generation/llm.py`), so they need no offload.
+  in `common/generation/llm.py`), so they need no offload.
 
 ## Logging & observability
 

@@ -172,9 +172,10 @@ jobs:
       # Validate required secrets first — pure bash, no AWS calls needed —
       # so the workflow fails with a clear message before touching AWS if any
       # secret is missing, regardless of action (plan, apply, destroy, etc.).
-      # At least one LLM key (OPENAI/ANTHROPIC/GEMINI_API_KEY; in stg and prod
-      # OPENAI or ANTHROPIC, as Gemini isn't used there) is required — the
-      # generating services refuse to start without one. A missing one
+      # At least one LLM key (OPENAI/ANTHROPIC_API_KEY) is required — the
+      # generating services refuse to start without one. Only these two:
+      # prompts carry a child's details, and Gemini's API terms forbid
+      # services likely to be used by under-18s (docs/compliance.md C-04). A missing one
       # stays REPLACE_ME in the secrets (scripts/fill-service-secrets.sh).
       # MONGODB_URIS is a JSON object, service → its own MONGODB_URI (one
       # Atlas user per service, 15.1), or, with one Atlas cluster per region
@@ -196,10 +197,8 @@ jobs:
           MONGODB_URIS:                        ${{ secrets.MONGODB_URIS }}
           OPENAI_API_KEY:                      ${{ secrets.OPENAI_API_KEY }}
           ANTHROPIC_API_KEY:                   ${{ secrets.ANTHROPIC_API_KEY }}
-          GEMINI_API_KEY:                      ${{ secrets.GEMINI_API_KEY }}
           OPENAI_MODEL:                        ${{ vars.OPENAI_MODEL }}
           ANTHROPIC_MODEL:                     ${{ vars.ANTHROPIC_MODEL }}
-          GEMINI_MODEL:                        ${{ vars.GEMINI_MODEL }}
           ORIGIN_VERIFY_SECRET:                ${{ secrets.ORIGIN_VERIFY_SECRET }}
           ATLAS_PROJECT_ID:                    ${{ vars.ATLAS_PROJECT_ID }}
           MONGODB_ATLAS_PUBLIC_KEY:            ${{ secrets.MONGODB_ATLAS_PUBLIC_KEY }}
@@ -216,16 +215,9 @@ jobs:
           [[ -z "$HOSTED_ZONE_ID"                 ]] && missing+=("HOSTED_ZONE_ID (variable)")
           [[ -z "$ASSETS_BUCKET_NAME"             ]] && missing+=("ASSETS_BUCKET_NAME (variable)")
           [[ -z "$MONGODB_URIS"                   ]] && missing+=("MONGODB_URIS")
-          # stg and prod never call Gemini (children's data, docs/compliance.md C-04), so
-          # there its key doesn't count.
-          if [[ "$ENVIRONMENT" == stg || "$ENVIRONMENT" == prod ]]; then
-            [[ -z "$OPENAI_API_KEY$ANTHROPIC_API_KEY" ]] && missing+=("one of OPENAI_API_KEY/ANTHROPIC_API_KEY (Gemini isn't used in ${ENVIRONMENT})")
-          else
-            [[ -z "$OPENAI_API_KEY$ANTHROPIC_API_KEY$GEMINI_API_KEY" ]] && missing+=("one of OPENAI_API_KEY/ANTHROPIC_API_KEY/GEMINI_API_KEY")
-          fi
+          [[ -z "$OPENAI_API_KEY$ANTHROPIC_API_KEY" ]] && missing+=("one of OPENAI_API_KEY/ANTHROPIC_API_KEY")
           [[ -z "$OPENAI_MODEL"                   ]] && missing+=("OPENAI_MODEL (variable)")
           [[ -z "$ANTHROPIC_MODEL"                ]] && missing+=("ANTHROPIC_MODEL (variable)")
-          [[ -z "$GEMINI_MODEL"                   ]] && missing+=("GEMINI_MODEL (variable)")
           [[ -z "$ORIGIN_VERIFY_SECRET"           ]] && missing+=("ORIGIN_VERIFY_SECRET")
           # The Atlas PrivateLink endpoint (stg, prod; DEC-02) needs a project API key.
           if [[ -n "$ATLAS_PROJECT_ID" ]]; then
@@ -332,7 +324,7 @@ jobs:
 
       # -------------------------------------------------------------------------
       # Export AI model identifiers from GitHub environment variables.
-      # All three are required (validated above) — model names are non-sensitive
+      # Both are required (validated above) — model names are non-sensitive
       # config that may differ per environment, so they live as variables rather
       # than tfvars to allow changes without a code commit.
       # -------------------------------------------------------------------------
@@ -340,12 +332,10 @@ jobs:
         env:
           OPENAI_MODEL:    ${{ vars.OPENAI_MODEL }}
           ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
-          GEMINI_MODEL:    ${{ vars.GEMINI_MODEL }}
         run: |
           {
             echo "TF_VAR_openai_model=$OPENAI_MODEL"
             echo "TF_VAR_anthropic_model=$ANTHROPIC_MODEL"
-            echo "TF_VAR_gemini_model=$GEMINI_MODEL"
           } >> "$GITHUB_ENV"
 
       # -------------------------------------------------------------------------
@@ -528,7 +518,6 @@ jobs:
           MONGODB_URIS:      ${{ secrets.MONGODB_URIS }}
           OPENAI_API_KEY:    ${{ secrets.OPENAI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GEMINI_API_KEY:    ${{ secrets.GEMINI_API_KEY }}
           REGION:            ${{ matrix.aws_region }}
         run: |
           source ../../scripts/fill-service-secrets.sh

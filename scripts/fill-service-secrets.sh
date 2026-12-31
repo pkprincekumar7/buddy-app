@@ -19,7 +19,7 @@
 #                      phase 5), each region's secrets then getting that region's URIs
 #   REGION             the region being applied (falls back to AWS_REGION); read only when
 #                      MONGODB_URIS is keyed by region
-#   OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY
+#   OPENAI_API_KEY, ANTHROPIC_API_KEY
 #                      generating services and shared; an unset one stays REPLACE_ME
 # The keys come from the secret itself, so a key added in secrets.tf needs a case
 # in value_for and nothing else. Values are never printed.
@@ -60,7 +60,7 @@ value_for() {
         || { echo "ERROR: MONGODB_URIS has no entry for '$service'$where (a JSON object, service → its MONGODB_URI)." >&2; return 1; } ;;
     # May stay REPLACE_ME: each service needs at least one LLM key, which the
     # workflow checks before apply, not every one.
-    OPENAI_API_KEY | ANTHROPIC_API_KEY | GEMINI_API_KEY)
+    OPENAI_API_KEY | ANTHROPIC_API_KEY)
       printf '%s' "${!key:-REPLACE_ME}" ;;
     *)
       echo "ERROR: $service's secret has a key this script doesn't know: $key. Add it to value_for in scripts/fill-service-secrets.sh." >&2

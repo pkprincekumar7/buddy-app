@@ -106,7 +106,6 @@ locals {
   llm_environment = [
     { name = "OPENAI_MODEL", value = var.openai_model },
     { name = "ANTHROPIC_MODEL", value = var.anthropic_model },
-    { name = "GEMINI_MODEL", value = var.gemini_model },
     { name = "LLM_TIMEOUT_SECONDS", value = tostring(var.llm_timeout_seconds) },
     { name = "LLM_HOURLY_LIMIT", value = tostring(var.llm_hourly_limit) },
     # The kill switch (generation_switch.tf).
@@ -155,13 +154,13 @@ locals {
     users      = ["MONGODB_URI"]
     children   = ["MONGODB_URI"]
     onboarding = ["MONGODB_URI"]
-    discover   = ["MONGODB_URI", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"]
-    grow       = ["MONGODB_URI", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"]
-    transform  = ["MONGODB_URI", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"]
-    release    = ["MONGODB_URI", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"]
+    discover   = ["MONGODB_URI", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
+    grow       = ["MONGODB_URI", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
+    transform  = ["MONGODB_URI", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
+    release    = ["MONGODB_URI", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
     shared     = ["OPENAI_API_KEY"]
   }
-  llm_keys = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"]
+  llm_keys = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
 
   runtime_secret_keys = {
     for k, r in local.runtime_kinds : k => (

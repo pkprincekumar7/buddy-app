@@ -413,8 +413,7 @@ After the first sign-in, before any other screen, the app asks for:
 - confirmation that they're an adult and the child's parent or guardian;
 - acceptance of the terms, the privacy notice and the processing of the child's data;
 - on a second screen, the permission to use AI (`ai_processing`, added 2026-12-31 for
-  `docs/compliance.md` C-05): it names OpenAI and Anthropic (Gemini is never used in stg or
-  prod, C-04) and what each gets, and its button is the permission (no tick box). Its list is `frontend/src/lib/aiProcessing.ts`.
+  `docs/compliance.md` C-05): it names OpenAI and Anthropic, the app's only providers (Gemini's terms forbid a service used by minors, C-04), and what each gets, and its button is the permission (no tick box). Its list is `frontend/src/lib/aiProcessing.ts`.
 
 The `users` service stores `country_code`, `adult_confirmed_at` and
 `consents: [{type: "terms" | "privacy" | "child_data" | "ai_processing", version, accepted_at}]` in the user's region.

@@ -30,7 +30,6 @@ variables {
   cookie_domain        = "superpower-dev.example.com"
   openai_model         = "gpt-test"
   anthropic_model      = "claude-test"
-  gemini_model         = "gemini-test"
 }
 
 run "dev_ap_south_1" {

@@ -284,10 +284,6 @@ variable "anthropic_model" {
   type = string
 }
 
-variable "gemini_model" {
-  type = string
-}
-
 variable "llm_timeout_seconds" {
   type = number
 

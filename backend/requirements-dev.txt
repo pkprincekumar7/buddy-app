@@ -7,7 +7,6 @@ anthropic==2.22.0
 boto3==1.45.3
 cryptography==51.0.1
 fastapi==0.168.3
-google-genai==3.11.1
 httpx==0.29.0
 jsonschema==4.26.0
 limits==5.8.0
@@ -38,9 +37,9 @@ uvicorn[standard]==0.58.0
 # common/routers.py walks).
 # urllib3: GHSA-qccp-gfcp-xxvc + GHSA-mf9v-mfxr-j63j (redirect header leak, Brotli
 # decompression bomb), CVE-2026-97687 (HTTPS proxy TLS config override), CVE-2026-97689 (chunk
-# parser memory DoS). Pulled in by the openai / anthropic / google-genai SDKs.
+# parser memory DoS). Pulled in by the openai and anthropic SDKs.
 # requests: GHSA-gc5v-m9x4-r6x2 (predictable temp file in extract_zipped_paths). Not exploitable
-# via current code paths; pinned for defence in depth. Pulled in by google-genai.
+# via current code paths; pinned for defence in depth. Pulled in by the OTLP exporter.
 #
 # ---- disputed / no-fix advisories ----------------------------------------------
 # PyJWT PYSEC-2025-183: "weak encryption", DISPUTED by the PyJWT maintainers. The finding is

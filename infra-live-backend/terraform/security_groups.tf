@@ -13,7 +13,7 @@
 
 #trivy:ignore:AVD-AWS-0104
 resource "aws_security_group" "service" {
-  #checkov:skip=CKV_AWS_382:Unrestricted egress required — tasks need outbound to LLM APIs (OpenAI/Anthropic/Gemini) and MongoDB Atlas on arbitrary ports via NAT
+  #checkov:skip=CKV_AWS_382:Unrestricted egress required — tasks need outbound to LLM APIs (OpenAI/Anthropic) and MongoDB Atlas on arbitrary ports via NAT
   #checkov:skip=CKV2_AWS_5:Attached to each ECS service via module.service[*]'s security_group_ids (and to Redis/endpoint rules); checkov's graph check doesn't follow module inputs — tests/stack.tftest.hcl asserts the attachment
   for_each = local.services
 
