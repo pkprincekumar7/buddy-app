@@ -128,7 +128,7 @@ services:
   # blocks valkey/valkey, set VALKEY_IMAGE=redis:7-alpine in .env: same protocol for what the
   # services use (GET/SET with expiry, Lua, SET NX, ACL users).
   valkey:
-    image: ${VALKEY_IMAGE:-valkey/valkey:8.0.14-alpine@sha256:2709923c2c861ce9a19198b55af0c702b57652484d33ffd3e51769d12b7090ef}
+    image: ${VALKEY_IMAGE:-valkey/valkey:8.0.14-alpine@sha256:7b26010f29512ef45b2b99dffe25714d79a9db2e47337b87e2243faef6b5f286}
     restart: unless-stopped
     networks:
       - superpower_net
