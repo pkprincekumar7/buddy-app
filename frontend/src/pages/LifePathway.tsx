@@ -40,6 +40,7 @@ import {
 import type { Milestone } from '@/lib/lifePathwayData';
 import type { TransformArea } from '@/api/transform';
 import { ApiError } from '@/api/errors';
+import AiNotice from '@/components/shared/AiNotice';
 
 /**
  * Multiplies a design-time pixel value by `--lp-type-scale` — 1 on phones, 1.2
@@ -643,6 +644,13 @@ export default function LifePathway() {
                   >
                     {superpowerLead} {t(COPY.superpowerTail)}
                   </div>
+                  {childId && summaryText.length > 0 && (
+                    <AiNotice
+                      childId={childId}
+                      section="personality_profile"
+                      className="relative mt-2"
+                    />
+                  )}
                   {traits.length > 0 && (
                     <div
                       style={{
@@ -1322,6 +1330,15 @@ export default function LifePathway() {
                           </div>
                         </div>
                       </div>
+                      {childId && generated && (
+                        <AiNotice
+                          childId={childId}
+                          section="life_pathway"
+                          areaId={selectedArea?.id ?? null}
+                          item={String(milestoneIdx)}
+                          className="mt-3"
+                        />
+                      )}
                     </div>
                   )}
                 </div>
@@ -1698,6 +1715,14 @@ export default function LifePathway() {
                   >
                     {t(MONTHS[monthIdx]?.end ?? '')}
                   </div>
+                  {childId && areaOptions.length > 0 && (
+                    <AiNotice
+                      childId={childId}
+                      section="ninety_day_moves"
+                      item={String(monthIdx)}
+                      className="mt-3"
+                    />
+                  )}
                 </div>
               </section>
 

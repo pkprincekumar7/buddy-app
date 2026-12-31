@@ -1,7 +1,8 @@
 # AUTH-03: a first sign-in opens the first-run step (the account not onboarded). Its country
 # list holds only the signed-in location's countries; Continue asks for each statement, then
-# sends the step as entered, refreshes the session once (the token's onboarded claim) and opens
-# Home, ready for a first child.
+# the AI permission on its own screen (docs/compliance.md C-05); Allow and continue sends the
+# step as entered, refreshes the session once (the token's onboarded claim) and opens Home,
+# ready for a first child.
 appId: com.superpowerapp
 ---
 - runFlow:
@@ -40,6 +41,14 @@ appId: com.superpowerapp
 - tapOn: I agree to Superpower processing my child's details to give me its guidance\.
 - tapOn: Continue
 - extendedWaitUntil:
+    visible: Allow Superpower to use AI
+    timeout: 30000
+- scrollUntilVisible:
+    element: Allow and continue
+    direction: DOWN
+    timeout: 60000
+- tapOn: Allow and continue
+- extendedWaitUntil:
     visible: Start Your Journey
     timeout: 30000
 - runScript:
@@ -47,7 +56,7 @@ appId: com.superpowerapp
     env:
       ACTION: sent
       ROUTE: PUT /users/me/onboarding
-      EXPECTED: '[{"country_code":"IN","first_name":"Test","middle_name":null,"last_name":null,"address_line_one":null,"address_line_two":null,"address_line_three":null,"adult_and_guardian":true,"consents":[{"type":"terms","version":"2026-12-28"},{"type":"privacy","version":"2026-12-28"},{"type":"child_data","version":"2026-12-28"}]}]'
+      EXPECTED: '[{"country_code":"IN","first_name":"Test","middle_name":null,"last_name":null,"address_line_one":null,"address_line_two":null,"address_line_three":null,"adult_and_guardian":true,"consents":[{"type":"terms","version":"2026-12-28"},{"type":"privacy","version":"2026-12-28"},{"type":"child_data","version":"2026-12-28"},{"type":"ai_processing","version":"2026-12-31"}]}]'
 - runScript:
     file: ../../scripts/stand-in.js
     env:

@@ -176,7 +176,7 @@ mongosh "mongodb://localhost:27017/?directConnection=true"
 | Database | Collections |
 |---|---|
 | `users` | `accounts` (the account record: email, Cognito username, lock, consents, a deletion in progress), `users` (profiles) |
-| `children` | `children`, `pending_uploads`, `child_intros` |
+| `children` | `children`, `pending_uploads`, `child_intros`, `ai_reports` |
 | `onboarding` | `conversations`, `child_access` |
 | `discover` | `personalities`, `jobs`, `child_access`, copied inputs |
 | `grow` | `growth_areas`, `jobs`, `child_access`, `world_runs`, copied inputs |

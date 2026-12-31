@@ -34,6 +34,7 @@ from pymongo.asynchronous.client_session import AsyncClientSession
 from children.app import kids, withdrawals
 from children.app.intros import CHILD_INTROS
 from children.app.kids import KID_ACTIVITY
+from children.app.reports import AI_REPORTS
 from children.app.runtime import SERVICE, Runtime
 from children.app.store import CHILDREN, snapshot
 from common import upload_tracking
@@ -206,6 +207,10 @@ async def _forget_child(
     await runtime.db[CHILD_INTROS].delete_one(
         {"_id": doc["_id"], "location": doc["location"]}, session=session
     )
+    # And the parent's reports of their AI content (children/app/reports.py).
+    await runtime.db[AI_REPORTS].delete_many(
+        {"child_id": doc["_id"], "location": doc["location"]}, session=session
+    )
     # Its earlier snapshots (names, progress) go with it; child.deleted stays.
     await delete_child_events(
         runtime.db, location=doc["location"], child_id=doc["_id"], session=session
@@ -377,6 +382,7 @@ async def delete_user(runtime: Runtime, received: ReceivedEvent) -> int:
         await runtime.db[CHILDREN].delete_many(selector, session=session)
         await runtime.db[KID_ACTIVITY].delete_many(selector, session=session)
         await runtime.db[CHILD_INTROS].delete_many(selector, session=session)
+        await runtime.db[AI_REPORTS].delete_many(selector, session=session)
         await runtime.db[withdrawals.CONSENT_WITHDRAWALS].delete_one(
             {"_id": user_id, "location": location}, session=session
         )

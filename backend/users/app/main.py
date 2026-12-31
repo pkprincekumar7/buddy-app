@@ -461,7 +461,7 @@ async def _cognito[T](call: Awaitable[T]) -> T:
 class Consent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal["terms", "privacy", "child_data"]
+    type: Literal["terms", "privacy", "child_data", "ai_processing"]
     version: str = Field(min_length=1, max_length=32)
 
 
@@ -869,13 +869,37 @@ async def export_me(
 async def withdraw_child_data(
     request: Request, runtime: Ready, caller: SignedInBeforeOnboarding
 ) -> Response:
+    await _withdraw(request, runtime, caller, withdrawal.CHILD_DATA)
+    return Response(status_code=202)
+
+
+@router.delete(
+    "/me/consents/ai_processing",
+    status_code=202,
+    tags=["account"],
+    description="Withdraw your permission to send your children's details and voice to the "
+    "AI providers (docs/compliance.md C-05). Nothing is deleted, but every AI feature stops: "
+    "you're back at the first-run step within 5 minutes, at your next token refresh, and "
+    "giving permission again is that step again. Safe to repeat. Allowed before the first-run "
+    "step.",
+    dependencies=[Depends(per_user("5/hour"))],
+)
+async def withdraw_ai_processing(
+    request: Request, runtime: Ready, caller: SignedInBeforeOnboarding
+) -> Response:
+    await _withdraw(request, runtime, caller, withdrawal.AI_PROCESSING)
+    return Response(status_code=202)
+
+
+async def _withdraw(request: Request, runtime: Runtime, caller: Caller, consent: str) -> None:
+    """Either withdrawal (withdrawal.py): the attribute, the record, then the attribute again."""
     identity = _identity(runtime, caller)
     account = await _account(runtime, caller)
     username = await _username(runtime, identity, caller, account, _token(request))
     # Cognito first: a token issued from now on lacks `onboarded`, so if the record below
     # fails, the parent is only asked to consent again (withdrawal.py).
     await _cognito(identity.set_onboarded(caller.location, username, False))
-    await withdrawal.withdraw(runtime, account, datetime.now(UTC))
+    await withdrawal.withdraw(runtime, account, datetime.now(UTC), consent)
     # Again after the record, as the record now is: a first-run step at the same time may
     # have set the attribute between the two writes (put it back to false), or finished
     # after this withdrawal cleared the record (leave its true; put_onboarding reads the
@@ -885,7 +909,6 @@ async def withdraw_child_data(
     )
     onboarded = current is not None and current.get("onboarded_at") is not None
     await _cognito(identity.set_onboarded(caller.location, username, onboarded))
-    return Response(status_code=202)
 
 
 @router.delete(

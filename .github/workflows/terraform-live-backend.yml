@@ -172,8 +172,9 @@ jobs:
       # Validate required secrets first — pure bash, no AWS calls needed —
       # so the workflow fails with a clear message before touching AWS if any
       # secret is missing, regardless of action (plan, apply, destroy, etc.).
-      # At least one LLM key (OPENAI/ANTHROPIC/GEMINI_API_KEY) is required —
-      # the generating services refuse to start without one. A missing one
+      # At least one LLM key (OPENAI/ANTHROPIC/GEMINI_API_KEY; in stg and prod
+      # OPENAI or ANTHROPIC, as Gemini isn't used there) is required — the
+      # generating services refuse to start without one. A missing one
       # stays REPLACE_ME in the secrets (scripts/fill-service-secrets.sh).
       # MONGODB_URIS is a JSON object, service → its own MONGODB_URI (one
       # Atlas user per service, 15.1), or, with one Atlas cluster per region
@@ -215,7 +216,13 @@ jobs:
           [[ -z "$HOSTED_ZONE_ID"                 ]] && missing+=("HOSTED_ZONE_ID (variable)")
           [[ -z "$ASSETS_BUCKET_NAME"             ]] && missing+=("ASSETS_BUCKET_NAME (variable)")
           [[ -z "$MONGODB_URIS"                   ]] && missing+=("MONGODB_URIS")
-          [[ -z "$OPENAI_API_KEY$ANTHROPIC_API_KEY$GEMINI_API_KEY" ]] && missing+=("one of OPENAI_API_KEY/ANTHROPIC_API_KEY/GEMINI_API_KEY")
+          # stg and prod never call Gemini (children's data, docs/compliance.md C-04), so
+          # there its key doesn't count.
+          if [[ "$ENVIRONMENT" == stg || "$ENVIRONMENT" == prod ]]; then
+            [[ -z "$OPENAI_API_KEY$ANTHROPIC_API_KEY" ]] && missing+=("one of OPENAI_API_KEY/ANTHROPIC_API_KEY (Gemini isn't used in ${ENVIRONMENT})")
+          else
+            [[ -z "$OPENAI_API_KEY$ANTHROPIC_API_KEY$GEMINI_API_KEY" ]] && missing+=("one of OPENAI_API_KEY/ANTHROPIC_API_KEY/GEMINI_API_KEY")
+          fi
           [[ -z "$OPENAI_MODEL"                   ]] && missing+=("OPENAI_MODEL (variable)")
           [[ -z "$ANTHROPIC_MODEL"                ]] && missing+=("ANTHROPIC_MODEL (variable)")
           [[ -z "$GEMINI_MODEL"                   ]] && missing+=("GEMINI_MODEL (variable)")

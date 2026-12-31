@@ -1,5 +1,6 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Linking } from 'react-native';
 import {
   act,
   fireEvent,
@@ -9,6 +10,7 @@ import {
 } from '@testing-library/react-native';
 import { ApiError } from '@/api/errors';
 import CheckRow from '@/components/account/CheckRow';
+import ContactSection from '@/components/account/ContactSection';
 import DataSection from '@/components/account/DataSection';
 import DeleteAccountSection from '@/components/account/DeleteAccountSection';
 import EmailSection from '@/components/account/EmailSection';
@@ -22,6 +24,7 @@ const mockAccount = {
   email: { change: jest.fn(), verify: jest.fn() },
   export: jest.fn(),
   withdrawChildData: jest.fn(),
+  withdrawAiProcessing: jest.fn(),
   deleteAccount: jest.fn(),
   mfa: { get: jest.fn(), setEmail: jest.fn() },
 };
@@ -73,6 +76,7 @@ beforeEach(() => {
   });
   mockShareAsync.mockReset().mockResolvedValue(undefined);
   mockAccount.withdrawChildData.mockReset().mockResolvedValue(undefined);
+  mockAccount.withdrawAiProcessing.mockReset().mockResolvedValue(undefined);
   mockAccount.deleteAccount.mockReset().mockResolvedValue(undefined);
   mockLogout.mockReset().mockResolvedValue(undefined);
   mockAccount.mfa.get.mockReset().mockResolvedValue({ email: false });
@@ -217,6 +221,29 @@ describe('your data', () => {
     expect(screen.getByText('Withdraw consent?')).toBeTruthy();
     fireEvent.press(screen.getByText('Cancel'));
   });
+
+  it('withdraws the AI permission after confirming, deleting nothing', async () => {
+    const onWithdrawn = jest.fn().mockResolvedValue(undefined);
+    render(<DataSection onWithdrawn={onWithdrawn} />);
+    press('Withdraw permission to use AI');
+    expect(screen.getByText('Withdraw permission to use AI?')).toBeTruthy();
+    await act(async () =>
+      fireEvent.press(screen.getByText('Withdraw permission')),
+    );
+    expect(mockAccount.withdrawAiProcessing).toHaveBeenCalled();
+    expect(mockAccount.withdrawChildData).not.toHaveBeenCalled();
+    expect(mockToast.success).toHaveBeenCalledWith(
+      'Permission withdrawn. Nothing more is sent to AI.',
+    );
+    await waitFor(() => expect(onWithdrawn).toHaveBeenCalled());
+  });
+
+  it('sends nothing when the AI withdrawal is cancelled', () => {
+    render(<DataSection onWithdrawn={jest.fn()} />);
+    press('Withdraw permission to use AI');
+    fireEvent.press(screen.getByText('Cancel'));
+    expect(mockAccount.withdrawAiProcessing).not.toHaveBeenCalled();
+  });
 });
 
 describe('your data, before the first-run step', () => {
@@ -226,6 +253,7 @@ describe('your data, before the first-run step', () => {
     expect(
       screen.queryByLabelText("Withdraw consent for my children's data"),
     ).toBeNull();
+    expect(screen.queryByLabelText('Withdraw permission to use AI')).toBeNull();
   });
 });
 
@@ -379,5 +407,34 @@ describe('sign-in and security', () => {
     expect(toggle().props.disabled).toBe(true);
     await act(async () => press('Try again'));
     await waitFor(() => expect(toggle().props.disabled).toBeFalsy());
+  });
+});
+
+describe('ContactSection', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('names who to write to and how soon they answer', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    render(<ContactSection />);
+    expect(screen.getByText(/our Grievance Officer at/)).toBeTruthy();
+    expect(screen.getByText(/We answer within 30 days/)).toBeTruthy();
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText('Email grievance@example.com')),
+    );
+    expect(open).toHaveBeenCalledWith('mailto:grievance@example.com');
+  });
+
+  it('without a mail app, shows the address to write to', async () => {
+    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no app'));
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    render(<ContactSection />);
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText('Email grievance@example.com')),
+    );
+    await waitFor(() =>
+      expect(mockToast.error).toHaveBeenCalledWith(
+        "Couldn't open your mail app. Write to grievance@example.com.",
+      ),
+    );
   });
 });

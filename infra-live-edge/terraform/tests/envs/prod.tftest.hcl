@@ -65,8 +65,12 @@ run "prod_ap_south_1" {
   }
 
   assert {
-    condition     = length(aws_cloudwatch_log_delivery.cloudfront) == 1 && aws_lambda_function.log_retention.environment[0].variables["RETENTION_DAYS"] == "90"
+    condition     = length(aws_cloudwatch_log_delivery.cloudfront) == 1 && aws_lambda_function.log_retention.environment[0].variables["RETENTION_DAYS"] == "365"
     error_message = "prod: CloudFront access logs on (OBS-01 fix 2); the log-retention sweeper uses the environment's retention (fix 7)."
+  }
+  assert {
+    condition     = alltrue([for r in aws_s3_bucket_lifecycle_configuration.global_logging[0].rule : one(r.expiration).days == 365 if length(r.expiration) > 0])
+    error_message = "prod keeps its WAF and CloudFront logs a year (CERT-In, the DPDP Rules: docs/compliance.md C-30)."
   }
   assert {
     condition     = local.fqdn == "superpower.example.com" && jsonencode(distinct(values(local.location_to_region))) == jsonencode(["ap-south-1"])

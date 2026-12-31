@@ -143,17 +143,6 @@ variable "enable_security_hub" {
   }
 }
 
-variable "enable_audit_manager" {
-  description = "With enable_security_hub: registers the account with AWS Audit Manager in this region (compliance.tf); the SOC 2 and GDPR assessments are made by hand. true in prod only."
-  type        = bool
-  default     = false
-
-  validation {
-    condition     = !var.enable_audit_manager || var.enable_security_hub
-    error_message = "enable_audit_manager needs enable_security_hub: Audit Manager's evidence comes from Config and Security Hub."
-  }
-}
-
 variable "enable_alarms" {
   description = "Email ops_email when the Pre token generation trigger errors or is throttled (alarms.tf, docs/cognito-auth-plan.md section 10): it runs on every token, so either stops sign-ins and refreshes in this region. true in stg and prod, false in local, dev and sbx."
   type        = bool

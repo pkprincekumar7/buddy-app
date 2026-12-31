@@ -37,7 +37,9 @@ SCHEMA_VERSION = 1
 ACCOUNT_SCHEMA_VERSION = 1
 
 EMAIL_MAX = 254
-CONSENT_TYPES: tuple[str, ...] = ("terms", "privacy", "child_data")
+# ai_processing: permission to send the child's details and voice to the AI providers
+# (docs/compliance.md C-05; Apple 5.1.2(i)).
+CONSENT_TYPES: tuple[str, ...] = ("terms", "privacy", "child_data", "ai_processing")
 
 NAME_MAX = 100
 ADDRESS_MAX = 200

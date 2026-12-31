@@ -20,6 +20,7 @@ import {
 import { fillTemplate } from '@/lib/growthAreaData';
 import { useUnmountSignal } from '@/hooks/useUnmountSignal';
 import RecentMoods from '@/components/observations/RecentMoods';
+import AiNotice from '@/components/shared/AiNotice';
 
 /**
  * Multiplies a design-time pixel value by `--obs-type-scale` — 1 on phones, 1.2
@@ -785,6 +786,9 @@ export default function Observations() {
                         gap: 14,
                       }}
                     >
+                      {childId && (
+                        <AiNotice childId={childId} section="observations" item={obs.id} />
+                      )}
                       <div
                         style={{
                           display: 'flex',

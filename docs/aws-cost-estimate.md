@@ -35,7 +35,7 @@
 | CloudWatch: basic / all alarms, dashboard, ops email | off / off, off, off | off / off, off, off | on / on, off, on | on / on, on, on | `enable_basic_alarms`, `enable_all_alarms`, `enable_dashboard`, `enable_ops_email` |
 | Container Insights | off | off | off | on | `enable_container_insights` |
 | API health canary (Synthetics, every 5 min, per region) / CloudFront access logs | off / off | off / off | on / off | on / on | `enable_api_canary` (backend), `enable_cloudfront_logging` (edge) |
-| Log retention | 7 d | 7 d | 30 d | 90 d | `log_retention_days` |
+| Log retention | 7 d | 7 d | 30 d | 365 d (CERT-In and the DPDP Rules, `docs/compliance.md` C-30) | `log_retention_days` |
 | GuardDuty (backend region / edge us-east-1) | off / off | off / off | on / on | on / on | `enable_guardduty` (backend, edge tfvars) |
 | CloudTrail (backend regional trail / edge us-east-1 trail) | off / off | off / off | on / off | on / on | `enable_cloudtrail` (backend, edge tfvars) |
 | VPC flow logs (S3, Parquet) | off | off | off | on | `enable_vpc_flow_logs` (backend tfvars, L10) |
@@ -173,7 +173,7 @@ Prices (✓): $5.00/WebACL/month + $1.00/rule/month + $1.00/managed rule group/m
 
 The WebACL is attached to CloudFront, so **every request is inspected** (500 req/MAU).
 
-WAF logging (prod only, `enable_waf_logging`): delivered through **Kinesis Data Firehose in us-east-1** (CloudFront WAFs log there), Direct PUT, **$0.029/GB with each record billed as at least 5 KB** (✓). A WAF log record is about 1–2 KB, so billing is effectively 5 KB per record. The logging filter (`waf_logging.tf`) **keeps only requests a rule blocked or counted** and drops the rest. The table assumes 1% of requests are kept; the real share isn't known. Logs are written GZIP-compressed to the global logging bucket, which expires them after 90 days (`waf_log_retention_days`). That S3 storage isn't included here.
+WAF logging (prod only, `enable_waf_logging`): delivered through **Kinesis Data Firehose in us-east-1** (CloudFront WAFs log there), Direct PUT, **$0.029/GB with each record billed as at least 5 KB** (✓). A WAF log record is about 1–2 KB, so billing is effectively 5 KB per record. The logging filter (`waf_logging.tf`) **keeps only requests a rule blocked or counted** and drops the rest. The table assumes 1% of requests are kept; the real share isn't known. Logs are written GZIP-compressed to the global logging bucket, which expires them after 365 days in prod (`waf_log_retention_days`). That S3 storage isn't included here.
 
 | Resource | dev | sbx | stg | prod (1K) | prod (10K) | prod (100K) | prod (1M) | prod (10M) | prod (100M) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -271,20 +271,20 @@ That's $123.60/month per region in prod, plus a little log ingestion for its per
 | Resource | dev | sbx | stg | prod (1K) | prod (10K) | prod (100K) | prod (1M) | prod (10M) | prod (100M) |
 |---|---|---|---|---|---|---|---|---|---|
 | Log ingestion (175 KB/MAU; 5 GB free) | $0 | $0 | $0 | $0 | $0 | $8 | $114 | $1,169 | $11,722 |
-| Log storage (prod: 90-day retention, upper bound) | $0 | $0 | $0 | $0 | $0 | $2 | $16 | $158 | $1,575 |
+| Log storage (prod: 365-day retention, upper bound) | $0 | $0 | $0 | $0 | $0 | $6 | $63 | $630 | $6,300 |
 | Alarms (75 / 75 / 237 / 242 alarm metrics, less 10 free) | $7 | $7 | $23 | $23 | $23 | $23 | $23 | $23 | $23 |
 | Custom metrics (29 / 29 / 41 / 41, less 10 free) | $6 | $6 | $9 | $9 | $9 | $9 | $9 | $9 | $9 |
 | Dashboard (prod only, one per region) | $0 | $0 | $0 | $3 | $3 | $3 | $3 | $3 | $3 |
 | Container Insights (~412 metrics; prod only) | $0 | $0 | $0 | $124 | $124 | $124 | $124 | $124 | $124 |
 | Synthetics canary (stg, prod) | $0 | $0 | $10 | $10 | $10 | $10 | $10 | $10 | $10 |
 | X-Ray traces | $0 | $0 | $0 | $0 | $0 | $0 | $0 | $0 | $0 |
-| **Subtotal** | **$13** | **$13** | **$42** | **$169** | **$169** | **$179** | **$299** | **$1,496** | **$13,466** |
+| **Subtotal** | **$13** | **$13** | **$42** | **$169** | **$169** | **$183** | **$346** | **$1,968** | **$18,191** |
 
 > **Alarms:** dev/sbx (75 − 10) × $0.10 = $6.50, so $7; stg (237 − 10) × $0.10 = $23; prod (242 − 10) × $0.10 = $23.
 > **Custom metrics:** dev/sbx (29 − 10) × $0.30 = $6; stg and prod (41 − 10) × $0.30 = $9. Container Insights: 412 × $0.30 = $124.
 
 > **Log ingestion** at 100M MAU: 100M × 175 KB = 17,500 GB → (17,500 − 5) × $0.67 = $11,722. That assumes a log line per API request; error-and-summary logging would cut it sharply.
-> **Log storage** is an upper bound: 3 months of ingested volume at $0.03/GB-month. CloudWatch stores logs compressed, so the real figure is lower. dev/sbx keep logs 7 days and stg 30 days.
+> **Log storage** is an upper bound: 12 months of ingested volume at $0.03/GB-month (prod keeps logs 365 days for CERT-In and India's DPDP Rules, `docs/compliance.md` C-30). CloudWatch stores logs compressed, so the real figure is lower. dev/sbx keep logs 7 days and stg 30 days.
 
 ---
 
@@ -334,7 +334,7 @@ Prices (✓): S3 Standard $0.025/GB/month (ap-south-1, first 50 TB). Terraform c
 - assets (the backend bucket CloudFront serves `/app-assets/*` from): bucket policy;
 - SPA: bucket policy (`infra-live-frontend`);
 - regional logging: bucket policy, for ALB access logs and CloudTrail (stg, prod);
-- global logging (us-east-1): bucket policy, and a lifecycle that expires WAF logs after 90 days and CloudFront logs (prod) after `cloudfront_log_retention_days` (90). CloudTrail logs there don't expire.
+- global logging (us-east-1): bucket policy, and a lifecycle that expires WAF logs after `waf_log_retention_days` and CloudFront logs after `cloudfront_log_retention_days` (365 days each in prod). CloudTrail logs there don't expire.
 
 The first row is uploads and assets storage. CloudFront access logs (prod, `enable_cloudfront_logging`) are the second: delivery to S3 is free, and at about 0.5 GB per million requests (500 requests/MAU) kept 90 days, that's about 3 months of logs at the us-east-1 S3 Standard price ($0.023/GB). Other log storage isn't modeled:
 - **ALB access logs:** stg and prod (regional bucket; no lifecycle in Terraform).
@@ -388,13 +388,13 @@ Prices (list prices, not yet checked against the Price List API): $1 per custome
 | 7. Route 53 | $1 | $1 | $1 | $1 | $1 | $1 | $1 | $1 | $1 |
 | 8. ECR | $2 | $2 | $2 | $6 | $6 | $6 | $6 | $6 | $6 |
 | 9. Secrets Manager | $4 | $4 | $4 | $3 | $3 | $3 | $3 | $3 | $3 |
-| 10. CloudWatch | $13 | $13 | $42 | $169 | $169 | $179 | $299 | $1,496 | $13,466 |
+| 10. CloudWatch | $13 | $13 | $42 | $169 | $169 | $183 | $346 | $1,968 | $18,191 |
 | 11. GuardDuty | $0 | $0 | $3 | $3 | $4 | $4 | $8 | $24 | $112 |
 | 12. CloudTrail | $0 | $0 | $0 | $0 | $0 | $0 | $0 | $0 | $0 |
 | 13. S3 | $0 | $0 | $0 | $0 | $0 | $2 | $18 | $178 | $1,779 |
 | 14. VPC flow logs | $0 | $0 | $0 | $1 | $2 | $4 | $29 | $281 | $2,801 |
 | 15. KMS (alert topics) | $1 | $1 | $3 | $2 | $2 | $2 | $2 | $2 | $2 |
-| **Grand Total** | **$253** | **$253** | **$646** | **$1,486** | **$1,494** | **$1,610** | **$2,958** | **$17,071** | **$155,597** |
+| **Grand Total** | **$253** | **$253** | **$646** | **$1,486** | **$1,494** | **$1,614** | **$3,005** | **$17,543** | **$160,322** |
 
 > **Not in these totals: Amazon Cognito.** Sign-in runs in the long-lived `infra-live-identity` stack, whose fixed cost is about $3–5 a month in dev and sbx and $35 in stg and prod (including its trigger alarms' three alert topics and their KMS keys), and prod's Cognito Plus charges ($0.02 per MAU, from the first user: $20 at 1K MAU, $20,000 at 1M) come on top. See `docs/cognito-auth-plan.md` section 11 (11.2 for prod, 11.3 for the fixed costs).
 
@@ -432,10 +432,10 @@ The public hosted zone, the scheduler's PAT secret and GuardDuty (usage-based, k
 |---|---|---|---|
 | dev / sbx | ECS Fargate ($149: 16 runtimes at the smallest size) | Networking ($54: NAT $40, public IPv4 $14) | ALB ($17) |
 | stg | ECS Fargate ($299) | Networking ($239: NAT $81, endpoints $112, Atlas PrivateLink $28) | CloudWatch ($42: alarms $23, metrics $9, canary $10) |
-| prod 1K–100K | ECS Fargate ($840) | Networking ($339–345) | CloudWatch ($169–179, mostly Container Insights $124) |
+| prod 1K–100K | ECS Fargate ($840) | Networking ($339–345) | CloudWatch ($169–183, mostly Container Insights $124) |
 | prod 1M | CloudFront + Lambda@Edge ($930) | ECS Fargate ($840) | Networking ($395) |
-| prod 10M | CloudFront + Lambda@Edge ($10,183) | WAF ($3,018, mostly requests) | CloudWatch ($1,496) |
-| prod 100M | CloudFront + Lambda@Edge ($100,174) | WAF ($30,084) | CloudWatch ($13,466) |
+| prod 10M | CloudFront + Lambda@Edge ($10,183) | WAF ($3,018, mostly requests) | CloudWatch ($1,968) |
+| prod 100M | CloudFront + Lambda@Edge ($100,174) | WAF ($30,084) | CloudWatch ($18,191) |
 
 ---
 
@@ -521,4 +521,4 @@ The public hosted zone, the scheduler's PAT secret and GuardDuty (usage-based, k
   - SNS alert emails (free tier);
   - MongoDB Atlas (not an AWS cost);
   - Amazon Cognito and the `infra-live-identity` stack (the note under "Grand Total"; `docs/cognito-auth-plan.md` section 11).
-  - Security Hub, AWS Config and Audit Manager (stg and prod; in the `infra-live-identity` stack, `compliance.tf`): about $45–135 a month in stg, driven by Config recording each nightly rebuild of this doc's resources, and $50–175 in prod; `docs/cognito-auth-plan.md` 11.3, "Compliance evidence".
+  - Security Hub and AWS Config (stg and prod; in the `infra-live-identity` stack, `compliance.tf`): about $45–135 a month in stg, driven by Config recording each nightly rebuild of this doc's resources, and $20–55 in prod; `docs/cognito-auth-plan.md` 11.3, "Compliance evidence".

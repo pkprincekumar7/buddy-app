@@ -11,7 +11,7 @@ log_retention_days             = 30
 # No WAF in dev (6.1).
 enable_waf = false
 
-# No Security Hub, Config or Audit Manager in dev (compliance.tf: cost, like GuardDuty).
+# No Security Hub or Config in dev (compliance.tf: cost, like GuardDuty).
 enable_security_hub = false
 
 # No trigger alarms here (alarms.tf); stg and prod email OPS_EMAIL.

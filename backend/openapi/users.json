@@ -652,6 +652,34 @@
           }
         ]
       }
+    },
+    "/api/v1/users/me/consents/ai_processing": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Withdraw Ai Processing",
+        "description": "Withdraw your permission to send your children's details and voice to the AI providers (docs/compliance.md C-05). Nothing is deleted, but every AI feature stops: you're back at the first-run step within 5 minutes, at your next token refresh, and giving permission again is that step again. Safe to repeat. Allowed before the first-run step.",
+        "operationId": "withdraw_ai_processing_api_v1_users_me_consents_ai_processing_delete",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -833,7 +861,8 @@
             "enum": [
               "terms",
               "privacy",
-              "child_data"
+              "child_data",
+              "ai_processing"
             ],
             "title": "Type"
           },
@@ -1059,7 +1088,7 @@
               "$ref": "#/components/schemas/Consent"
             },
             "type": "array",
-            "maxItems": 3,
+            "maxItems": 4,
             "minItems": 1,
             "title": "Consents"
           }

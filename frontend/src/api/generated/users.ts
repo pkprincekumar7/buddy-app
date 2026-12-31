@@ -238,6 +238,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/consents/ai_processing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw Ai Processing
+         * @description Withdraw your permission to send your children's details and voice to the AI providers (docs/compliance.md C-05). Nothing is deleted, but every AI feature stops: you're back at the first-run step within 5 minutes, at your next token refresh, and giving permission again is that step again. Safe to repeat. Allowed before the first-run step.
+         */
+        delete: operations["withdraw_ai_processing_api_v1_users_me_consents_ai_processing_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -315,7 +335,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "terms" | "privacy" | "child_data";
+            type: "terms" | "privacy" | "child_data" | "ai_processing";
             /** Version */
             version: string;
         };
@@ -896,6 +916,26 @@ export interface operations {
         };
     };
     withdraw_child_data_api_v1_users_me_consents_child_data_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    withdraw_ai_processing_api_v1_users_me_consents_ai_processing_delete: {
         parameters: {
             query?: never;
             header?: never;

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Text, View, type ScrollViewInstance } from 'react-native';
 import { account, type ConsentType } from '@/api/account';
 import { isSessionEnded } from '@/api/client';
 import { ApiError } from '@/api/errors';
@@ -14,6 +14,7 @@ import DataSection from '@/components/account/DataSection';
 import DeleteAccountSection from '@/components/account/DeleteAccountSection';
 import { useAuth } from '@/lib/AuthContext';
 import { httpErrorMessage } from '@/lib/apiError';
+import { AI_NOT_SENT, AI_PROVIDERS, AI_SENT } from '@/lib/aiProcessing';
 import { COUNTRIES } from '@/lib/countries';
 import { locationOf, rememberedChoice } from '@/lib/signIn';
 
@@ -21,6 +22,8 @@ import { locationOf, rememberedChoice } from '@/lib/signIn';
 // before anything else, the country, the names and address, the adult-and-guardian
 // confirmation and the three consents, sent as `PUT /users/me/onboarding`. The tokens are then
 // refreshed, as the new access token carries the `onboarded` claim every other service checks.
+// It is two screens: the details and the statements, then the AI permission
+// (docs/compliance.md C-05), which has no tick box: pressing "Allow and continue" is the consent.
 
 /** Each location's name, for "You signed in to the … region". */
 const REGION_NAMES: Record<string, string> = {
@@ -32,7 +35,13 @@ const REGION_NAMES: Record<string, string> = {
   us: 'North and Central America',
 };
 
-const CONSENTS: { type: ConsentType; label: string }[] = [
+/** The consents ticked on the first screen. */
+type TickedConsent = Exclude<ConsentType, 'ai_processing'>;
+
+/** Asked on its own screen; the button there is the acceptance. */
+const AI_CONSENT: ConsentType = 'ai_processing';
+
+const CONSENTS: { type: TickedConsent; label: string }[] = [
   { type: 'terms', label: 'I accept the terms of use.' },
   { type: 'privacy', label: 'I have read the privacy notice.' },
   {
@@ -65,7 +74,7 @@ const NAMES = [
 
 type NameKey = (typeof NAMES)[number]['key'];
 
-const NO_CONSENTS: Record<ConsentType, boolean> = {
+const NO_CONSENTS: Record<TickedConsent, boolean> = {
   terms: false,
   privacy: false,
   child_data: false,
@@ -95,6 +104,13 @@ export default function FirstRun() {
   ]);
   const [adult, setAdult] = useState(false);
   const [accepted, setAccepted] = useState(NO_CONSENTS);
+  const [step, setStep] = useState<'details' | 'ai'>('details');
+  // Each screen starts at its top: the AI one is shorter, and from the form's scroll position
+  // its heading would be above the screen.
+  const scroll = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [step]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -117,7 +133,8 @@ export default function FirstRun() {
   if (!user) return null;
   const versions = user.consent_versions;
 
-  const onSubmit = async () => {
+  /** The first screen: checked here, sent with the AI permission. */
+  const onDetails = () => {
     setError('');
     if (!country) {
       setError('Please choose your country.');
@@ -131,10 +148,14 @@ export default function FirstRun() {
       setError('Please confirm each statement to continue.');
       return;
     }
-    const consents = CONSENTS.map(({ type }) => ({
-      type,
-      version: versions[type] ?? '',
-    }));
+    setStep('ai');
+  };
+
+  const onAllow = async () => {
+    setError('');
+    const consents = [...CONSENTS.map(({ type }) => type), AI_CONSENT].map(
+      type => ({ type, version: versions[type] ?? '' }),
+    );
     if (consents.some(c => !c.version)) {
       setError("We couldn't load the current terms. Please try again.");
       return;
@@ -162,6 +183,7 @@ export default function FirstRun() {
       // each acceptance again (a tick given for the old version isn't consent to the new).
       if (e instanceof ApiError && e.code === 'consent_outdated') {
         setAccepted(NO_CONSENTS);
+        setStep('details');
         await checkAppState({ withLoading: false });
       }
       setError(
@@ -174,7 +196,7 @@ export default function FirstRun() {
               'The terms have just been updated. Please read and accept them again.',
             consents_required: 'Please accept each of the statements.',
             refresh_unavailable:
-              "Saved, but we couldn't reach the sign-in service. Check your connection and press Continue again.",
+              "Saved, but we couldn't reach the sign-in service. Check your connection and press Allow and continue again.",
           },
         }),
       );
@@ -182,7 +204,7 @@ export default function FirstRun() {
   };
 
   return (
-    <AuthScreen>
+    <AuthScreen scrollRef={scroll}>
       <View className="mb-6 items-center">
         <Text
           accessibilityRole="header"
@@ -199,100 +221,179 @@ export default function FirstRun() {
         </Text>
       </View>
 
-      <View className="gap-4">
-        <View>
-          <Label nativeID="firstrun-country" className="mb-1 text-foreground">
-            Country
-          </Label>
-          <CountrySelect
-            testID="firstrun-country"
-            options={countries}
-            value={country}
-            onChange={setCountry}
-            disabled={busy}
-          />
-        </View>
-
-        {NAMES.map(({ key, label, autoComplete, required }) => (
-          <View key={key}>
-            <Label
-              nativeID={`firstrun-${key}`}
-              className="mb-1 text-foreground"
+      {step === 'ai' ? (
+        <View className="gap-4">
+          <Text
+            accessibilityRole="header"
+            className="text-lg font-semibold text-foreground"
+          >
+            Allow Superpower to use AI
+          </Text>
+          <Text className="text-sm text-foreground">
+            Superpower's guidance (the personality profile, growth questions and
+            recommendations, the Life Pathway, the plans and the observations)
+            is written by AI from{' '}
+            {AI_PROVIDERS.join(', ').replace(/, ([^,]*)$/, ' or $1')}. The app
+            can't be used without it.
+          </Text>
+          <View>
+            <Text className="text-sm font-medium text-foreground">
+              What they receive
+            </Text>
+            {AI_SENT.map(line => (
+              <Text key={line} className="mt-1 text-sm text-muted-foreground">
+                {'\u2022 '}
+                {line}
+              </Text>
+            ))}
+          </View>
+          <View>
+            <Text className="text-sm font-medium text-foreground">
+              What they never receive
+            </Text>
+            {AI_NOT_SENT.map(line => (
+              <Text key={line} className="mt-1 text-sm text-muted-foreground">
+                {'\u2022 '}
+                {line}
+              </Text>
+            ))}
+          </View>
+          <Text className="text-sm text-muted-foreground">
+            AI can be wrong: each piece of AI content is labelled, and you can
+            report it. You can withdraw this permission in your account at any
+            time; nothing is deleted, and the app asks again before you use it.
+            {versions[AI_CONSENT] ? ` (version ${versions[AI_CONSENT]})` : ''}
+          </Text>
+          {error ? (
+            <Text
+              accessibilityRole="alert"
+              className="text-sm text-error-strong"
             >
-              {label}
-              {!required ? (
-                <Text className="text-muted-foreground"> (optional)</Text>
-              ) : null}
+              {error}
+            </Text>
+          ) : null}
+          <Button
+            variant="action"
+            className="w-full"
+            disabled={busy}
+            accessibilityLabel="Allow and continue"
+            onPress={() => {
+              void onAllow();
+            }}
+          >
+            {busy ? 'Saving…' : 'Allow and continue'}
+          </Button>
+          <Button
+            variant="outline"
+            className="w-full"
+            disabled={busy}
+            accessibilityLabel="Back"
+            onPress={() => {
+              setError('');
+              setStep('details');
+            }}
+          >
+            Back
+          </Button>
+        </View>
+      ) : (
+        <View className="gap-4">
+          <View>
+            <Label nativeID="firstrun-country" className="mb-1 text-foreground">
+              Country
             </Label>
-            <FormInput
-              testID={`firstrun-${key}`}
-              accessibilityLabel={required ? label : `${label} (optional)`}
-              accessibilityLabelledBy={`firstrun-${key}`}
-              autoComplete={autoComplete}
-              maxLength={100}
-              value={names[key]}
-              onChangeText={text => setNames(n => ({ ...n, [key]: text }))}
+            <CountrySelect
+              testID="firstrun-country"
+              options={countries}
+              value={country}
+              onChange={setCountry}
+              disabled={busy}
             />
           </View>
-        ))}
 
-        <View className="gap-2">
-          <Text className="mb-1 text-sm text-foreground">
-            Address <Text className="text-muted-foreground">(optional)</Text>
-          </Text>
-          {address.map((line, index) => (
-            <FormInput
-              key={index}
-              testID={`firstrun-address-${index + 1}`}
-              accessibilityLabel={`Address line ${index + 1}`}
-              maxLength={200}
-              value={line}
-              onChangeText={text =>
-                setAddress(lines =>
-                  lines.map((l, i) => (i === index ? text : l)),
-                )
-              }
-            />
+          {NAMES.map(({ key, label, autoComplete, required }) => (
+            <View key={key}>
+              <Label
+                nativeID={`firstrun-${key}`}
+                className="mb-1 text-foreground"
+              >
+                {label}
+                {!required ? (
+                  <Text className="text-muted-foreground"> (optional)</Text>
+                ) : null}
+              </Label>
+              <FormInput
+                testID={`firstrun-${key}`}
+                accessibilityLabel={required ? label : `${label} (optional)`}
+                accessibilityLabelledBy={`firstrun-${key}`}
+                autoComplete={autoComplete}
+                maxLength={100}
+                value={names[key]}
+                onChangeText={text => setNames(n => ({ ...n, [key]: text }))}
+              />
+            </View>
           ))}
-        </View>
 
-        <View className="gap-3">
-          <Text className="mb-1 text-sm text-foreground">Please confirm</Text>
-          <CheckRow
-            checked={adult}
-            onChange={setAdult}
-            disabled={busy}
-            label="I am an adult, and the parent or guardian of the children I add."
-          />
-          {CONSENTS.map(({ type, label }) => (
+          <View className="gap-2">
+            <Text className="mb-1 text-sm text-foreground">
+              Address <Text className="text-muted-foreground">(optional)</Text>
+            </Text>
+            {address.map((line, index) => (
+              <FormInput
+                key={index}
+                testID={`firstrun-address-${index + 1}`}
+                accessibilityLabel={`Address line ${index + 1}`}
+                maxLength={200}
+                value={line}
+                onChangeText={text =>
+                  setAddress(lines =>
+                    lines.map((l, i) => (i === index ? text : l)),
+                  )
+                }
+              />
+            ))}
+          </View>
+
+          <View className="gap-3">
+            <Text className="mb-1 text-sm text-foreground">Please confirm</Text>
             <CheckRow
-              key={type}
-              checked={accepted[type]}
-              onChange={on => setAccepted(a => ({ ...a, [type]: on }))}
+              checked={adult}
+              onChange={setAdult}
               disabled={busy}
-              label={label}
-              note={versions[type] ? `(version ${versions[type]})` : undefined}
+              label="I am an adult, and the parent or guardian of the children I add."
             />
-          ))}
-        </View>
+            {CONSENTS.map(({ type, label }) => (
+              <CheckRow
+                key={type}
+                checked={accepted[type]}
+                onChange={on => setAccepted(a => ({ ...a, [type]: on }))}
+                disabled={busy}
+                label={label}
+                note={
+                  versions[type] ? `(version ${versions[type]})` : undefined
+                }
+              />
+            ))}
+          </View>
 
-        {error ? (
-          <Text accessibilityRole="alert" className="text-sm text-error-strong">
-            {error}
-          </Text>
-        ) : null}
-        <Button
-          variant="action"
-          className="w-full"
-          disabled={busy}
-          accessibilityLabel="Continue"
-          onPress={() => {
-            void onSubmit();
-          }}
-        >
-          {busy ? 'Saving…' : 'Continue'}
-        </Button>
-      </View>
+          {error ? (
+            <Text
+              accessibilityRole="alert"
+              className="text-sm text-error-strong"
+            >
+              {error}
+            </Text>
+          ) : null}
+          <Button
+            variant="action"
+            className="w-full"
+            accessibilityLabel="Continue"
+            onPress={onDetails}
+          >
+            Continue
+          </Button>
+        </View>
+      )}
 
       <View className="mt-6 flex-row flex-wrap items-center justify-center">
         <Text className="text-sm text-muted-foreground">

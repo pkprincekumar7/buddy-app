@@ -23,6 +23,15 @@ ALB drains for as long (infra-live-backend), so a fallback can't outlast either.
 runs on the async google-genai SDK (its client.aio), as OpenAI and Anthropic do, so a
 timed-out Gemini call is cancelled, not left running on a thread.
 
+Gemini is never used in stg or prod, where the children are real (docs/compliance.md C-04):
+every prompt carries a child's details, and the Gemini API's terms forbid services likely to
+be used by anyone under 18. LlmConfig.from_env drops its key there, so it's never called, by
+fallback or by name; dev, sbx and local keep it, with test data. Using Gemini for real
+children would need a Google Cloud agreement that allows it, and Vertex AI in place of the
+API-key client below: new code, not a setting. OpenAI's calls ask it not to store the
+completion (`store=False`); zero data retention itself is an account setting with each
+provider (C-04).
+
 The provider SDKs come with the `[generation]` extra; only the workers of discover, grow,
 transform and release get LLM keys.
 """
@@ -39,7 +48,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from common.generation.prompts import system_message
-from common.settings_base import filled
+from common.settings_base import STRICT_ENVS, filled
 
 ProviderName = Literal["openai", "anthropic", "gemini"]
 PRIORITY: tuple[ProviderName, ...] = ("openai", "anthropic", "gemini")
@@ -75,13 +84,22 @@ class LlmConfig:
     @classmethod
     def from_env(cls, environ: Mapping[str, str] = os.environ) -> LlmConfig:
         defaults = cls()
+        gemini_api_key = filled(environ.get("GEMINI_API_KEY"))
+        if gemini_api_key and environ.get("APP_ENV", "local") in STRICT_ENVS:
+            # Real children's data: not for the Gemini API (the module's docstring).
+            _logger.warning(
+                "GEMINI_API_KEY is set but unused in APP_ENV=%s: Gemini isn't cleared for "
+                "children's data (docs/compliance.md C-04)",
+                environ.get("APP_ENV"),
+            )
+            gemini_api_key = ""
         return cls(
             # A provider with no key yet is unconfigured, not one to call and fail.
             openai_api_key=filled(environ.get("OPENAI_API_KEY")),
             openai_model=environ.get("OPENAI_MODEL", defaults.openai_model),
             anthropic_api_key=filled(environ.get("ANTHROPIC_API_KEY")),
             anthropic_model=environ.get("ANTHROPIC_MODEL", defaults.anthropic_model),
-            gemini_api_key=filled(environ.get("GEMINI_API_KEY")),
+            gemini_api_key=gemini_api_key,
             gemini_model=environ.get("GEMINI_MODEL", defaults.gemini_model),
             timeout_seconds=float(environ.get("LLM_TIMEOUT_SECONDS", defaults.timeout_seconds)),
         )
@@ -178,7 +196,8 @@ class LlmClient:
             if available[provider]:
                 return provider
         raise LlmConfigError(
-            "no LLM provider is configured (OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY)"
+            "no LLM provider is configured (OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY;"
+            " GEMINI_API_KEY is ignored in stg and prod)"
         )
 
     def candidates(self, preferred: ProviderName | None = None) -> list[ProviderName]:
@@ -290,6 +309,8 @@ class LlmClient:
             response_format={"type": "json_object"},
             # max_completion_tokens, not max_tokens: reasoning models accept only this one.
             max_completion_tokens=self.config.max_output_tokens,
+            # Not kept for OpenAI's evals and distillation: it's a child's data (C-04).
+            store=False,
             timeout=budget,
         )
         if not completion.choices:

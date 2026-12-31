@@ -56,7 +56,12 @@ const ACCOUNT = {
   onboarded: true,
   country_code: 'IN',
   consents: [],
-  consent_versions: { terms: 'v1', privacy: 'v1', child_data: 'v1' },
+  consent_versions: {
+    terms: 'v1',
+    privacy: 'v1',
+    child_data: 'v1',
+    ai_processing: 'v1',
+  },
   profile: PROFILE,
   preferences: null,
 };
@@ -114,11 +119,13 @@ describe('the account', () => {
       () => new Response(null, { status: 204 }),
       () => new Response(null, { status: 202 }),
       () => new Response(null, { status: 202 }),
+      () => new Response(null, { status: 202 }),
       () => json(200, { account: { id: 'u1' } }),
     );
     await account.signOutEverywhere();
     await account.deleteAccount('sarah@example.com');
     await account.withdrawChildData();
+    await account.withdrawAiProcessing();
     const copy = await account.export();
     expect(seen).toEqual([
       { call: 'POST /api/v1/users/me/signout-everywhere', body: undefined },
@@ -127,6 +134,10 @@ describe('the account', () => {
         body: { confirm_email: 'sarah@example.com' },
       },
       { call: 'DELETE /api/v1/users/me/consents/child_data', body: undefined },
+      {
+        call: 'DELETE /api/v1/users/me/consents/ai_processing',
+        body: undefined,
+      },
       { call: 'GET /api/v1/users/me/export', body: undefined },
     ]);
     expect(copy).toEqual({ account: { id: 'u1' } });

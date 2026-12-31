@@ -73,6 +73,10 @@ run "prod_ap_south_1" {
     condition     = module.network.flow_log_id != null && length(aws_ecr_registry_scanning_configuration.enhanced) == 1 && length(module.network.interface_endpoint_ids) == 6
     error_message = "Flow logs (L10), enhanced ECR scanning (L19) and the six interface endpoints, monitoring included (L17)."
   }
+  assert {
+    condition     = alltrue([for g in aws_cloudwatch_log_group.service : g.retention_in_days == 365])
+    error_message = "prod keeps its services' logs a year (CERT-In, the DPDP Rules: docs/compliance.md C-30)."
+  }
 }
 
 # Served from ap-south-1 only (shared/routing.json served_from, DEC-01).

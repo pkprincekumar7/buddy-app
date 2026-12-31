@@ -8,6 +8,7 @@ import PageLoader from '@/components/shared/PageLoader';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import ContactSection from '@/components/account/ContactSection';
 import DataSection from '@/components/account/DataSection';
 import DeleteAccountSection from '@/components/account/DeleteAccountSection';
 import EmailSection from '@/components/account/EmailSection';
@@ -233,6 +234,8 @@ export default function AccountSettings() {
       {user ? <SecuritySection location={user.location} /> : null}
 
       <DataSection onWithdrawn={onWithdrawn} />
+
+      <ContactSection />
 
       <View className="gap-3 rounded-2xl border border-edge bg-card p-6">
         <Text className="text-lg font-semibold text-foreground">

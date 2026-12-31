@@ -131,6 +131,8 @@ export interface ObservationsSectionProps {
   errorMessage: string;
   observations: ObservationItem[];
   tracked: string[];
+  /** Where an AI report on an observation is filed. */
+  childId?: string;
   childName: string;
   onToggle: (id: string) => void;
   onRetry: () => void;
@@ -145,6 +147,7 @@ export default function ObservationsSection({
   errorMessage,
   observations,
   tracked,
+  childId,
   childName,
   onToggle,
   onRetry,
@@ -201,6 +204,7 @@ export default function ObservationsSection({
             {observations.map(obs => (
               <ObservationCard
                 key={obs.id}
+                childId={childId}
                 obs={obs}
                 on={tracked.includes(obs.id)}
                 childName={childName}

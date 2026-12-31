@@ -15,6 +15,8 @@ export type ChildPatch = Schemas['ChildPatch'];
 export type Progress = Schemas['Progress'];
 /** An intro that plays once per child: an entry video, or the circles' entrance. */
 export type IntroKey = Schemas['Intros']['seen'][number];
+/** A parent's report of AI-made content (C-22): where it was shown and why. */
+export type AiReport = Schemas['AiReportIn'];
 export type ChildSort = 'created_at' | '-created_at' | 'name' | '-name';
 
 /** What children accepts for a photo; it refuses anything else when the photo is saved. */
@@ -105,6 +107,15 @@ export const children = {
         }),
       )
     ).seen,
+  /** Reports AI-made content as wrong or harmful (C-22): ids and a reason, never the text. */
+  async reportAi(id: string, report: AiReport): Promise<void> {
+    await unwrap(
+      services.children.POST('/api/v1/children/{id}/ai-reports', {
+        ...byId(id),
+        body: report,
+      }),
+    );
+  },
 };
 
 /** What the screens show for a refusal, matched on `detail.code`. */

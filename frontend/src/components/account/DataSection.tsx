@@ -17,8 +17,48 @@ import { httpErrorMessage } from '@/lib/apiError';
 
 // "Your data": a copy of everything (`GET /users/me/export`, docs/cognito-auth-plan.md 4.6),
 // and withdrawing consent to the children's data (`DELETE /users/me/consents/child_data`,
-// 4.8), which deletes every child and brings back the first-run step. On the first-run step
-// (`onWithdrawn` not given) only the copy: there's no consent to withdraw yet.
+// 4.8), which deletes every child and brings back the first-run step, or the permission to use
+// AI (`DELETE /users/me/consents/ai_processing`, docs/compliance.md C-05), which deletes
+// nothing and brings back the first-run step too. On the first-run step (`onWithdrawn` not
+// given) only the copy: there's no consent to withdraw yet.
+
+type Withdrawable = 'child_data' | 'ai_processing';
+
+const WITHDRAWALS: Record<
+  Withdrawable,
+  {
+    call: () => Promise<void>;
+    explain: string;
+    button: string;
+    title: string;
+    warning: string;
+    action: string;
+    done: string;
+  }
+> = {
+  child_data: {
+    call: () => account.withdrawChildData(),
+    explain:
+      "Withdrawing consent to the processing of your children's data deletes every child and all their data. Your account stays; to add a child again you'll be asked to consent again.",
+    button: "Withdraw consent for my children's data",
+    title: 'Withdraw consent?',
+    warning:
+      "Every child and all their answers, plans and progress are deleted. It can't be undone.",
+    action: 'Withdraw consent',
+    done: "Consent withdrawn. Your children's data is being deleted.",
+  },
+  ai_processing: {
+    call: () => account.withdrawAiProcessing(),
+    explain:
+      "Superpower's guidance is written by AI. Withdrawing permission to use AI stops it at once; nothing is deleted, and the app asks for the permission again before you can use it.",
+    button: 'Withdraw permission to use AI',
+    title: 'Withdraw permission to use AI?',
+    warning:
+      "The app can't be used without it: you'll be taken back to the first step, where you can give it again. Your children's data is kept.",
+    action: 'Withdraw permission',
+    done: 'Permission withdrawn. Nothing more is sent to AI.',
+  },
+};
 
 /** Save `blob` as a file, through a link the browser downloads. */
 function download(blob: Blob, name: string): void {
@@ -35,7 +75,7 @@ function download(blob: Blob, name: string): void {
 
 export default function DataSection({ onWithdrawn }: { onWithdrawn?: () => Promise<void> }) {
   const [exporting, setExporting] = useState(false);
-  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawing, setWithdrawing] = useState<Withdrawable | null>(null);
 
   const onExport = async () => {
     setExporting(true);
@@ -59,11 +99,11 @@ export default function DataSection({ onWithdrawn }: { onWithdrawn?: () => Promi
     }
   };
 
-  const onWithdraw = async () => {
-    setWithdrawing(true);
+  const onWithdraw = async (consent: Withdrawable) => {
+    setWithdrawing(consent);
     try {
-      await account.withdrawChildData();
-      toast.success("Consent withdrawn. Your children's data is being deleted.");
+      await WITHDRAWALS[consent].call();
+      toast.success(WITHDRAWALS[consent].done);
       await onWithdrawn?.();
     } catch (e) {
       console.error('Withdrawal failed:', e);
@@ -73,7 +113,7 @@ export default function DataSection({ onWithdrawn }: { onWithdrawn?: () => Promi
         }),
       );
     } finally {
-      setWithdrawing(false);
+      setWithdrawing(null);
     }
   };
 
@@ -87,37 +127,34 @@ export default function DataSection({ onWithdrawn }: { onWithdrawn?: () => Promi
       <Button variant="outline" disabled={exporting} onClick={() => void onExport()}>
         {exporting ? 'Preparing…' : 'Download my data'}
       </Button>
-      {onWithdrawn && (
-        <>
-          <p className="pt-3 text-sm text-muted-foreground">
-            Withdrawing consent to the processing of your children&apos;s data deletes every child
-            and all their data. Your account stays; to add a child again you&apos;ll be asked to
-            consent again.
-          </p>
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button variant="outline" disabled={withdrawing}>
-                {withdrawing ? 'Withdrawing…' : "Withdraw consent for my children's data"}
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Withdraw consent?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Every child and all their answers, plans and progress are deleted. It can&apos;t
-                  be undone.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={() => void onWithdraw()}>
-                  Withdraw consent
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </>
-      )}
+      {onWithdrawn &&
+        (Object.keys(WITHDRAWALS) as Withdrawable[]).map((consent) => {
+          const w = WITHDRAWALS[consent];
+          return (
+            <div key={consent} className="space-y-3">
+              <p className="pt-3 text-sm text-muted-foreground">{w.explain}</p>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="outline" disabled={withdrawing !== null}>
+                    {withdrawing === consent ? 'Withdrawing…' : w.button}
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{w.title}</AlertDialogTitle>
+                    <AlertDialogDescription>{w.warning}</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => void onWithdraw(consent)}>
+                      {w.action}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </div>
+          );
+        })}
     </section>
   );
 }

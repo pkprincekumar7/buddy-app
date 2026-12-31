@@ -145,9 +145,9 @@ Settings that matter (edge):
 | `enable_guardduty` | The `us-east-1` detector; set it as the backend's. |
 | `enable_cloudtrail` | Needs `GLOBAL_LOGGING_BUCKET_NAME`. |
 | `enable_waf`, `enable_waf_logging` | `enable_waf_logging` needs `enable_waf` and `GLOBAL_LOGGING_BUCKET_NAME`. |
-| `waf_log_retention_days` | Days WAF logs stay in the global logging bucket before S3 deletes them (default 90, SEC-02). The edge stack owns that bucket's whole lifecycle configuration: put any other rule (say, for `cloudtrail/`) there, not in the console. |
-| `enable_cloudfront_logging`, `cloudfront_log_retention_days` | CloudFront standard logs (v2) as JSON to the global logging bucket under `cloudfront-logs/`, deleted after `cloudfront_log_retention_days` (default 90; OBS-01). Needs `GLOBAL_LOGGING_BUCKET_NAME`. On in prod. |
-| `log_retention_days` | Required. The retention the daily sweeper (`log_retention.tf`) gives the Lambda@Edge and API canary log groups AWS creates with none; set it as the backend's `log_retention_days` (7 dev/sbx, 30 stg, 90 prod). |
+| `waf_log_retention_days` | Days WAF logs stay in the global logging bucket before S3 deletes them (default 90, SEC-02; 365 in prod, `docs/compliance.md` C-30). The edge stack owns that bucket's whole lifecycle configuration: put any other rule (say, for `cloudtrail/`) there, not in the console. |
+| `enable_cloudfront_logging`, `cloudfront_log_retention_days` | CloudFront standard logs (v2) as JSON to the global logging bucket under `cloudfront-logs/`, deleted after `cloudfront_log_retention_days` (default 90, 365 in prod; OBS-01). Needs `GLOBAL_LOGGING_BUCKET_NAME`. On in prod. |
+| `log_retention_days` | Required. The retention the daily sweeper (`log_retention.tf`) gives the Lambda@Edge and API canary log groups AWS creates with none; set it as the backend's `log_retention_days` (7 dev/sbx, 30 stg, 365 prod). |
 | `cloudfront_price_class` | `PriceClass_100` (cheap) or `PriceClass_All`. |
 
 Run `terraform fmt -recursive` and commit.
@@ -182,7 +182,7 @@ Do this once in every AWS account that hosts at least one environment.
    Attach `AdministratorAccess` (or a scoped policy covering ECS, ECR, ELB, EC2/VPC, ElastiCache,
    CloudFront, WAF, Lambda, S3, Route 53, ACM, Secrets Manager, SSM, IAM, CloudWatch, SNS,
    X-Ray, GuardDuty, CloudTrail, Kinesis Firehose, EventBridge Scheduler, Cognito, SES, Security
-   Hub, Config, Audit Manager). Its ARN is the
+   Hub, Config). Its ARN is the
    `ROLE_ARN` variable of every environment in this account.
 3. **Terraform state bucket** in `us-east-1` (versioning on). One per account is enough —
    state keys already include `APP_NAME` and environment. Its name is the `STATE_BUCKET` variable.
@@ -238,7 +238,7 @@ may share one — but the secret must still be set (section 6).
 | Thing | Rule |
 |---|---|
 | **GuardDuty** | AWS allows one detector per account per region. The edge stack owns the `us-east-1` detector; the backend stack creates it in its other regions. With one account per environment this always holds. Environments that share an account: **at most one of them may set `enable_guardduty = true`** (in both its backend and edge tfvars), and destroying that one turns GuardDuty off for the others. |
-| **Security Hub, AWS Config, Audit Manager** | One hub, one configuration recorder and one Audit Manager registration per account per region, all in the identity stack (`infra-live-identity/terraform/compliance.tf`). With one account per environment this always holds. Environments that share an account: **at most one of them may set `enable_security_hub = true`** (and `enable_audit_manager`), which is why `local`, in dev's account, never does. |
+| **Security Hub, AWS Config** | One hub and one configuration recorder per account per region, all in the identity stack (`infra-live-identity/terraform/compliance.tf`). With one account per environment this always holds. Environments that share an account: **at most one of them may set `enable_security_hub = true`**, which is why `local`, in dev's account, never does. |
 | OIDC provider | One per account (section 4). |
 
 ### Shared quotas (sum over every environment in the account, per region)
@@ -279,7 +279,7 @@ Create the GitHub Environment (Settings → Environments → New environment →
 | `ORIGIN_VERIFY_SECRET` | Long random string with no `*` or `?` (the ALB treats them as wildcards), e.g. `openssl rand -hex 32` |
 | `ORIGIN_VERIFY_SECRET_NEXT` | **Don't create it at setup.** Optional, set only during a rotation; see [infra-operations.md](infra-operations.md#rotating-the-origin-verify-secret) |
 | `MONGODB_URIS` | JSON object, service → its own connection string (every service but shared), or, with one Atlas cluster per region, region → that object, with an entry for every backend region; see [ci-cd.md](ci-cd.md) |
-| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` | At least one |
+| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` | At least one; in stg and prod, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`: Gemini is never used there, so leave its key unset (the services ignore it, with a warning; [compliance.md](compliance.md) C-04) |
 
 ### Required per backend region — environment **variables** (TF-01)
 

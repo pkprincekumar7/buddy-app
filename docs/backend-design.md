@@ -750,7 +750,7 @@ None. The operator runs the one-off commands above against an environment (`docs
 
 | Service | Database: collections | Main fields |
 |---|---|---|
-| children | `children`: `children`, `child_intros`, `kid_activity`, `outbox`, `tombstones`, `guards` | `_id` (child id), `user_id`, `location`, `name`, `age`, `gender`, `school`, `avatar_id` (emoji avatar), `avatar_key` (S3 key of an uploaded photo), `progress {profile, conversation, discover, grow, transform, release, connect}`, `is_deleted`, `deleted_at`, `created_at`, `updated_at`, `version` |
+| children | `children`: `children`, `child_intros`, `kid_activity`, `ai_reports`, `outbox`, `tombstones`, `guards` | `_id` (child id), `user_id`, `location`, `name`, `age`, `gender`, `school`, `avatar_id` (emoji avatar), `avatar_key` (S3 key of an uploaded photo), `progress {profile, conversation, discover, grow, transform, release, connect}`, `is_deleted`, `deleted_at`, `created_at`, `updated_at`, `version` |
 | onboarding | `onboarding`: `conversations`, `child_access`, `outbox`, `tombstones`, `guards` | One `conversations` document per child, created when the chat is finished: the seven answers and the completion time (fields below) |
 | discover | `discover`: `personalities`, `jobs`, `child_access`, `onboarding_inputs`, `outbox`, `tombstones`, `guards` | `view_model`, raw `analysis`, `status` (`generating` / `ready` / `failed`), `finalised_at` (fields below) |
 | grow | `grow`: `growth_areas`, `world_runs`, `jobs`, `child_access`, `onboarding_inputs`, `personality_inputs`, `outbox`, `tombstones`, `guards` | Per area: answers, `parent_questions`, recommendations, child activity, status |
@@ -788,7 +788,7 @@ None. The operator runs the one-off commands above against an environment (`docs
 | `created_at`, `updated_at`, `schema_version` | | ✅ | Conventions (section 4) |
 | `version` | int | ✅ | Incremented on every write; carried by `child.changed` and `child.deleted` (7.4) |
 
-Children also has `child_intros`, `kid_activity`, `outbox` (7.3), `tombstones` and `guards` (4.1). It has no `jobs` (it generates nothing) and no `inbox` (its handlers are one-way flags, 7.4).
+Children also has `child_intros`, `kid_activity`, `ai_reports` (a parent's reports of AI content, `docs/compliance.md` C-22), `outbox` (7.3), `tombstones` and `guards` (4.1). It has no `jobs` (it generates nothing) and no `inbox` (its handlers are one-way flags, 7.4).
 
 **`onboarding` database:**
 

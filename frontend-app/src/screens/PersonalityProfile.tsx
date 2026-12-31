@@ -217,6 +217,7 @@ export default function PersonalityProfile() {
   // ── PROFILE PHASE ──
   return (
     <ProfilePhase
+      childId={childId}
       childName={childName}
       childAge={childAge}
       typeTitle={typeTitle}

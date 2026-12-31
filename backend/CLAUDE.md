@@ -23,9 +23,9 @@ on-demand audit that checks a file against this same list. The design behind the
     client, the authorizer, rate limits);
   - `app/store.py` — its collections: names, `$jsonSchema` validators, indexes, and the
     `ensure_*` functions that create them. A collection that belongs to one part of a service
-    lives in that part's module instead (children's `kid_activity` in `kids.py` and
-    `child_intros` in `intros.py`, grow's `world_runs` in `worlds.py`, transform's
-    `kid_quests` in `quests.py`);
+    lives in that part's module instead (children's `kid_activity` in `kids.py`,
+    `child_intros` in `intros.py` and `ai_reports` in `reports.py`, grow's `world_runs` in
+    `worlds.py`, transform's `kid_quests` in `quests.py`);
   - `worker.py` — `python -m <svc>.worker`: the outbox relay, the event consumer and any
     periodic jobs (every service but `shared`), gathered with `common.heartbeat.heartbeat(stop)`.
     A worker has no port, so the compose and ECS health checks read the heartbeat file
@@ -193,8 +193,8 @@ A new public route is done only when all of these are:
   created in `Runtime.prepare()` by its `ensure_*` function, refuses a write for a soft-deleted
   or tombstoned child, and is deleted in both purge paths (the 30-day purge,
   `lifecycle.purge_one`, and account deletion, `lifecycle.delete_user`), each with a test
-  (`child_intros`, `kid_activity`). A consent withdrawal (`lifecycle.withdraw_child_data`)
-  removes each child through the 30-day purge's own steps (`lifecycle._forget_child`), so
+  (`child_intros`, `kid_activity`, `ai_reports`). A consent withdrawal
+  (`lifecycle.withdraw_child_data`) removes each child through the 30-day purge's own steps (`lifecycle._forget_child`), so
   adding the collection there covers both.
 - A document a client edits with a version check (transform's `409 plan_changed`) mustn't get a
   version the client hasn't seen from a background job. A job that creates it starts it at

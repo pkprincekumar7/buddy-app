@@ -390,15 +390,21 @@ const BEHAVIOURS = {
         params['id'] === 'c-new' ? anOnboardingNotStarted() : anOnboarding(),
     }));
   },
-  /** ACC-08: once consent for the children's data is withdrawn, the account is no longer
-   *  onboarded, as the users service records it, so the app shows the first-run step. */
+  /** ACC-08, ACC-12: once consent for the children's data or the AI permission is withdrawn,
+   *  the account is no longer onboarded, as the users service records it, so the app shows
+   *  the first-run step. */
   consentWithdraws: (s: StandIn): void => {
     let withdrawn = false;
-    const withdraw = s.get('DELETE /users/me/consents/child_data');
-    s.set('DELETE /users/me/consents/child_data', async (call: Call) => {
-      withdrawn = true;
-      return resolve(withdraw, call);
-    });
+    for (const route of [
+      'DELETE /users/me/consents/child_data',
+      'DELETE /users/me/consents/ai_processing',
+    ] as const) {
+      const withdraw = s.get(route);
+      s.set(route, async (call: Call) => {
+        withdrawn = true;
+        return resolve(withdraw, call);
+      });
+    }
     const me = s.get('GET /users/me');
     s.set('GET /users/me', async (call: Call) =>
       withdrawn

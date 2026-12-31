@@ -53,6 +53,7 @@ import {
 import type { Milestone } from '@/lib/lifePathwayData';
 import { css, recipe } from '@/theme';
 import type { TransformArea } from '@/api/transform';
+import AiNotice from '@/components/shared/AiNotice';
 
 /** Root background (radial layers; the final solid layer is the background color). */
 const ROOT_BG_IMAGE = css(
@@ -341,6 +342,14 @@ export default function LifePathway() {
                   currentAge={currentAge}
                   journeyEndAge={journeyEndAge}
                   reducedMotion={reducedMotion}
+                  aiNotice={
+                    childId && summaryText.length > 0 ? (
+                      <AiNotice
+                        childId={childId}
+                        section="personality_profile"
+                      />
+                    ) : null
+                  }
                 />
                 <ChartSection
                   areaOptions={areaOptions}
@@ -364,6 +373,16 @@ export default function LifePathway() {
                   him={voice.him}
                   t={t}
                   reducedMotion={reducedMotion}
+                  aiNotice={
+                    childId && generated ? (
+                      <AiNotice
+                        childId={childId}
+                        section="life_pathway"
+                        areaId={selectedArea?.id ?? null}
+                        item={String(milestoneIdx)}
+                      />
+                    ) : null
+                  }
                 />
                 <CompareSection t={t} reducedMotion={reducedMotion} />
                 <NinetyDaySection
@@ -376,6 +395,15 @@ export default function LifePathway() {
                   quality={superpower.quality}
                   t={t}
                   reducedMotion={reducedMotion}
+                  aiNotice={
+                    childId && areaOptions.length > 0 ? (
+                      <AiNotice
+                        childId={childId}
+                        section="ninety_day_moves"
+                        item={String(monthIdx)}
+                      />
+                    ) : null
+                  }
                 />
                 {childId ? (
                   <ChildQuestsSection childId={childId} childName={childName} />

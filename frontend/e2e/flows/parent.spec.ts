@@ -40,6 +40,38 @@ test.describe('Release', () => {
       ]);
   });
 
+  test('ALL-06 AI content is labelled, and a report sends where it was shown, never the text', async ({
+    api,
+    page,
+  }) => {
+    const items = someObservations().items;
+    await page.goto(`/Observations/${C}`);
+    await expect(page.getByText('Made by AI. It can be wrong.')).toHaveCount(items.length);
+    await page.getByRole('button', { name: 'Report AI content' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Report this content' });
+    await expect(dialog.getByRole('button', { name: 'Send report' })).toBeDisabled();
+    await dialog.getByRole('radio', { name: "It's wrong or doesn't fit my child" }).check();
+    await dialog.getByRole('button', { name: 'Send report' }).click();
+    await expect(page.getByText('Thank you. We review every report.')).toBeVisible();
+    await expect(dialog).toBeHidden();
+    expect(api.sent('POST /children/{id}/ai-reports')).toEqual([
+      { section: 'observations', reason: 'inaccurate', area_id: null, item: items[0]!.id },
+    ]);
+  });
+
+  test("ALL-06 a report that can't be sent says so and keeps the dialog", async ({ api, page }) => {
+    api.fail('POST /children/{id}/ai-reports', 429, 'Too many requests');
+    await page.goto(`/Observations/${C}`);
+    await page.getByRole('button', { name: 'Report AI content' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Report this content' });
+    await dialog.getByRole('radio', { name: 'Something else' }).check();
+    await dialog.getByRole('button', { name: 'Send report' }).click();
+    await expect(
+      page.getByText("You've sent a lot of reports. Please try again later."),
+    ).toBeVisible();
+    await expect(dialog).toBeVisible();
+  });
+
   test('REL-02 a pattern can be un-watched before saving', async ({ page }) => {
     const items = someObservations().items;
     await page.goto(`/Observations/${C}`);
@@ -508,6 +540,42 @@ test.describe('Account settings', () => {
     await confirm.getByRole('button', { name: 'Withdraw consent' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeVisible();
     expect(api.callsTo('DELETE /users/me/consents/child_data')).toHaveLength(1);
+  });
+
+  test('ACC-12 withdrawing the AI permission asks first, deletes nothing, then brings back the first-run step', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/AccountSettings');
+    await page.getByRole('button', { name: 'Withdraw permission to use AI' }).click();
+    const confirm = page.getByRole('alertdialog');
+    await expect(confirm).toContainText("Your children's data is kept.");
+    api.set('GET /users/me', { body: aUserAccount({ onboarded: false, consents: [] }) });
+    await confirm.getByRole('button', { name: 'Withdraw permission' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeVisible();
+    expect(api.callsTo('DELETE /users/me/consents/ai_processing')).toHaveLength(1);
+    expect(api.callsTo('DELETE /users/me/consents/child_data')).toHaveLength(0);
+  });
+
+  test('ACC-12 Cancel withdraws nothing', async ({ api, page }) => {
+    await page.goto('/AccountSettings');
+    await page.getByRole('button', { name: 'Withdraw permission to use AI' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('alertdialog')).toBeHidden();
+    expect(api.callsTo('DELETE /users/me/consents/ai_processing')).toHaveLength(0);
+  });
+
+  test('ACC-13 Account settings name who to write to and how soon they answer', async ({
+    page,
+  }) => {
+    await page.goto('/AccountSettings');
+    const section = page.getByRole('region', { name: 'Questions and complaints' });
+    await expect(section).toContainText('Grievance Officer');
+    await expect(section).toContainText('We answer within 30 days');
+    await expect(section.getByRole('link', { name: 'grievance@example.com' })).toHaveAttribute(
+      'href',
+      'mailto:grievance@example.com',
+    );
   });
 
   test('ACC-05 deleting a child: confirm, DELETE, gone from the menu', async ({ api, page }) => {

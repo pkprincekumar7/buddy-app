@@ -59,6 +59,12 @@ export const account = {
     await unwrap(services.users.DELETE('/api/v1/users/me/consents/child_data'));
   },
 
+  /** Withdraw permission to use AI (C-05): nothing is deleted, but every service refuses the
+   *  account until the first-run step asks for it again. */
+  async withdrawAiProcessing(): Promise<void> {
+    await unwrap(services.users.DELETE('/api/v1/users/me/consents/ai_processing'));
+  },
+
   email: {
     /** Cognito sends a code to `email`; the old address stays until it's verified. */
     async change(email: string): Promise<void> {

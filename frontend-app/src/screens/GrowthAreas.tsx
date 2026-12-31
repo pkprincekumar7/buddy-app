@@ -737,9 +737,10 @@ export default function GrowthAreas() {
         )}
       </Animated.View>
 
-      {activeArea && (
+      {activeArea && childId && (
         <GrowthAreaSheet
           key={activeArea.id}
+          childId={childId}
           area={activeArea}
           childName={childName}
           childGender={childGender}

@@ -14,13 +14,13 @@ module "alerts" {
 # ---------------------------------------------------------------------------
 # CloudWatch — log groups for ECS container logs
 # Retention is parameterised per environment: 7 days (dev/sbx), 30 days (stg),
-# 90 days (prod) via var.log_retention_days.
+# 365 days (prod, docs/compliance.md C-30) via var.log_retention_days.
 # ---------------------------------------------------------------------------
 
 # One per entry in local.services (services.tf): /ecs/<app>/<key>/<env>.
 resource "aws_cloudwatch_log_group" "service" {
   #checkov:skip=CKV_AWS_158:AWS-managed encryption is sufficient for application logs at this scale; CMK adds cost without meaningful security uplift
-  #checkov:skip=CKV_AWS_338:Retention is parameterised per environment — 7 days (dev/sbx), 30 days (stg), 90 days (prod) via var.log_retention_days
+  #checkov:skip=CKV_AWS_338:Retention is parameterised per environment — 7 days (dev/sbx), 30 days (stg), 365 days (prod, CERT-In and the DPDP Rules) via var.log_retention_days
   for_each = local.services
 
   name              = "/ecs/${var.app_name}/${each.key}/${var.environment}"

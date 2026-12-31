@@ -70,6 +70,7 @@ function setup(
   const view = render(
     <PortalHost>
       <GrowthAreaSheet
+        childId="c1"
         area={AREA}
         childName="Aarav"
         childGender="male"

@@ -22,6 +22,7 @@ from pymongo import AsyncMongoClient
 
 from children.app.intros import ensure_child_intros
 from children.app.kids import ensure_kid_activity
+from children.app.reports import ensure_ai_reports
 from children.app.store import ensure_children
 from children.app.withdrawals import ensure_consent_withdrawals
 from common import upload_tracking
@@ -121,6 +122,7 @@ class Runtime:
             await ensure_children(db)
             await ensure_kid_activity(db)
             await ensure_child_intros(db)
+            await ensure_ai_reports(db)
             await ensure_consent_withdrawals(db)
             await upload_tracking.ensure_pending_uploads(db)
             await ensure_outbox(db)

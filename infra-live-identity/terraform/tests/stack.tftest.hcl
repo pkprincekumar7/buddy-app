@@ -410,8 +410,8 @@ run "compliance_evidence_records_global_resources_in_us_east_1_only" {
     error_message = "Config writes only under AWSLogs/<account>/Config/, and only for this account."
   }
   assert {
-    condition     = length(aws_auditmanager_account_registration.main) == 0
-    error_message = "No Audit Manager unless enable_audit_manager."
+    condition     = one(one(aws_securityhub_automation_rule.cognito_3[0].criteria).compliance_security_control_id).value == "Cognito.3" && one(one(one(aws_securityhub_automation_rule.cognito_3[0].actions).finding_fields_update).workflow).status == "SUPPRESSED" && strcontains(one(one(one(aws_securityhub_automation_rule.cognito_3[0].actions).finding_fields_update).note).text, "NIST SP 800-63B-4")
+    error_message = "Cognito.3 is suppressed with its reason: the password policy follows NIST SP 800-63B-4 (plan decision 9)."
   }
 }
 
@@ -438,12 +438,11 @@ run "cognito_1_is_not_suppressed_once_threat_protection_is_enforced" {
     user_pool_tier         = "PLUS"
     threat_protection_mode = "ENFORCED"
     enable_security_hub    = true
-    enable_audit_manager   = true
   }
 
   assert {
-    condition     = length(aws_securityhub_automation_rule.cognito_1) == 0 && length(aws_auditmanager_account_registration.main) == 1 && !aws_auditmanager_account_registration.main[0].deregister_on_destroy
-    error_message = "With threat protection ENFORCED, Cognito.1 passes and needs no suppression; Audit Manager stays registered."
+    condition     = length(aws_securityhub_automation_rule.cognito_1) == 0 && length(aws_securityhub_automation_rule.cognito_3) == 1
+    error_message = "With threat protection ENFORCED, Cognito.1 passes and needs no suppression; Cognito.3 stays suppressed (the password policy doesn't change)."
   }
 }
 
@@ -460,16 +459,6 @@ run "local_cannot_have_security_hub" {
   }
 
   expect_failures = [var.enable_security_hub]
-}
-
-run "audit_manager_needs_security_hub" {
-  command = plan
-
-  variables {
-    enable_audit_manager = true
-  }
-
-  expect_failures = [var.enable_audit_manager]
 }
 
 run "dmarc_is_published_once_by_ap_south_1" {

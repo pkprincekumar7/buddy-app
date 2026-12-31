@@ -58,6 +58,7 @@ def test_internal_routes_stay_on_the_internal_app():
         "/api/v1/users/me/mfa",
         "/api/v1/users/me/export",
         "/api/v1/users/me/consents/child_data",
+        "/api/v1/users/me/consents/ai_processing",
         "/api/v1/users/{user_id}/profile",
         "/api/v1/users/{user_id}/preferences",
     }

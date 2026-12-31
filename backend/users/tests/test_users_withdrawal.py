@@ -1,5 +1,6 @@
-"""Withdrawing child_data consent (docs/cognito-auth-plan.md 4.8): `DELETE
-/users/me/consents/child_data` (users.app.withdrawal), with Cognito faked at its boundary."""
+"""Withdrawing a consent (docs/cognito-auth-plan.md 4.8): `DELETE
+/users/me/consents/child_data` and `/ai_processing` (users.app.withdrawal, docs/compliance.md
+C-05), with Cognito faked at its boundary."""
 
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ pytestmark = pytest.mark.live_service
 
 ME = "/api/v1/users/me"
 WITHDRAW = f"{ME}/consents/child_data"
+WITHDRAW_AI = f"{ME}/consents/ai_processing"
 
 
 def live(mongo_uri: str, test: Callable[[Running, FakeIdentity], Awaitable[None]]) -> None:
@@ -68,7 +70,7 @@ def test_withdrawing_child_data_consent_keeps_the_account(mongo_uri):
         assert fake.calls[-1] == ("set_onboarded", LOCATION, USERNAME, False)
         account = await stored(r)
         assert account["onboarded_at"] is None
-        assert {c["type"] for c in account["consents"]} == {"terms", "privacy"}
+        assert {c["type"] for c in account["consents"]} == {"terms", "privacy", "ai_processing"}
         (withdrawal,) = account["consent_withdrawals"]
         assert withdrawal["type"] == "child_data"
         assert withdrawal["version"] == CURRENT_VERSIONS["child_data"]
@@ -83,6 +85,51 @@ def test_withdrawing_child_data_consent_keeps_the_account(mongo_uri):
         # The account and the sign-in stay: back at the first-run step.
         me = await r.http.get(ME, headers=auth_header(onboarded=False))
         assert me.status_code == 200 and me.json()["onboarded"] is False
+
+    live(mongo_uri, test)
+
+
+def test_withdrawing_ai_processing_stops_the_ai_and_deletes_nothing(mongo_uri):
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        await onboarded(r)
+        before = await stored(r)
+        fake.calls.clear()
+        started = datetime.now(UTC)
+        response = await r.http.delete(WITHDRAW_AI, headers=auth_header())
+        assert response.status_code == 202
+        # Cognito first, as for child_data: every AI call needs the `onboarded` claim.
+        assert fake.calls[0] == ("set_onboarded", LOCATION, USERNAME, False)
+        assert fake.calls[-1] == ("set_onboarded", LOCATION, USERNAME, False)
+        account = await stored(r)
+        assert account["onboarded_at"] is None
+        assert {c["type"] for c in account["consents"]} == {"terms", "privacy", "child_data"}
+        (withdrawal,) = account["consent_withdrawals"]
+        assert withdrawal["type"] == "ai_processing"
+        assert withdrawal["version"] == CURRENT_VERSIONS["ai_processing"]
+        assert withdrawal["withdrawn_at"] >= started - timedelta(seconds=1)
+        assert account["version"] == before["version"] + 1
+        # No event: the children and their data stay.
+        assert await r.runtime.db.outbox.count_documents({}) == 0
+        again = await r.http.delete(WITHDRAW_AI, headers=auth_header(onboarded=False))
+        assert again.status_code == 202
+        assert len((await stored(r))["consent_withdrawals"]) == 1
+        # Giving permission again is the first-run step again, with every consent.
+        response = await r.http.put(
+            f"{ME}/onboarding", json=onboarding(), headers=auth_header(onboarded=False)
+        )
+        assert response.status_code == 200
+        assert {c["type"] for c in (await stored(r))["consents"]} == set(CURRENT_VERSIONS)
+
+    live(mongo_uri, test)
+
+
+def test_only_child_data_and_ai_processing_can_be_withdrawn_on_their_own(mongo_uri):
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        await onboarded(r)
+        with pytest.raises(ValueError, match="terms"):
+            await withdrawal.withdraw(r.runtime, await stored(r), datetime.now(UTC), "terms")
+        response = await r.http.delete(f"{ME}/consents/terms", headers=auth_header())
+        assert response.status_code == 404  # no route: the terms go with the account only
 
     live(mongo_uri, test)
 

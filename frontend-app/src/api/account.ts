@@ -69,6 +69,14 @@ export const account = {
     await unwrap(services.users.DELETE('/api/v1/users/me/consents/child_data'));
   },
 
+  /** Withdraw permission to use AI (C-05): nothing is deleted, but every service refuses the
+   *  account until the first-run step asks for it again. */
+  async withdrawAiProcessing(): Promise<void> {
+    await unwrap(
+      services.users.DELETE('/api/v1/users/me/consents/ai_processing'),
+    );
+  },
+
   mfa: {
     get: (): Promise<Mfa> => unwrap(services.users.GET('/api/v1/users/me/mfa')),
     /** Turn the email code at sign-in on or off. */

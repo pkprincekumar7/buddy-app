@@ -194,10 +194,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/children/{id}/ai-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Ai Content
+         * @description Report AI-generated content about the child as offensive, harmful or wrong (Google Play's AI-generated content policy): the operator reviews reports to change the prompts and filters. Stored with the child and deleted with them.
+         */
+        post: operations["report_ai_content_api_v1_children__id__ai_reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AiReportIn
+         * @description `POST /children/{id}/ai-reports`: AI content the parent flags (docs/compliance.md C-22).
+         *     Where it was and why, never a copy of the text (children/app/reports.py).
+         */
+        AiReportIn: {
+            /**
+             * Section
+             * @description Where the content was shown
+             * @enum {string}
+             */
+            section: "personality_profile" | "growth_questions" | "growth_recommendations" | "ninety_day_moves" | "life_pathway" | "ninety_day_plan" | "event_tracker" | "observations";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "offensive" | "harmful" | "inaccurate" | "other";
+            /**
+             * Area Id
+             * @description The growth area, if any
+             */
+            area_id?: string | null;
+            /**
+             * Item
+             * @description Which item in the section (an observation's id, a milestone's number)
+             */
+            item?: string | null;
+        };
+        /** AiReportOut */
+        AiReportOut: {
+            /** Id */
+            id: string;
+        };
         /** Child */
         Child: {
             /** Id */
@@ -858,6 +911,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Intros"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_ai_content_api_v1_children__id__ai_reports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The child's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiReportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiReportOut"];
                 };
             };
             /** @description Validation Error */

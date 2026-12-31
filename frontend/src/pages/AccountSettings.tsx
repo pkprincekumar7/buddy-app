@@ -18,6 +18,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import EmailSection from '@/components/account/EmailSection';
+import ContactSection from '@/components/account/ContactSection';
 import DataSection from '@/components/account/DataSection';
 import DeleteAccountSection from '@/components/account/DeleteAccountSection';
 import SecuritySection from '@/components/account/SecuritySection';
@@ -211,6 +212,8 @@ export default function AccountSettings() {
       <SecuritySection />
 
       <DataSection onWithdrawn={onWithdrawn} />
+
+      <ContactSection />
 
       <section className="space-y-3 rounded-2xl bg-card p-6 border-edge">
         <h2 className="text-lg font-semibold text-foreground">Sign out of all devices</h2>

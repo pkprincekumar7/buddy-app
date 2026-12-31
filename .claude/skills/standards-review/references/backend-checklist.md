@@ -90,7 +90,7 @@
     declared fields (`model_dump(exclude_unset=True)`); scoping fields (`user_id`, `location`) are
     set server-side, never taken from the client, and don't change after create.
 17. **Per-child side data** — data kept per child that the child document doesn't need
-    (`child_intros`, `kid_activity`) is in its own collection keyed by the child's id, so a
+    (`child_intros`, `kid_activity`, `ai_reports`) is in its own collection keyed by the child's id, so a
     write doesn't bump the child's `version` or publish `child.changed`. It has its own
     validator and `ensure_*` called from `Runtime.prepare()`, refuses a soft-deleted or
     tombstoned child, and is deleted in both purge paths (`lifecycle.purge_one` and

@@ -411,10 +411,13 @@ After the first sign-in, before any other screen, the app asks for:
 - the details today's `Register` page collects, apart from the email and password: first,
   middle and last name and the address (the profile);
 - confirmation that they're an adult and the child's parent or guardian;
-- acceptance of the terms, the privacy notice and the processing of the child's data.
+- acceptance of the terms, the privacy notice and the processing of the child's data;
+- on a second screen, the permission to use AI (`ai_processing`, added 2026-12-31 for
+  `docs/compliance.md` C-05): it names OpenAI and Anthropic (Gemini is never used in stg or
+  prod, C-04) and what each gets, and its button is the permission (no tick box). Its list is `frontend/src/lib/aiProcessing.ts`.
 
 The `users` service stores `country_code`, `adult_confirmed_at` and
-`consents: [{type: "terms" | "privacy" | "child_data", version, accepted_at}]` in the user's region.
+`consents: [{type: "terms" | "privacy" | "child_data" | "ai_processing", version, accepted_at}]` in the user's region.
 Every other API refuses the user (`403 onboarding_required`) until this is done. Withdrawing
 `child_data` consent starts the child-data purge. This record is the evidence for Article 7(1).
 
@@ -426,6 +429,9 @@ and carries on. The policies in `backend/common/authz.py` refuse a token without
 `403 onboarding_required` in every service but `users`, whose first-run and account routes accept
 it. No app client may read or write the attribute (6.1). Withdrawing `child_data` consent sets it
 to `"false"`, so within 5 minutes, at the next refresh, the user is back at the first-run step.
+Withdrawing `ai_processing` (`DELETE /api/v1/users/me/consents/ai_processing`) does the same with
+nothing deleted and no event: the gate alone stops every AI call, since no service answers the
+account until the step, AI permission included, is done again.
 
 Withdrawing (decision 12) is `DELETE /api/v1/users/me/consents/child_data`. `users` sets the
 attribute first, so a failure after it only asks the parent to consent again; then, in one
@@ -679,7 +685,7 @@ rebuilt (6.6) and a move away from Cognito needs no ID map (13.3).
 | Pre sign-up and Pre token generation triggers | `modules/cognito/functions/pre_signup.py` (4.11) and `modules/cognito/functions/pre_token.py` (5.3, v2 event, adds the `uid` and `onboarded` claims): one Lambda function of each per region, attached to every pool there. Pre sign-up's role: `ListUsers` and `AdminLinkProviderForUser` on that region's pools only; Pre token generation's needs no permissions beyond writing its logs, since the event carries `custom:uid` and `custom:onboarded`. Both are in `infra-live-identity` in every environment, because a pool can't sign anyone in without them |
 | `infra-live-edge` | Lambda@Edge reads every pool's issuer, JWKS and client IDs (from SSM) and the location → region map. The token handler's paths (`/auth/signin`, `/auth/callback`, `/auth/refresh`, `/auth/signout`) as their own cache behaviour with caching off; the handler's role may read the web clients' secrets, which `infra-live-identity` keeps in Secrets Manager in us-east-1 (6.2). The validator's `jwt_public_keys`, `jwt_issuer` and `jwt_audience` template inputs (`lambda_edge.tf`) and the `jwt_public_keys` variable are removed |
 | `services.tf` | Every service gets `COGNITO_ISSUERS` (issuer → location) and the client IDs. Today's token wiring is removed: the `JWT_KEY_ID`, `JWT_PUBLIC_KEYS`, `JWT_ISSUER` and `JWT_AUDIENCE` environment variables (`jwt_environment`), auth's secret keys `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID` and `EMAIL_HMAC_PEPPER` (`secret_keys`), and the `jwt_key_id` and `jwt_public_keys` variables |
-| Compliance evidence (`compliance.tf`) | Security Hub with the AWS Foundational Security Best Practices standard, the AWS Config recorder (global resources in us-east-1 only) and an evidence bucket per region, with `enable_security_hub` (stg and prod); Audit Manager registration with `enable_audit_manager` (prod). Here because each is one per account and region and must outlive the nightly destroys ([compliance.md](compliance.md) 6) |
+| Compliance evidence (`compliance.tf`) | Security Hub with the AWS Foundational Security Best Practices standard, the AWS Config recorder (global resources in us-east-1 only) and an evidence bucket per region, with `enable_security_hub` (stg and prod); the Cognito.1 and Cognito.3 automation rules. No Audit Manager: it takes no new accounts ([compliance.md](compliance.md) C-14). Here because each is one per account and region and must outlive the nightly destroys ([compliance.md](compliance.md) 6) |
 | CloudTrail | Cognito management events are in each account's CloudTrail event history (90 days, every region, no trail needed); a trail keeps them longer where `enable_cloudtrail` is on (stg and prod backend), and is destroyed with the environment (6.2, deferred SEC-09) |
 
 **Per-environment defaults** (`infra-live-identity/terraform/tfvars/`):
@@ -690,7 +696,6 @@ rebuilt (6.6) and a move away from Cognito needs no ID map (13.3).
 | `user_pool_tier` | Essentials | Essentials | Essentials | Essentials | Plus |
 | `enable_waf` | false | false | false | true | true |
 | `enable_security_hub` (Security Hub, Config) | false | false | false | true | true |
-| `enable_audit_manager` | false | false | false | false | true |
 | Replicas and failover | No | No | No | Not for now (decision 5) | Not for now (decision 5) |
 | `local` app client | Yes | No | No | No | No |
 | Deletion protection | On | On | On | On | On |
@@ -726,7 +731,7 @@ the domains and SES identities every day.
 | SES domain identities, DKIM and DMARC records and configuration sets | Verification and reset emails; DKIM keys and the sending reputation stay stable |
 | The AWS WAF web ACLs on the pools (stg and prod) | Managed login stays reachable while the rest of the environment is down, so it stays protected |
 | The log groups for Plus user activity logs (prod) | Sign-in audit history, with its retention period |
-| Security Hub, AWS Config and its evidence bucket, Audit Manager (stg and prod, [compliance.md](compliance.md) 6) | The findings and the configuration record are the compliance evidence; disabling Security Hub deletes its findings |
+| Security Hub, AWS Config and its evidence bucket (stg and prod, [compliance.md](compliance.md) 6) | The findings and the configuration record are the compliance evidence; disabling Security Hub deletes its findings |
 
 Each pool, in every environment, also has `deletion_protection = ACTIVE` and Terraform
 `prevent_destroy`, so neither a mistaken workflow run nor a console click can delete it.
@@ -1108,7 +1113,7 @@ that branch, applied to dev. Section 7 lists the same work by area, with its pha
 | 2d. Mobile app | Amplify Auth with managed login (13.1, item 3 decided first) and the same screens as 2c; the admin screens deleted | `./check.sh app` and the Maestro flows pass; the same dev checks on iOS and Android |
 | 3. MFA, passkeys, Google | MFA as decided in 13.1 and passkeys in every pool; Google sign-in in every pool, for invited users only, with the Pre sign-up trigger in place since phase 1a (4.2, 4.11); the apps' settings screens (links to managed login) | Playwright and Maestro flows for each in dev, including Google linking to an invited account and refusing an uninvited one (4.11) |
 | 4a. Rollout | Promote to sbx, stg, then prod with the usual workflows, each after its identity stack (1b). Each environment's full apply removes the `auth` ECS services; then, by hand, its `auth` database is dropped in Atlas and its GitHub environment loses the JWT and pepper secrets and variables (section 7); dev's go once 2a is applied there. The mobile app is released with each environment's pool settings (13.1, item 3), prod's through the app stores. No environment holds data to keep, so there's no migration and no period with both systems. Before the first invitation in prod: the checks in decision 6, and prod threat protection starts in audit-only mode ([compliance.md](compliance.md) 6). Run order: "How 4a is run" below | Every environment signs in through Cognito only, on the web and in the mobile app, with no `auth` service, database or JWT secrets left; the prod checks done before the first invitation |
-| 4b. Compliance evidence | Security Hub, AWS Config, Audit Manager, runbooks ([compliance.md](compliance.md) 6), including the pool-recovery runbook (6.6) | Security Hub shows no unexplained failures; prod threat protection in full-function mode; each runbook exists; a pool destroyed in dev on purpose recovered with every user's data |
+| 4b. Compliance evidence | Security Hub, AWS Config, runbooks ([compliance.md](compliance.md) 6), including the pool-recovery runbook (6.6) | Security Hub shows no unexplained failures; prod threat protection in full-function mode; each runbook exists; a pool destroyed in dev on purpose recovered with every user's data |
 | 5. Per-location storage | The eu-west-1 and us-east-1 clusters (option B, decided 2026-12-30, 2.3) with the moved `eu`, `us` and `br` data and uploads; the four changes in 2.3 and DB-01's "What changes if B is chosen"; remove stg and prod from `served_from`; the edge routes each location to its region | Every location's API calls are handled, and its data stored, in its own region |
 
 **How 2a is built, in order.** Each step passes its own checks before the next starts; the steps
@@ -1501,35 +1506,40 @@ runbooks run).
 
 - **Decided 2026-12-30:** the identity stack owns the compliance services (each is one per
   account and region, and the stack runs in every region and outlives the nightly destroys), in
-  stg and prod only, with Audit Manager in prod only. The compliance section first said "every account": dev and sbx stay
+  stg and prod only. The compliance section first said "every account": dev and sbx stay
   off for cost, like GuardDuty, and `local` can't have them (it shares dev's account).
-- **Terraform** (`infra-live-identity/terraform/compliance.tf`, `enable_security_hub` and
-  `enable_audit_manager` in each environment's tfvars): Security Hub with only the AWS
-  Foundational Security Best Practices standard and consolidated control findings; the AWS
+- **Changed 2026-12-31: no Audit Manager, and Cognito.3 suppressed** ([compliance.md](compliance.md)
+  C-14, C-15). AWS Audit Manager has taken no new accounts or regions since 2026-04-30, so
+  prod's registration (`enable_audit_manager`) was removed before it was ever applied; audit
+  evidence comes from a compliance tool instead (compliance.md C-134, the runbooks' "Audit
+  evidence"). Security Hub's Cognito.3 fails the pools' NIST password policy (decision 9) by
+  design, so a second automation rule, `cognito_3`, suppresses it with that reason in stg and
+  prod; the control's parameters could say so instead, but the provider sets them only through
+  AWS Organizations' central configuration. Cognito.5 is left to the first stg review.
+- **Terraform** (`infra-live-identity/terraform/compliance.tf`, `enable_security_hub` in each
+  environment's tfvars): Security Hub with only the AWS Foundational Security Best Practices
+  standard and consolidated control findings; the AWS
   Config recorder (every supported type, continuous; the global ones in us-east-1 only) on
   Config's service-linked role, as Security Hub's Config.1 control asks (made once per account
   by hand, since the regions apply in parallel: `docs/environments.md` section 4), and its
   delivery channel; an evidence bucket per region (versioned, Config's files kept
-  `log_retention_days`, Audit Manager's reports under `audit-manager/`); the Cognito.1
-  automation rule ([compliance.md](compliance.md) 6); Audit Manager's registration. Tests: `tests/stack.tftest.hcl` (the
+  `log_retention_days`); the Cognito.1 and Cognito.3 automation rules
+  ([compliance.md](compliance.md) 6). Tests: `tests/stack.tftest.hcl` (the
   recorder's regions and role, the bucket and its policy, the standard, the rule going with
-  `ENFORCED`, both validations) and every environment's runs.
-- **Deviation, recorded: the Audit Manager assessments are made by hand.** Each names a person's
-  role as its owner and a scope chosen once, and the framework names can only be checked in
-  prod's own account, which stg can't test first. The runbook has the steps.
+  `ENFORCED`, Cognito.3's rule, the validation) and every environment's runs.
 - **The runbooks** ([compliance-runbooks.md](compliance-runbooks.md)): Security Hub findings,
-  threat protection to full function, the Audit Manager assessments, the pool recovery drill
+  threat protection to full function, audit evidence, the pool recovery drill
   (6.6), the access review, AWS Artifact, the personal data breach (Articles 33 and 34), and
   restriction and objection requests (Articles 18 and 21).
 - **Costs** in 11.3, "Compliance evidence": stg's Config line, driven by the nightly rebuilds,
   is the one to check after the first month.
 - **To confirm on the first stg apply:** the recorder starts and delivers to the bucket with its
   own role; Security Hub enables the standard (`aws securityhub get-enabled-standards`); the
-  Cognito.1 rule suppresses stg's findings with its note. **On the first prod apply:** Audit
-  Manager registers in each region.
+  Cognito.1 and Cognito.3 rules suppress stg's findings with their notes; whether Cognito.5
+  fails (compliance-runbooks.md, "Security Hub findings").
 - **The done-when, for the owner, after 4a:** the first review of Security Hub's findings
   (each failure fixed or suppressed with its reason); threat protection switched to
-  `ENFORCED` two weeks after the first invitation; the Audit Manager assessments made; the pool
+  `ENFORCED` two weeks after the first invitation; the pool
   recovery drill passed in dev; and each runbook's first record kept.
 
 **How 5 was built.** **Code built** (2026-12-30, not yet applied); the clusters, the data move
@@ -1638,26 +1648,27 @@ their ECR, secret and alarm costs: $265 a month more. "Change" compares with tha
 
 | Prod MAU | 1K | 10K | 100K | 1M | 10M | 100M |
 |---|---|---|---|---|---|---|
-| Before, with the auth service | $1,751 | $1,759 | $1,875 | $3,223 | $17,336 | $155,862 |
-| Grand total in `aws-cost-estimate.md` (no auth service) | $1,486 | $1,494 | $1,610 | $2,958 | $17,071 | $155,597 |
+| Before, with the auth service | $1,751 | $1,759 | $1,879 | $3,270 | $17,808 | $160,587 |
+| Grand total in `aws-cost-estimate.md` (no auth service) | $1,486 | $1,494 | $1,614 | $3,005 | $17,543 | $160,322 |
 | + Cognito Essentials | $0 | $0 | $1,350 | $14,850 | $149,850 | $1,499,850 |
-| **Total with Essentials** | **$1,486** | **$1,494** | **$2,960** | **$17,808** | **$166,921** | **$1,655,447** |
-| Change | −15% | −15% | +58% | +453% | +863% | +962% |
+| **Total with Essentials** | **$1,486** | **$1,494** | **$2,964** | **$17,855** | **$167,393** | **$1,660,172** |
+| Change | −15% | −15% | +58% | +446% | +840% | +934% |
 | + Cognito Plus instead | $20 | $200 | $2,000 | $20,000 | $200,000 | $2,000,000 |
-| **Total with Plus** | **$1,506** | **$1,694** | **$3,610** | **$22,958** | **$217,071** | **$2,155,597** |
-| Change | −14% | −4% | +93% | +612% | +1,152% | +1,283% |
+| **Total with Plus** | **$1,506** | **$1,694** | **$3,614** | **$23,005** | **$217,543** | **$2,160,322** |
+| Change | −14% | −4% | +92% | +604% | +1,122% | +1,245% |
 | + Replica on Plus, if added later (decision 5) | $6 | $60 | $600 | $6,000 | $60,000 | $600,000 |
-| Total with Plus and a replica | $1,512 | $1,754 | $4,210 | $28,958 | $277,071 | $2,755,597 |
-| Change | −14% | 0% | +125% | +798% | +1,498% | +1,668% |
+| Total with Plus and a replica | $1,512 | $1,754 | $4,214 | $29,005 | $277,543 | $2,760,322 |
+| Change | −14% | 0% | +124% | +787% | +1,459% | +1,619% |
 
 Formulas: Essentials = (MAU − 10,000) × $0.015; Plus = MAU × $0.02; replica on Plus = MAU × $0.006
 per replica region. **Prod's bill is the "Total with Plus" row** (decision 1; no replica, decision 5).
-These rows leave out identity's fixed costs, about $35 a month in prod (11.3).
+These rows leave out identity's fixed costs, about $35 a month in prod (11.3). Both bills keep
+prod's logs 365 days (`aws-cost-estimate.md`, CloudWatch), so the change is Cognito's alone.
 
 - **Up to about 10,000 users the bill goes down,** even on Plus and with identity's fixed costs,
   because there's no auth service.
 - **Above about 100,000 users Cognito is the largest line.** At 1M MAU, Cognito Plus ($20,000) is
-  about 7 times the rest of the infrastructure ($2,958). Ask AWS for volume pricing
+  about 7 times the rest of the infrastructure ($3,005). Ask AWS for volume pricing
   before that scale.
 - local, dev, sbx and stg on Essentials stay inside the free tier (11.3).
 
@@ -1704,7 +1715,6 @@ so these are estimates to check against Cost Explorer after the first month, not
 |---|---|---|---|
 | AWS Config | $0.003 per configuration item recorded (continuous), $0.001 per rule evaluation (Security Hub's controls run as Config rules) | **$40–120 a month**: the nightly destroy and apply records every backend and edge resource twice a day, and each change re-runs the rules | **$15–40 a month**: few changes outside releases |
 | AWS Security Hub (FSBP) | $0.0010 per security check (first 100,000 a month per region), finding ingestion free for the first 10,000 | $5–15 a month, three regions | $5–15 a month, three regions |
-| AWS Audit Manager | $1.25 per 1,000 resource assessments | — | $10–40 a month per region with the SOC 2 and GDPR assessments |
 | The evidence bucket (S3) | $0.023 per GB a month | Cents | Cents |
 
 - **stg's Config line is the one to watch.** If it's above the estimate, the levers are, in
@@ -2021,8 +2031,7 @@ the accepted risks. This plan keeps how each control is built.
 - [Infrastructure security in Amazon Cognito](https://docs.amazonaws.cn/en_us/cognito/latest/developerguide/infrastructure-security.html)
 - [Security Hub controls for Amazon Cognito](https://docs.aws.amazon.com/securityhub/latest/userguide/cognito-controls.html)
 - [Cognito threat protection](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pool-settings-advanced-security-threat-protection.html)
-- [Audit Manager supported frameworks](https://docs.aws.amazon.com/audit-manager/latest/userguide/framework-overviews.html)
-- [Audit Manager SOC 2 framework](https://docs.aws.amazon.com/audit-manager/latest/userguide/SOC2.html)
+- [AWS Audit Manager availability change](https://docs.aws.amazon.com/audit-manager/latest/userguide/audit-manager-availability-change.html)
 - [Datadog: Getting started with Datadog sites](https://docs.datadoghq.com/getting_started/site/)
 - [Datadog: Organization topology](https://docs.datadoghq.com/account_management/organization_topology/)
 - [Atlassian: Understand data residency](https://support.atlassian.com/security-and-access-policies/docs/understand-data-residency/)

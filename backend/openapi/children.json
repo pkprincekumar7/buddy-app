@@ -739,10 +739,150 @@
           }
         }
       }
+    },
+    "/api/v1/children/{id}/ai-reports": {
+      "post": {
+        "tags": [
+          "children"
+        ],
+        "summary": "Report Ai Content",
+        "description": "Report AI-generated content about the child as offensive, harmful or wrong (Google Play's AI-generated content policy): the operator reviews reports to change the prompts and filters. Stored with the child and deleted with them.",
+        "operationId": "report_ai_content_api_v1_children__id__ai_reports_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "The child's id",
+              "title": "Id"
+            },
+            "description": "The child's id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiReportIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiReportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AiReportIn": {
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": [
+              "personality_profile",
+              "growth_questions",
+              "growth_recommendations",
+              "ninety_day_moves",
+              "life_pathway",
+              "ninety_day_plan",
+              "event_tracker",
+              "observations"
+            ],
+            "title": "Section",
+            "description": "Where the content was shown"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "offensive",
+              "harmful",
+              "inaccurate",
+              "other"
+            ],
+            "title": "Reason"
+          },
+          "area_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area Id",
+            "description": "The growth area, if any"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item",
+            "description": "Which item in the section (an observation's id, a milestone's number)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "section",
+          "reason"
+        ],
+        "title": "AiReportIn",
+        "description": "`POST /children/{id}/ai-reports`: AI content the parent flags (docs/compliance.md C-22).\nWhere it was and why, never a copy of the text (children/app/reports.py)."
+      },
+      "AiReportOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "AiReportOut"
+      },
       "Child": {
         "properties": {
           "id": {

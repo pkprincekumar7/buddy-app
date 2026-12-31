@@ -102,6 +102,7 @@ def test_openai_is_first_and_logs_one_line_without_the_prompt(caplog):
     assert call["model"] == "gpt-5.4-mini" and 4.9 < call["timeout"] <= 5  # the budget left
     assert call["response_format"] == {"type": "json_object"}
     assert call["max_completion_tokens"] == 4096  # the cap; reasoning models reject max_tokens
+    assert call["store"] is False  # a child's data isn't kept for evals or distillation (C-04)
     assert "OUTPUT SCHEMA" in call["messages"][0]["content"]
     record = next(r for r in caplog.records if hasattr(r, "llm_call"))
     line = record.llm_call  # a top-level field of the JSON line (JOB-03's metric filters)
@@ -332,6 +333,36 @@ def test_config_from_env_and_real_sdk_clients():
     assert LlmClient(LlmConfig.from_env({}), circle="grow").available() == dict.fromkeys(
         llm.PRIORITY, False
     )
+
+
+@pytest.mark.parametrize("app_env", ["stg", "prod"])
+def test_gemini_is_never_used_for_real_children(app_env, caplog):
+    # The Gemini API's terms rule out services likely used by under-18s (docs/compliance.md
+    # C-04): in stg and prod its key is dropped, so neither a fallback nor a name reaches it.
+    environ = {"APP_ENV": app_env, "OPENAI_API_KEY": "sk-test", "GEMINI_API_KEY": "g-test"}
+    with caplog.at_level("WARNING", logger="common.generation.llm"):
+        config = LlmConfig.from_env(environ)
+    assert config.gemini_api_key == ""
+    assert "g-test" not in caplog.text and f"APP_ENV={app_env}" in caplog.text
+    client = LlmClient(config, circle="grow")
+    assert client.available() == {"openai": True, "anthropic": False, "gemini": False}
+    asyncio.run(client.aclose())
+
+
+@pytest.mark.parametrize("environ", [{"APP_ENV": "dev"}, {"APP_ENV": "sbx"}, {}])
+def test_gemini_stays_a_fallback_with_test_data(environ, caplog):
+    with caplog.at_level("WARNING", logger="common.generation.llm"):
+        config = LlmConfig.from_env({**environ, "GEMINI_API_KEY": "g-test"})
+    assert config.gemini_api_key == "g-test" and not caplog.records
+
+
+def test_no_gemini_key_in_prod_logs_nothing(caplog):
+    with caplog.at_level("WARNING", logger="common.generation.llm"):
+        assert (
+            LlmConfig.from_env({"APP_ENV": "prod", "GEMINI_API_KEY": "REPLACE_ME"}).gemini_api_key
+            == ""
+        )
+    assert not caplog.records
 
 
 def test_a_key_still_at_its_placeholder_is_unconfigured():

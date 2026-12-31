@@ -70,8 +70,8 @@ run "prod_ap_south_1_plans" {
     error_message = "prod's pools have the region's web ACL, in Count mode until its log is checked (6.1)."
   }
   assert {
-    condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Dated exception: threat protection in AUDIT mode") && length(aws_auditmanager_account_registration.main) == 1
-    error_message = "prod has Security Hub (FSBP), Config and Audit Manager, with Cognito.1 a dated exception while threat protection is AUDIT (compliance.md 6)."
+    condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Dated exception: threat protection in AUDIT mode") && length(aws_securityhub_automation_rule.cognito_3) == 1
+    error_message = "prod has Security Hub (FSBP) and Config, with Cognito.1 a dated exception while threat protection is AUDIT and Cognito.3 an accepted deviation (compliance.md 6)."
   }
 }
 
@@ -112,8 +112,8 @@ run "prod_eu_west_1_plans" {
     error_message = "prod's pools have the region's web ACL, in Count mode until its log is checked (6.1)."
   }
   assert {
-    condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Dated exception: threat protection in AUDIT mode") && length(aws_auditmanager_account_registration.main) == 1
-    error_message = "prod has Security Hub (FSBP), Config and Audit Manager, with Cognito.1 a dated exception while threat protection is AUDIT (compliance.md 6)."
+    condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Dated exception: threat protection in AUDIT mode") && length(aws_securityhub_automation_rule.cognito_3) == 1
+    error_message = "prod has Security Hub (FSBP) and Config, with Cognito.1 a dated exception while threat protection is AUDIT and Cognito.3 an accepted deviation (compliance.md 6)."
   }
 }
 
@@ -154,7 +154,7 @@ run "prod_us_east_1_plans" {
     error_message = "prod's pools have the region's web ACL, in Count mode until its log is checked (6.1)."
   }
   assert {
-    condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Dated exception: threat protection in AUDIT mode") && length(aws_auditmanager_account_registration.main) == 1
-    error_message = "prod has Security Hub (FSBP), Config and Audit Manager, with Cognito.1 a dated exception while threat protection is AUDIT (compliance.md 6)."
+    condition     = length(aws_securityhub_standards_subscription.fsbp) == 1 && length(aws_config_configuration_recorder_status.main) == 1 && length(aws_securityhub_automation_rule.cognito_1) == 1 && startswith(aws_securityhub_automation_rule.cognito_1[0].description, "Dated exception: threat protection in AUDIT mode") && length(aws_securityhub_automation_rule.cognito_3) == 1
+    error_message = "prod has Security Hub (FSBP) and Config, with Cognito.1 a dated exception while threat protection is AUDIT and Cognito.3 an accepted deviation (compliance.md 6)."
   }
 }

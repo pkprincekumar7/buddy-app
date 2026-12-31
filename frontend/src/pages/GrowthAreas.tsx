@@ -677,9 +677,10 @@ export default function GrowthAreas() {
       </motion.div>
 
       <AnimatePresence>
-        {activeArea && (
+        {activeArea && childId && (
           <GrowthAreaSheet
             key={activeArea.id}
+            childId={childId}
             area={activeArea}
             childName={childName}
             childGender={childGender}

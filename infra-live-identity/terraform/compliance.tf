@@ -1,13 +1,16 @@
 # Compliance evidence (docs/compliance.md 6, phase 4b): AWS Security Hub with the AWS
-# Foundational Security Best Practices standard, the AWS Config recorder its checks run on, and
-# AWS Audit Manager. Each is one per account and region, so they sit in this stack: it runs in
+# Foundational Security Best Practices standard, and the AWS Config recorder its checks run on.
+# Each is one per account and region, so they sit in this stack: it runs in
 # every region and is never destroyed by the environment workflows or the scheduler, so the
 # findings and Config's record outlive the nightly destroys of dev, sbx and stg.
 #
 # Env matrix (tfvars):
 #   local, dev, sbx — all off (local shares dev's account; dev and sbx for cost, like GuardDuty)
 #   stg             — Security Hub and Config
-#   prod            — Security Hub, Config and Audit Manager
+#   prod            — Security Hub and Config
+#
+# No AWS Audit Manager: it takes no new accounts or regions since 2026-04-30 (compliance.md C-14),
+# so SOC 2 and GDPR evidence comes from a compliance tool instead (compliance.md 6, C-134).
 #
 # Config records the account's global resources (IAM) in us-east-1 only, so they're recorded,
 # and checked by Security Hub, once.
@@ -25,15 +28,15 @@ locals {
     ) : (
     "Dated exception: threat protection in ${var.threat_protection_mode} mode for two weeks from the first invitation, then ENFORCED (docs/compliance.md 6)."
   )
+  cognito_3_note = "Accepted deviation: 15+ characters with no character-class rules, as NIST SP 800-63B-4 advises (plan decision 9, docs/compliance.md 6)."
 }
 
-# --- The evidence bucket: Config's history and snapshots (AWSLogs/), and Audit Manager's
-# --- assessment reports (audit-manager/, prod).
+# --- The evidence bucket: Config's history and snapshots (AWSLogs/).
 
 resource "aws_s3_bucket" "compliance" {
   #checkov:skip=CKV_AWS_144:Cross-region replication would copy the account's configuration record out of its region; versioning protects it in place
   #checkov:skip=CKV_AWS_18:Access logging adds a second bucket for a few writes an hour; CloudTrail records the bucket's API calls
-  #checkov:skip=CKV2_AWS_62:Nothing reacts to new objects: Security Hub and Audit Manager read Config through its API
+  #checkov:skip=CKV2_AWS_62:Nothing reacts to new objects: Security Hub reads Config through its API
   #checkov:skip=CKV_AWS_145:SSE-S3; a customer-managed key scheduled for deletion would make the evidence unreadable
   count         = var.enable_security_hub ? 1 : 0
   bucket        = local.compliance_bucket
@@ -50,9 +53,9 @@ resource "aws_s3_bucket_versioning" "compliance" {
 }
 
 # Config's files are kept log_retention_days (365 in stg and prod: a SOC 2 Type II period is 3 to
-# 12 months, compliance.md 8); the assessment reports are kept until removed by hand.
+# 12 months, compliance.md 8).
 resource "aws_s3_bucket_lifecycle_configuration" "compliance" {
-  #checkov:skip=CKV_AWS_300:Incomplete uploads are aborted under AWSLogs/, where Config writes; Audit Manager's reports, the only other writer, are single uploads made by hand
+  #checkov:skip=CKV_AWS_300:Incomplete uploads are aborted under AWSLogs/, the only prefix anything writes to (Config)
   count  = var.enable_security_hub ? 1 : 0
   bucket = aws_s3_bucket.compliance[0].id
 
@@ -251,14 +254,42 @@ resource "aws_securityhub_automation_rule" "cognito_1" {
   depends_on = [aws_securityhub_account.main]
 }
 
-# --- AWS Audit Manager (prod)
-#
-# Terraform registers the account in the region; the SOC 2 and GDPR assessments are made once
-# in the console, with the owner as process owner and s3://<compliance bucket>/audit-manager/
-# for their reports (docs/compliance-runbooks.md, "Audit Manager assessments"). Its evidence
-# comes from Config, Security Hub and CloudTrail.
+# Cognito.3 asks for every character class (its default parameters). The pools follow NIST SP
+# 800-63B-4 instead: 15+ characters and no composition rules (modules/cognito/main.tf, plan
+# decision 9), so the finding is an accepted deviation, kept for as long as the policy is. The
+# control's parameters could say so instead, but the provider can't set them without AWS
+# Organizations' central configuration, and this project changes AWS only through Terraform.
+resource "aws_securityhub_automation_rule" "cognito_3" {
+  count       = var.enable_security_hub ? 1 : 0
+  rule_name   = "${local.prefix}-cognito-3-password-policy"
+  description = local.cognito_3_note
+  rule_order  = 2
+  rule_status = "ENABLED"
 
-resource "aws_auditmanager_account_registration" "main" {
-  count                 = var.enable_audit_manager ? 1 : 0
-  deregister_on_destroy = false
+  criteria {
+    compliance_security_control_id {
+      comparison = "EQUALS"
+      value      = "Cognito.3"
+    }
+    aws_account_id {
+      comparison = "EQUALS"
+      value      = local.account_id
+    }
+  }
+
+  actions {
+    type = "FINDING_FIELDS_UPDATE"
+
+    finding_fields_update {
+      note {
+        text       = local.cognito_3_note
+        updated_by = "terraform: infra-live-identity"
+      }
+      workflow {
+        status = "SUPPRESSED"
+      }
+    }
+  }
+
+  depends_on = [aws_securityhub_account.main]
 }

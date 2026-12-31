@@ -37,7 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from pymongo.asynchronous.client_session import AsyncClientSession
 
-from children.app import intros, kids, withdrawals
+from children.app import intros, kids, reports, withdrawals
 from children.app.intros import CHILD_INTROS, IntroKey
 from children.app.kids import KID_ACTIVITY
 from children.app.runtime import SERVICE, Runtime
@@ -961,6 +961,66 @@ async def mark_intro(id: ChildId, key: IntroKeyPath, runtime: Ready, caller: Sig
     return Intros(seen=intros.seen(result["doc"]))
 
 
+class AiReportIn(BaseModel):
+    """`POST /children/{id}/ai-reports`: AI content the parent flags (docs/compliance.md C-22).
+    Where it was and why, never a copy of the text (children/app/reports.py)."""
+
+    model_config = _Strict
+    section: reports.Section = Field(description="Where the content was shown")
+    reason: reports.Reason
+    area_id: str | None = Field(
+        default=None, max_length=reports.REF_MAX, description="The growth area, if any"
+    )
+    item: str | None = Field(
+        default=None,
+        max_length=reports.REF_MAX,
+        description="Which item in the section (an observation's id, a milestone's number)",
+    )
+
+
+class AiReportOut(BaseModel):
+    id: str
+
+
+@router.post(
+    "/{id}/ai-reports",
+    status_code=201,
+    dependencies=[Depends(per_user("20/hour"))],
+    description="Report AI-generated content about the child as offensive, harmful or wrong "
+    "(Google Play's AI-generated content policy): the operator reviews reports to change the "
+    "prompts and filters. Stored with the child and deleted with them.",
+)
+async def report_ai_content(
+    id: ChildId, body: AiReportIn, runtime: Ready, caller: SignedIn
+) -> AiReportOut:
+    child = await _owned(runtime, caller, id)
+    db = runtime.db
+    doc = reports.new_report(
+        child, body.section, body.reason, body.area_id, body.item, datetime.now(UTC)
+    )
+
+    async def write(session: AsyncClientSession) -> None:
+        # Not for a child or account being deleted, as mark_intro: behind their guards.
+        stones = [tombstone_key("user", child["user_id"]), tombstone_key("child", id)]
+        await write_guards(db, stones, location=child["location"], session=session)
+        if await is_tombstoned(db, stones, session, location=child["location"]):
+            raise _not_found()
+        live = await db[CHILDREN].find_one(
+            {"_id": id, "location": child["location"], "is_deleted": False}, session=session
+        )
+        if live is None:
+            raise _not_found()
+        await db[reports.AI_REPORTS].insert_one(doc, session=session)
+
+    await _transaction(runtime, write)
+    _logger.info(
+        "ai_report id=%s",
+        doc["_id"],
+        extra={"circle": doc["circle"], "section": doc["section"], "reason": doc["reason"]},
+    )
+    return AiReportOut(id=doc["_id"])
+
+
 app.include_router(health_router)
 app.include_router(router)
 
@@ -1015,7 +1075,7 @@ def _photos_of(collection: str, doc: Mapping[str, Any]) -> list[str]:
 
 
 add_export_route(
-    internal_router, service=SERVICE, collections=(CHILDREN, KID_ACTIVITY, CHILD_INTROS, withdrawals.CONSENT_WITHDRAWALS),
+    internal_router, service=SERVICE, collections=(CHILDREN, KID_ACTIVITY, CHILD_INTROS, reports.AI_REPORTS, withdrawals.CONSENT_WITHDRAWALS),
     ready=runtime_ready, files_of=_photos_of,
 )  # fmt: skip
 

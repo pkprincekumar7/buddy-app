@@ -114,6 +114,7 @@ test.describe('the first-run step', () => {
     expect(api.callsTo('GET /users/{user_id}/preferences')).toHaveLength(0);
     const refreshes = api.edge.refreshes;
     await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Allow and continue' }).click();
     await expect(page.getByRole('button', { name: 'Start Your Journey' })).toBeVisible();
     await expect.poll(() => api.callsTo('GET /users/{user_id}/preferences').length).toBe(1);
     expect(api.sent('PUT /users/me/onboarding')).toEqual([
@@ -130,11 +131,44 @@ test.describe('the first-run step', () => {
           { type: 'terms', version: CONSENT_VERSIONS.terms },
           { type: 'privacy', version: CONSENT_VERSIONS.privacy },
           { type: 'child_data', version: CONSENT_VERSIONS.child_data },
+          { type: 'ai_processing', version: CONSENT_VERSIONS.ai_processing },
         ],
       },
     ]);
     // The new access token carries the onboarded claim.
     expect(api.edge.refreshes).toBe(refreshes + 1);
+  });
+
+  test('AUTH-03 the AI permission is its own screen: it names who gets what, and Back keeps the details', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/Login');
+    await chooseCountry(page, 'India');
+    await page.getByLabel('First name').fill('Sarah');
+    for (const label of [
+      'I am an adult',
+      'I accept the terms of use.',
+      'I have read the privacy notice.',
+      "I agree to Superpower processing my child's details",
+    ]) {
+      await page.getByLabel(label).check();
+    }
+    await page.getByRole('button', { name: 'Continue' }).click();
+    const step = page.getByRole('region', { name: 'Allow Superpower to use AI' });
+    // Focus follows the screen, not left on the button that went away.
+    await expect(step.getByRole('heading', { name: 'Allow Superpower to use AI' })).toBeFocused();
+    await expect(step).toContainText('OpenAI or Anthropic');
+    await expect(step).toContainText('Your email address');
+    await expect(step).toContainText(`(version ${CONSENT_VERSIONS.ai_processing})`);
+    // Nothing is sent until it's allowed, and there's no box to tick in passing.
+    await expect(step.getByRole('checkbox')).toHaveCount(0);
+    expect(api.callsTo('PUT /users/me/onboarding')).toHaveLength(0);
+    await step.getByRole('button', { name: 'Back' }).click();
+    await expect(page.getByLabel('First name')).toHaveValue('Sarah');
+    await expect(page.getByLabel('Country')).toBeFocused();
+    await expect(page.getByLabel('I accept the terms of use.')).toBeChecked();
+    expect(api.callsTo('PUT /users/me/onboarding')).toHaveLength(0);
   });
 
   test('AUTH-03 every statement must be confirmed before sending', async ({ api, page }) => {
@@ -162,6 +196,7 @@ test.describe('the first-run step', () => {
       await page.getByLabel(label).check();
     }
     await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Allow and continue' }).click();
     await expect(page.getByRole('alert')).toContainText(
       "That country isn't in the region you signed in to.",
     );
@@ -217,6 +252,7 @@ test.describe('the first-run step', () => {
     // No answer at all from the edge's refresh (offline), after the save went through.
     await page.route('**/auth/refresh', (route) => route.abort('internetdisconnected'));
     await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Allow and continue' }).click();
     await expect(
       page.getByText("Saved, but we couldn't reach the sign-in service.", { exact: false }),
     ).toBeVisible();
@@ -236,6 +272,7 @@ test.describe('the first-run step', () => {
     await page.getByLabel("I agree to Superpower processing my child's details").check();
     api.edge.refresh = 401;
     await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Allow and continue' }).click();
     await expect(page).toHaveURL(/\/Login$/);
     await expect(page.getByRole('button', { name: 'Continue to sign in' })).toBeVisible();
     expect(api.callsTo('PUT /users/me/onboarding')).toHaveLength(1);
@@ -296,6 +333,7 @@ test.describe('the first-run step', () => {
     await page.getByLabel('I have read the privacy notice.').check();
     await page.getByLabel("I agree to Superpower processing my child's details").check();
     await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Allow and continue' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeHidden();
     expect(api.callsTo('PUT /users/me/onboarding')).toHaveLength(1);
   });
@@ -317,6 +355,7 @@ test.describe('the first-run step', () => {
     }
     api.fail('PUT /users/me/onboarding', 409, { code: 'consent_outdated', msg: 'Changed' });
     await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Allow and continue' }).click();
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(page.getByLabel('I accept the terms of use.')).not.toBeChecked();
     await expect(page.getByLabel('I have read the privacy notice.')).not.toBeChecked();

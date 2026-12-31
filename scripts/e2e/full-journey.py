@@ -25,6 +25,10 @@ sign-in on Moto's pools (docs/cognito-auth-plan.md 6.3, mode 1):
   release's observations, regenerated after the first watch.
 - **Shared:** the build's health, speech-to-text (a one-second tone, a real transcription
   call) and the APK link (a test APK put in the local assets bucket, then removed).
+- **AI reports:** `POST /children/{id}/ai-reports` keeps where the content was shown (its
+  circle too), refuses any text, and the purge removes them.
+- **The AI permission withdrawn:** `DELETE /users/me/consents/ai_processing` keeps the child,
+  every service refuses the account until the first-run step is done again, then serves it.
 - **Consent withdrawal, last:** `DELETE /users/me/consents/child_data` purges the children
   and keeps the account, which is asked for the first-run step again (a token issued
   before it can't add a child); done again, a child can be added.
@@ -246,6 +250,15 @@ def children(j: Journey) -> None:
     if child["school"] != "Hillside Primary":
         raise WalkFailed(f"marking an intro changed the child: {child}")
 
+    step("children: a report of AI content keeps where it was shown, never the text")
+    report = {"section": "observations", "reason": "inaccurate", "item": "obs-1"}
+    made = check(j.http.post(f"{j.child}/ai-reports", json=report), 201)
+    check(j.http.post(f"{j.child}/ai-reports", json={**report, "text": "x"}), 422)
+    with mongo() as client:
+        kept = client["children"]["ai_reports"].find_one({"_id": made["id"]})
+    if not kept or kept["child_id"] != j.child_id or kept["circle"] != "release":
+        raise WalkFailed(f"the report isn't kept for the child: {kept}")
+
 
 # ── shared ─────────────────────────────────────────────────────────────────────
 
@@ -324,11 +337,34 @@ def _children_left(user_id: str) -> int:
         return client["children"]["children"].count_documents({"user_id": user_id})
 
 
+def ai_withdrawal(j: Journey) -> None:
+    step("users: withdrawing the AI permission deletes nothing and asks for the step again")
+    check(j.http.delete(f"{API}/users/me/consents/ai_processing"), 202)
+    withdrawn = time.time()
+    me = check(j.http.get(f"{API}/users/me"), 200)
+    if me["onboarded"] or any(c["type"] == "ai_processing" for c in me["consents"]):
+        raise WalkFailed(f"the account still has the AI permission: {me['consents']}")
+    if _children_left(j.user_id) != 1:
+        raise WalkFailed("withdrawing the AI permission deleted the child")
+    # A token refreshed after it has no onboarded claim: every service refuses it.
+    j.use(refresh(j.tokens))
+    refused = check(j.http.get(j.child), 403)
+    if refused["detail"]["code"] != "onboarding_required":
+        raise WalkFailed(f"the child is still served after the withdrawal: {refused}")
+    # As in withdrawal() below: a token from the withdrawal's own second can't be told apart.
+    time.sleep(max(0.0, math.floor(withdrawn) + 1 - time.time()))
+    j.use(journey.first_run(j.http, j.tokens))
+    check(j.http.get(j.child), 200)
+
+
 def withdrawal(j: Journey) -> None:
     step("users: withdrawing consent to the children's data purges them, keeps the account")
     check(j.http.delete(f"{API}/users/me/consents/child_data"), 202)
     withdrawn = time.time()
     poll(lambda: _children_left(j.user_id), lambda n: n == 0, "every child purged", 120)
+    with mongo() as client:
+        if client["children"]["ai_reports"].count_documents({"user_id": j.user_id}):
+            raise WalkFailed("the purge left the child's AI reports")
     me = check(j.http.get(f"{API}/users/me"), 200)
     if me["onboarded"] or any(c["type"] == "child_data" for c in me["consents"]):
         raise WalkFailed(f"the account still has the consent: {me['consents']}")
@@ -359,7 +395,7 @@ def walk_everything() -> Journey:
         part(j)
     journey.connect(j)
     journey.child_view(j)
-    for part in (children, shared, export, locked, withdrawal):
+    for part in (children, shared, export, locked, ai_withdrawal, withdrawal):
         part(j)
     return j
 

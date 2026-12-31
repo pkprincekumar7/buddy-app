@@ -9,4 +9,5 @@ CURRENT_VERSIONS: dict[str, str] = {
     "terms": "2026-12-28",
     "privacy": "2026-12-28",
     "child_data": "2026-12-28",
+    "ai_processing": "2026-12-31",
 }

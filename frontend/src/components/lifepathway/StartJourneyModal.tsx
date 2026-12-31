@@ -1270,6 +1270,7 @@ export default function StartJourneyModal({
                 transition={{ duration: 0.3, ease: 'easeOut' }}
               >
                 <DashboardStep
+                  childId={childId}
                   childName={childName}
                   childGender={childGender}
                   interest={interest}
@@ -1291,6 +1292,7 @@ export default function StartJourneyModal({
                 transition={{ duration: 0.3, ease: 'easeOut' }}
               >
                 <TrackStep
+                  childId={childId}
                   childName={childName}
                   childGender={childGender}
                   progress={progress}

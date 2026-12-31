@@ -342,7 +342,7 @@ variable "regional_logging_bucket_name" {
 # -- Observability -------------------------------------------------------------
 
 variable "log_retention_days" {
-  description = "CloudWatch log retention in days. 7 = dev/sbx, 30 = stg, 90 = prod."
+  description = "CloudWatch log retention in days. 7 = dev/sbx, 30 = stg, 365 = prod: CERT-In wants 180 days of logs kept in India, and India's DPDP Rules a year (docs/compliance.md C-30)."
   type        = number
   default     = 90
 }

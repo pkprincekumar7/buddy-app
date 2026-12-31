@@ -139,6 +139,7 @@ function parent(children: Child[], kid = aKidActivity()): Stubs {
     'GET /users/me/export': { body: anExport() },
     'DELETE /users/me': { status: 202, body: null },
     'DELETE /users/me/consents/child_data': { status: 202, body: null },
+    'DELETE /users/me/consents/ai_processing': { status: 202, body: null },
     'GET /users/{user_id}/profile': { body: aProfile() },
     'PATCH /users/{user_id}/profile': ({ body }) => ({
       body: aProfile(body as Partial<ReturnType<typeof aProfile>>),
@@ -149,6 +150,8 @@ function parent(children: Child[], kid = aKidActivity()): Stubs {
     }),
     // children
     'GET /children': { body: children },
+    // A report of AI content (C-22): kept by the service, nothing comes back but its id.
+    'POST /children/{id}/ai-reports': { status: 201, body: { id: 'r-1' } },
     // Kept, as the children service does: the chat then loads it (without it, a 404 sends
     // the page Home, which a fast test could miss and a slowed one, SLOWMO, sees).
     'POST /children': ({ body }) => {

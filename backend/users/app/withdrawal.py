@@ -1,6 +1,9 @@
-"""Withdrawing `child_data` consent (docs/cognito-auth-plan.md 4.8; GDPR Article 7(3)).
+"""Withdrawing a consent (docs/cognito-auth-plan.md 4.8; GDPR Article 7(3)): `child_data`, or
+`ai_processing` (docs/compliance.md C-05).
 
-The account stays; the children's data goes. `DELETE /users/me/consents/child_data`:
+The account stays. Withdrawing `ai_processing` stops every AI call (each needs the `onboarded`
+claim) and deletes nothing: steps 1 and 2 below, with no event. Withdrawing `child_data` deletes
+the children's data too. `DELETE /users/me/consents/child_data`:
 
 1. Cognito's `custom:onboarded` is set to "false" first. From then on a new access token
    carries onboarded=false, which every service but users refuses (`403 onboarding_required`),
@@ -32,13 +35,20 @@ from users.app.runtime import SERVICE, Runtime
 from users.app.store import ACCOUNTS
 
 CHILD_DATA = "child_data"
+AI_PROCESSING = "ai_processing"
+WITHDRAWABLE = (CHILD_DATA, AI_PROCESSING)
 
 _logger = logging.getLogger(__name__)
 
 
-async def withdraw(runtime: Runtime, account: dict[str, Any], now: datetime) -> bool:
-    """Step 2. True if the consent was withdrawn now; False if it wasn't given (already
-    withdrawn, or never), which changes nothing: the request is safe to repeat."""
+async def withdraw(
+    runtime: Runtime, account: dict[str, Any], now: datetime, consent: str = CHILD_DATA
+) -> bool:
+    """Step 2, for `consent` (one of WITHDRAWABLE). True if it was withdrawn now; False if it
+    wasn't given (already withdrawn, or never), which changes nothing: the request is safe to
+    repeat. Only `child_data` publishes an event: the children's purge."""
+    if consent not in WITHDRAWABLE:
+        raise ValueError(f"{consent} can't be withdrawn on its own")
     key = {"_id": account["_id"], "location": account["location"]}
     result = {"withdrawn": False}
 
@@ -47,16 +57,16 @@ async def withdraw(runtime: Runtime, account: dict[str, Any], now: datetime) -> 
         current = await runtime.db[ACCOUNTS].find_one(
             {**key, "deletion": {"$exists": False}}, session=session
         )
-        given = [c for c in (current or {}).get("consents", []) if c["type"] == CHILD_DATA]
+        given = [c for c in (current or {}).get("consents", []) if c["type"] == consent]
         if current is None or not given:
             return
         updated = await runtime.db[ACCOUNTS].update_one(
             {**key, "version": current["version"]},
             {
-                "$pull": {"consents": {"type": CHILD_DATA}},
+                "$pull": {"consents": {"type": consent}},
                 "$push": {
                     "consent_withdrawals": {
-                        "type": CHILD_DATA,
+                        "type": consent,
                         "version": given[0]["version"],
                         "withdrawn_at": now,
                     }
@@ -67,6 +77,9 @@ async def withdraw(runtime: Runtime, account: dict[str, Any], now: datetime) -> 
             session=session,
         )
         if updated.matched_count != 1:  # pragma: no cover - the snapshot read makes it match
+            return
+        result["withdrawn"] = True
+        if consent != CHILD_DATA:
             return
         event = Event.new(
             "user.child_data_withdrawn",
@@ -79,10 +92,14 @@ async def withdraw(runtime: Runtime, account: dict[str, Any], now: datetime) -> 
             traceparent=current_traceparent(),
         )
         await add_to_outbox(runtime.db, event, session)
-        result["withdrawn"] = True
 
     async with runtime.client.start_session() as session:
         await session.with_transaction(write)
     if result["withdrawn"]:
-        _logger.info("user.child_data_withdrawn id=%s location=%s", key["_id"], key["location"])
+        _logger.info(
+            "consent withdrawn id=%s location=%s",
+            key["_id"],
+            key["location"],
+            extra={"consent": consent},
+        )
     return result["withdrawn"]

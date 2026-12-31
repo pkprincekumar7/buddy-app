@@ -41,8 +41,8 @@ llm_hourly_limit    = 200
 # ECS Exec
 enable_execute_command = false
 
-# Observability — prod: 90-day retention, all alarms, dashboard enabled, email alerts on
-log_retention_days  = 90
+# Observability — prod: 365-day retention (compliance.md C-30), all alarms, dashboard enabled, email alerts on
+log_retention_days  = 365
 enable_basic_alarms = true
 enable_all_alarms   = true
 # API health canary per region (OBS-01 fix 8, canary.tf): ~$10.50 a month per region.

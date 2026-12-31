@@ -32,13 +32,14 @@
   always blocks. Never rate-limit the token requests per IP: the web app's come from Lambda@Edge.
 - **SES production access** is a request to AWS in each stg and prod region, not Terraform; the
   workflow warns while a region is still in the sandbox.
-- **Compliance evidence (`compliance.tf`, `docs/compliance.md` 6):** Security Hub
-  (the AWS Foundational Security Best Practices standard) and the AWS Config recorder in stg and
-  prod (`enable_security_hub`), Audit Manager in prod (`enable_audit_manager`). Each is one per
-  account and region, which is why they're here, and why `local` (in dev's account) never has
-  them. Config records the global resources (IAM) in us-east-1 only. A Security Hub finding is
-  suppressed only by an automation rule in that file, with its reason in the note (Cognito.1 while
-  threat protection isn't ENFORCED), never in the console (`docs/compliance-runbooks.md`).
+- **Compliance evidence (`compliance.tf`, `docs/compliance.md` 6):** Security Hub (the AWS
+  Foundational Security Best Practices standard) and the AWS Config recorder in stg and prod
+  (`enable_security_hub`); no Audit Manager, which takes no new accounts (compliance.md C-14).
+  Each is one per account and region, which is why they're here, and why `local` (in dev's
+  account) never has them. Config records the global resources (IAM) in us-east-1 only. A
+  Security Hub finding is suppressed only by an automation rule in that file, with its reason in
+  the note (Cognito.1 while threat protection isn't ENFORCED; Cognito.3, for the NIST password
+  policy), never in the console (`docs/compliance-runbooks.md`).
 - **No replicas or failover for now** (decision 5, 2026-12-28): every pool is in one region.
   Replication needs a multi-Region customer-managed key on the pool, which the aws provider can't
   set yet (hashicorp/terraform-provider-aws#48670); decide again once it can.

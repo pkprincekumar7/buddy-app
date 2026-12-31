@@ -29,8 +29,11 @@ import {
 } from './theme';
 import { PhotoGrid, TextField, TextAreaField } from './fields';
 import { BACK_ARROW_PATH, CHECK_PATH, Glyph } from './icons';
+import AiNotice from '@/components/shared/AiNotice';
 
 interface TrackStepProps {
+  /** Where an AI report (AiNotice) is filed; no notice without it. */
+  childId?: string;
   childName: string;
   childGender: string | null;
   progress: NinetyDayPlan;
@@ -58,6 +61,7 @@ function firstFilled(...values: Array<string | undefined>): string {
 }
 
 export default function TrackStep({
+  childId,
   childName,
   childGender,
   progress,
@@ -112,6 +116,9 @@ export default function TrackStep({
 
   return (
     <View style={{ paddingHorizontal: 36, paddingVertical: 36 }}>
+      {childId ? (
+        <AiNotice childId={childId} section="event_tracker" className="mb-4" />
+      ) : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Back to the ninety days"

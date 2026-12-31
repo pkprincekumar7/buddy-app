@@ -57,6 +57,8 @@ interface ChartSectionProps {
   him: string;
   t: (text: string) => string;
   reducedMotion: boolean;
+  /** The AI label (shared/AiNotice), when the content is AI-made. */
+  aiNotice?: React.ReactNode;
 }
 
 /** "The Superpower life" chart card: header, area picker, legend, curve and milestone. */
@@ -79,6 +81,7 @@ export default function ChartSection({
   him,
   t,
   reducedMotion,
+  aiNotice,
 }: ChartSectionProps) {
   const areaKey = selectedArea?.id ?? 'core';
   return (
@@ -205,6 +208,7 @@ export default function ChartSection({
         }`}
         reducedMotion={reducedMotion}
       />
+      {aiNotice ? <View style={{ marginTop: 12 }}>{aiNotice}</View> : null}
     </Animated.View>
   );
 }

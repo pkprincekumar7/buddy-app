@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { account, type ConsentType } from '@/api/account';
 import { ApiError } from '@/api/errors';
@@ -9,13 +9,16 @@ import DataSection from '@/components/account/DataSection';
 import DeleteAccountSection from '@/components/account/DeleteAccountSection';
 import { useAuth } from '@/lib/AuthContext';
 import { httpErrorMessage } from '@/lib/apiError';
+import { AI_NOT_SENT, AI_PROVIDERS, AI_SENT } from '@/lib/aiProcessing';
 import { COUNTRIES } from '@/lib/countries';
 import { locationOf, rememberedChoice } from '@/lib/signIn';
 
 // The first-run step (docs/cognito-auth-plan.md 4.8): before anything else, the country, the
 // names and address, the adult-and-guardian confirmation and the three consents, sent as
 // `PUT /users/me/onboarding`. The tokens are then refreshed, as the new access token carries
-// the `onboarded` claim every other service checks.
+// the `onboarded` claim every other service checks. It is two screens: the details and the
+// statements, then the AI permission (docs/compliance.md C-05), which has no tick box: pressing
+// "Allow and continue" is the consent, so it can't be given by a box ticked in passing.
 
 /** Each location's name, for "You signed in to the … region". */
 const REGION_NAMES: Record<string, string> = {
@@ -27,7 +30,10 @@ const REGION_NAMES: Record<string, string> = {
   us: 'North and Central America',
 };
 
-const CONSENTS: { type: ConsentType; label: string }[] = [
+/** The consents ticked on the first screen. */
+type TickedConsent = Exclude<ConsentType, 'ai_processing'>;
+
+const CONSENTS: { type: TickedConsent; label: string }[] = [
   { type: 'terms', label: 'I accept the terms of use.' },
   { type: 'privacy', label: 'I have read the privacy notice.' },
   {
@@ -35,6 +41,11 @@ const CONSENTS: { type: ConsentType; label: string }[] = [
     label: "I agree to Superpower processing my child's details to give me its guidance.",
   },
 ];
+
+/** Asked on its own screen; the button there is the acceptance. */
+const AI_CONSENT: ConsentType = 'ai_processing';
+
+const NONE_ACCEPTED = { terms: false, privacy: false, child_data: false };
 
 const NAMES = [
   { key: 'first_name', label: 'First name', autoComplete: 'given-name', required: true },
@@ -66,18 +77,28 @@ export default function FirstRun() {
     profile?.address_line_three ?? '',
   ]);
   const [adult, setAdult] = useState(false);
-  const [accepted, setAccepted] = useState<Record<ConsentType, boolean>>({
-    terms: false,
-    privacy: false,
-    child_data: false,
-  });
+  const [accepted, setAccepted] = useState<Record<TickedConsent, boolean>>(NONE_ACCEPTED);
+  const [step, setStep] = useState<'details' | 'ai'>('details');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // The button pressed goes away with its screen: focus moves to the new screen's heading (or
+  // the first field), so a keyboard or screen reader user isn't left at the top of the page.
+  const aiHeading = useRef<HTMLHeadingElement>(null);
+  const firstField = useRef<HTMLSelectElement>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!moved.current) {
+      moved.current = true;
+      return;
+    }
+    (step === 'ai' ? aiHeading.current : firstField.current)?.focus();
+  }, [step]);
 
   if (!user) return null;
   const versions = user.consent_versions;
 
-  const onSubmit = async (ev: FormEvent<HTMLFormElement>) => {
+  /** The first screen: checked here, sent with the AI permission. */
+  const onDetails = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     setError('');
     if (!country) {
@@ -92,7 +113,15 @@ export default function FirstRun() {
       setError('Please confirm each statement to continue.');
       return;
     }
-    const consents = CONSENTS.map(({ type }) => ({ type, version: versions[type] ?? '' }));
+    setStep('ai');
+  };
+
+  const onAllow = async () => {
+    setError('');
+    const consents = [...CONSENTS.map(({ type }) => type), AI_CONSENT].map((type) => ({
+      type,
+      version: versions[type] ?? '',
+    }));
     if (consents.some((c) => !c.version)) {
       setError("We couldn't load the current terms. Please reload the page.");
       return;
@@ -119,7 +148,8 @@ export default function FirstRun() {
       // New terms came into force while the form was open: read them again, and ask for
       // each acceptance again (a tick given for the old version isn't consent to the new).
       if (e instanceof ApiError && e.code === 'consent_outdated') {
-        setAccepted({ terms: false, privacy: false, child_data: false });
+        setAccepted(NONE_ACCEPTED);
+        setStep('details');
         await checkAppState({ withLoading: false });
       }
       setError(
@@ -132,7 +162,7 @@ export default function FirstRun() {
               'The terms have just been updated. Please read and accept them again.',
             consents_required: 'Please accept each of the statements.',
             refresh_unavailable:
-              "Saved, but we couldn't reach the sign-in service. Check your connection and press Continue again.",
+              "Saved, but we couldn't reach the sign-in service. Check your connection and press Allow and continue again.",
           },
         }),
       );
@@ -151,111 +181,176 @@ export default function FirstRun() {
           </p>
         </div>
 
-        <form
-          onSubmit={(ev) => {
-            void onSubmit(ev);
-          }}
-          className="space-y-4"
-        >
-          <div>
-            <Label htmlFor="firstrun-country" className="mb-1 block text-foreground">
-              Country
-            </Label>
-            <select
-              id="firstrun-country"
-              required
-              value={country}
-              onChange={(e) => setCountry(e.target.value)}
-              className="form-input"
+        {step === 'ai' ? (
+          <section aria-labelledby="firstrun-ai" className="space-y-4">
+            <h2
+              id="firstrun-ai"
+              ref={aiHeading}
+              tabIndex={-1}
+              className="text-lg font-semibold text-foreground outline-none"
             >
-              <option value="" disabled>
-                Select your country…
-              </option>
-              {countries.map(({ code, label }) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {NAMES.map(({ key, label, autoComplete, required }) => (
-            <div key={key}>
-              <Label htmlFor={`firstrun-${key}`} className="mb-1 block text-foreground">
-                {label}
-                {!required && <span className="text-muted-foreground"> (optional)</span>}
-              </Label>
-              <input
-                id={`firstrun-${key}`}
-                type="text"
-                autoComplete={autoComplete}
-                required={required}
-                maxLength={100}
-                value={names[key]}
-                onChange={(e) => setNames((n) => ({ ...n, [key]: e.target.value }))}
-                className="form-input"
-              />
+              Allow Superpower to use AI
+            </h2>
+            <p className="text-sm text-foreground">
+              Superpower's guidance (the personality profile, growth questions and recommendations,
+              the Life Pathway, the plans and the observations) is written by AI from{' '}
+              {AI_PROVIDERS.join(', ').replace(/, ([^,]*)$/, ' or $1')}. The app can't be used
+              without it.
+            </p>
+            <div>
+              <p className="text-sm font-medium text-foreground">What they receive</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                {AI_SENT.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
             </div>
-          ))}
-
-          <fieldset className="space-y-2">
-            <legend className="mb-3 text-sm text-foreground">
-              Address <span className="text-muted-foreground">(optional)</span>
-            </legend>
-            {address.map((line, index) => (
-              <input
-                key={index}
-                aria-label={`Address line ${index + 1}`}
-                type="text"
-                autoComplete={`address-line${index + 1}`}
-                maxLength={200}
-                value={line}
-                onChange={(e) =>
-                  setAddress((lines) => lines.map((l, i) => (i === index ? e.target.value : l)))
-                }
+            <div>
+              <p className="text-sm font-medium text-foreground">What they never receive</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                {AI_NOT_SENT.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              AI can be wrong: each piece of AI content is labelled, and you can report it. You can
+              withdraw this permission in your account at any time; nothing is deleted, and the app
+              asks again before you use it.
+              {versions[AI_CONSENT] && <> (version {versions[AI_CONSENT]})</>}
+            </p>
+            {error ? (
+              <p role="alert" className="text-sm text-error-strong">
+                {error}
+              </p>
+            ) : null}
+            <Button
+              type="button"
+              variant="action"
+              className="w-full"
+              disabled={busy}
+              onClick={() => {
+                void onAllow();
+              }}
+            >
+              {busy ? 'Saving…' : 'Allow and continue'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={busy}
+              onClick={() => {
+                setError('');
+                setStep('details');
+              }}
+            >
+              Back
+            </Button>
+          </section>
+        ) : (
+          <form onSubmit={onDetails} className="space-y-4">
+            <div>
+              <Label htmlFor="firstrun-country" className="mb-1 block text-foreground">
+                Country
+              </Label>
+              <select
+                id="firstrun-country"
+                ref={firstField}
+                required
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
                 className="form-input"
-              />
-            ))}
-          </fieldset>
+              >
+                <option value="" disabled>
+                  Select your country…
+                </option>
+                {countries.map(({ code, label }) => (
+                  <option key={code} value={code}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <fieldset className="space-y-3">
-            <legend className="mb-3 text-sm text-foreground">Please confirm</legend>
-            <label className="flex items-start gap-3 text-sm text-foreground">
-              <input
-                type="checkbox"
-                checked={adult}
-                onChange={(e) => setAdult(e.target.checked)}
-                className="mt-1"
-              />
-              <span>I am an adult, and the parent or guardian of the children I add.</span>
-            </label>
-            {CONSENTS.map(({ type, label }) => (
-              <label key={type} className="flex items-start gap-3 text-sm text-foreground">
+            {NAMES.map(({ key, label, autoComplete, required }) => (
+              <div key={key}>
+                <Label htmlFor={`firstrun-${key}`} className="mb-1 block text-foreground">
+                  {label}
+                  {!required && <span className="text-muted-foreground"> (optional)</span>}
+                </Label>
+                <input
+                  id={`firstrun-${key}`}
+                  type="text"
+                  autoComplete={autoComplete}
+                  required={required}
+                  maxLength={100}
+                  value={names[key]}
+                  onChange={(e) => setNames((n) => ({ ...n, [key]: e.target.value }))}
+                  className="form-input"
+                />
+              </div>
+            ))}
+
+            <fieldset className="space-y-2">
+              <legend className="mb-3 text-sm text-foreground">
+                Address <span className="text-muted-foreground">(optional)</span>
+              </legend>
+              {address.map((line, index) => (
+                <input
+                  key={index}
+                  aria-label={`Address line ${index + 1}`}
+                  type="text"
+                  autoComplete={`address-line${index + 1}`}
+                  maxLength={200}
+                  value={line}
+                  onChange={(e) =>
+                    setAddress((lines) => lines.map((l, i) => (i === index ? e.target.value : l)))
+                  }
+                  className="form-input"
+                />
+              ))}
+            </fieldset>
+
+            <fieldset className="space-y-3">
+              <legend className="mb-3 text-sm text-foreground">Please confirm</legend>
+              <label className="flex items-start gap-3 text-sm text-foreground">
                 <input
                   type="checkbox"
-                  checked={accepted[type]}
-                  onChange={(e) => setAccepted((a) => ({ ...a, [type]: e.target.checked }))}
+                  checked={adult}
+                  onChange={(e) => setAdult(e.target.checked)}
                   className="mt-1"
                 />
-                <span>
-                  {label}
-                  {versions[type] && (
-                    <span className="text-muted-foreground"> (version {versions[type]})</span>
-                  )}
-                </span>
+                <span>I am an adult, and the parent or guardian of the children I add.</span>
               </label>
-            ))}
-          </fieldset>
+              {CONSENTS.map(({ type, label }) => (
+                <label key={type} className="flex items-start gap-3 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={accepted[type]}
+                    onChange={(e) => setAccepted((a) => ({ ...a, [type]: e.target.checked }))}
+                    className="mt-1"
+                  />
+                  <span>
+                    {label}
+                    {versions[type] && (
+                      <span className="text-muted-foreground"> (version {versions[type]})</span>
+                    )}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
 
-          {error ? (
-            <p role="alert" className="text-sm text-error-strong">
-              {error}
-            </p>
-          ) : null}
-          <Button type="submit" variant="action" className="w-full" disabled={busy}>
-            {busy ? 'Saving…' : 'Continue'}
-          </Button>
-        </form>
+            {error ? (
+              <p role="alert" className="text-sm text-error-strong">
+                {error}
+              </p>
+            ) : null}
+            <Button type="submit" variant="action" className="w-full">
+              Continue
+            </Button>
+          </form>
+        )}
 
         <p className="mt-6 text-center text-sm text-muted-foreground">
           Not you, or the wrong region?{' '}

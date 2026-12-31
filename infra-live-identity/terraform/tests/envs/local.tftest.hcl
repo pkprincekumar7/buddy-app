@@ -61,7 +61,7 @@ run "local_ap_south_1_plans" {
     error_message = "local runs without WAF (6.1)."
   }
   assert {
-    condition     = length(aws_securityhub_account.main) == 0 && length(aws_config_configuration_recorder.main) == 0 && length(aws_auditmanager_account_registration.main) == 0
-    error_message = "local has no Security Hub, Config or Audit Manager: it shares dev's account (compliance.tf)."
+    condition     = length(aws_securityhub_account.main) == 0 && length(aws_config_configuration_recorder.main) == 0 && length(aws_securityhub_automation_rule.cognito_3) == 0
+    error_message = "local has no Security Hub or Config (so no suppressions): it shares dev's account (compliance.tf)."
   }
 }

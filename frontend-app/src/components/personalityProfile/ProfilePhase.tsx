@@ -22,6 +22,7 @@ import {
   type TraitScore,
 } from './ProfileSections';
 import { GOLD_PILL, SERIF, SERIF_ITALIC, goldPillText } from './styles';
+import AiNotice from '@/components/shared/AiNotice';
 
 const PAGE_BG = css(
   'linear-gradient(180deg,rgb(var(--constellation-navy-black-rgb)) 0%, rgb(var(--constellation-black-navy-rgb)) 50%, rgb(var(--constellation-black-navy2-rgb)) 100%)',
@@ -39,6 +40,8 @@ const DIAMOND_GLOW = css(
 const GOLD_HAZY = rgb('constellation-gold-hazy');
 
 export interface ProfilePhaseProps {
+  /** Where an AI report (AiNotice) is filed; no notice without it. */
+  childId?: string;
   childName: string;
   childAge: string;
   typeTitle: string;
@@ -97,6 +100,9 @@ export default function ProfilePhase(p: ProfilePhaseProps) {
           ]}
         >
           <View style={{ gap: 26 }}>
+            {p.childId ? (
+              <AiNotice childId={p.childId} section="personality_profile" />
+            ) : null}
             {/* ── Share row ── */}
             <View
               style={{

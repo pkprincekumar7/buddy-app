@@ -31,7 +31,7 @@ Design fixes and docs for how the project is actually run:
   for now, decision 5) every environment gets an
   `infra-live-identity` stack (the user pools with their app clients, domains, SES,
   Google provider, WAF in stg and prod, the Pre sign-up and Pre token generation triggers, the
-  deletion ledger, and Security Hub and AWS Config in stg and prod, with Audit Manager in prod) that the environment workflows and the scheduler never destroy, plus a
+  deletion ledger, and Security Hub and AWS Config in stg and prod) that the environment workflows and the scheduler never destroy, plus a
   `local` identity environment, for the local stack, in dev's AWS account.
 - **Database:** stg and prod each have one Atlas M10 cluster in `ap-south-1`, reached by the
   PrivateLink endpoint Terraform makes (`atlas.tf`), and are served from `ap-south-1` only
@@ -63,7 +63,7 @@ Design fixes and docs for how the project is actually run:
 - `infra-live-scheduler/` — Terraform for the schedules and Lambda that start and stop the
   non-prod environments (by dispatching the Full Stack workflow)
 - `infra-live-identity/` — Terraform for the long-lived Amazon Cognito stack (user pools,
-  triggers, SES, deletion ledger, and the compliance evidence: Security Hub, Config, Audit Manager), never destroyed by a workflow; `modules/` holds the modules
+  triggers, SES, deletion ledger, and the compliance evidence: Security Hub, Config), never destroyed by a workflow; `modules/` holds the modules
   the stacks share
 - `scripts/` — the deploy, drift and smoke helpers the workflows source (each with a
   `*.test.sh`), the sync scripts, the end-to-end runs (`scripts/e2e/`), the mobile app's Maestro

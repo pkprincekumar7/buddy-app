@@ -612,6 +612,7 @@ The other commands run the same way, with another `command`:
 | `python -m users.lock <location> <uid>` / `users.unlock` | Locks or unlocks the account (Cognito disable and sign-out everywhere, recorded in `users`) |
 | `python -m users.recover_pool <location>` | Re-invites everyone after a pool is lost ([cognito-auth-plan.md](cognito-auth-plan.md) 6.6) |
 | `python -m users.replay_deletions <location>` | Deletes again every account in the deletion ledger that an Atlas restore brought back |
+| `python -m children.ai_reports <location> [--days N]` | Lists the reports of AI content (C-22): counts by section and reason, then the newest 50, ids only. Runs on the **children** task: select `"children"` instead of `"users"` in the manifest lines above ([compliance-runbooks.md](compliance-runbooks.md), "AI output reports") |
 
 The same one-off task runs the compliance runbooks' commands (pool recovery, restriction
 requests): [compliance-runbooks.md](compliance-runbooks.md).
@@ -778,7 +779,7 @@ Values are per environment where they differ (`tfvars/<env>.tfvars` in each modu
 | SNS / SQS | From `backend/common/events/catalogue.json` (`modules/events`): a topic per producing service (customer-managed KMS key), a queue + DLQ per consuming service (SSE-SQS), filtered subscriptions; DLQ and message-age alarms when `enable_all_alarms` |
 | ECR | One repository per service, `<app>/<env>/<service>`; `scan_on_push`, **immutable** tags, AES256; lifecycle keeps the newest 30 tagged images and expires untagged ones after 7 days |
 | ElastiCache Valkey 8.0 | At-rest encryption + TLS required + RBAC: one IAM-authenticated user per service, limited to its own keys (`modules/redis`); single node in dev/sbx (`cache.t4g.micro`) and stg (`cache.t4g.small`), primary + 1 replica with Multi-AZ failover in prod (`cache.t4g.medium`). Holds rate-limit counters and leader locks (no account state: a locked or deleted user loses access when their 5-minute Cognito token expires). `maxmemory-policy = noeviction` (TF-04): when memory is full, writes fail rather than evict a counter or lock (every key has a TTL, so Valkey's default `volatile-lru` would); the services then count per task, and the Valkey memory and `valkey-degraded` alarms fire. AWS chooses the node's zone; when that zone has no capacity for the node type, the group ends `create-failed`, and the Apply step deletes it (it holds nothing) and plans again with the subnet group's other zones first, until one works or every zone was full (`scripts/valkey-capacity.sh`). Every zone full fails the run with the failed group already deleted, so a later re-run just retries |
-| CloudWatch Logs | One log group per runtime, `/ecs/<app>/<runtime>/<env>`; retention 7 d (dev/sbx), 30 d (stg), 90 d (prod) |
+| CloudWatch Logs | One log group per runtime, `/ecs/<app>/<runtime>/<env>`; retention 7 d (dev/sbx), 30 d (stg), 365 d (prod, `docs/compliance.md` C-30) |
 
 ### Frontend deploy (`deploy-live-frontend.yml`, `promote-live-frontend.yml`)
 

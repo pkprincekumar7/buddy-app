@@ -197,7 +197,7 @@ variable "cloudfront_log_retention_days" {
 }
 
 variable "log_retention_days" {
-  description = "Retention the daily sweeper (log_retention.tf) gives Lambda@Edge and API canary log groups that have none, and its own log's. The same as the backend's log_retention_days: 7 = dev/sbx, 30 = stg, 90 = prod."
+  description = "Retention the daily sweeper (log_retention.tf) gives Lambda@Edge and API canary log groups that have none, and its own log's. The same as the backend's log_retention_days: 7 = dev/sbx, 30 = stg, 365 = prod."
   type        = number
 
   validation {

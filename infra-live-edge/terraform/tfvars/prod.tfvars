@@ -23,8 +23,13 @@ enable_alarms = true
 
 # Retention for the Lambda@Edge and API canary log groups AWS creates with none
 # (log_retention.tf, OBS-01 fix 7): the same as the backend's log_retention_days.
-log_retention_days = 90
+log_retention_days = 365
 
 # CloudFront access logs (OBS-01 fix 2) to the global logging bucket, cloudfront-logs/,
-# deleted after cloudfront_log_retention_days (default 90).
+# deleted after cloudfront_log_retention_days.
 enable_cloudfront_logging = true
+
+# prod keeps every log a year: CERT-In wants 180 days, India's DPDP Rules a year
+# (docs/compliance.md C-30). WAF and CloudFront logs are in us-east-1, outside India (C-30).
+cloudfront_log_retention_days = 365
+waf_log_retention_days        = 365
