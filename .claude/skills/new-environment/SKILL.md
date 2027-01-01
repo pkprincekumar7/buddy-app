@@ -97,6 +97,8 @@ bucket names to create and the Atlas tier. Group it the same way as §9:
    `ecr_pull_account_ids` in each promotion source's backend tfvars (§4 step 5). That last one
    is a code change, so make it in step 3. If the environment sets `enable_security_hub` (stg- or
    prod-like), also AWS Config's service-linked role (§4 step 6), before its identity stack.
+   And an A record on `DOMAIN_NAME` itself if it has none (§4 step 7), before the identity
+   stack's first apply, or its Cognito domains fail.
 2. **Per environment** (§5): the hosted zone and ACM certificates in this account, and its own
    buckets (assets, SPA, uploads and regional logging per region, global logging if needed),
    each with Block Public Access on and no policy of your own.

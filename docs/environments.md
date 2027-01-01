@@ -203,6 +203,25 @@ Do this once in every AWS account that hosts at least one environment.
    uses it, as Security Hub's Config.1 control asks; it's account-wide, so no region's run
    creates it, and the identity stack's plan stops until it exists
    (`infra-live-identity/terraform/compliance.tf`).
+7. **An A record on `DOMAIN_NAME` itself**, before the identity stack's first apply (once
+   per `DOMAIN_NAME`: `local` uses dev's). Cognito creates the managed login domains
+   (`<env>-auth-<location>.<DOMAIN_NAME>`, `auth-<location>.<DOMAIN_NAME>` in prod) only if
+   their parent, `DOMAIN_NAME`, resolves to an A record (`docs/cognito-auth-plan.md` 6.5);
+   without one the apply fails at `aws_cognito_user_pool_domain`, after making the pools.
+   No stack creates or destroys it. If `dig +short A <DOMAIN_NAME> @1.1.1.1` prints nothing,
+   add one in the hosted zone: Route 53 → Hosted zones → `<DOMAIN_NAME>` → Create record,
+   record name empty, type A, alias off, value `127.0.0.1`, TTL 300, simple routing. Or with
+   the CLI:
+   `aws route53 change-resource-record-sets --hosted-zone-id <HOSTED_ZONE_ID> --change-batch '{"Changes":[{"Action":"UPSERT","ResourceRecordSet":{"Name":"<DOMAIN_NAME>","Type":"A","TTL":300,"ResourceRecords":[{"Value":"127.0.0.1"}]}}]}'`.
+   `127.0.0.1` reaches nothing and can't be taken over. Don't alias it to the environment's
+   CloudFront distribution: a destroy would leave the alias dangling. If the apex already serves
+   something, keep that record; it's enough. Keep the record for good.
+
+   Check with a public resolver, as above: a plain `dig` may print nothing after the record is
+   made, since your resolver keeps the earlier "no record" answer for up to the zone's negative
+   TTL (15 minutes on Route 53), and many corporate resolvers drop `127.0.0.1` answers for
+   public names altogether. Cognito resolves the name through AWS, so your own resolver doesn't
+   matter to the apply.
 
 ---
 
@@ -369,6 +388,7 @@ For stg, the step-by-step version, with the checks that close the production-rea
 
 **Per environment**
 - [ ] Hosted zone in the environment's account (5)
+- [ ] An A record on `DOMAIN_NAME` itself, before the identity stack's first apply (4 step 7)
 - [ ] ACM certificates in `us-east-1` and each backend region, covering public + internal names (5)
 - [ ] Own buckets: assets, SPA, uploads per region, regional logging per region, global logging if needed (5)
 - [ ] GitHub Environment with all secrets (6)
