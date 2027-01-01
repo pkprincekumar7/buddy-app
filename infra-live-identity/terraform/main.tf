@@ -18,13 +18,18 @@ locals {
   # The app's address, as infra-live-edge builds it (main.tf, fqdn).
   app_url = var.environment == "prod" ? "https://${var.subdomain}.${var.domain_name}" : "https://${var.subdomain}-${var.environment}.${var.domain_name}"
 
-  # local's pools have only the local client (localhost); every other pool has web and mobile.
+  # local's pools have only the local client (localhost, and the mobile app's URLs so a
+  # simulator build signs in to them too: 6.3, mode 2); every other pool has web and mobile.
   # Each client's second callback URL is where managed login's add-a-passkey page returns to
   # (phase 3: the apps' settings link to it): the web app's settings page, and the mobile
   # app's passkey URL in mobile_callback_urls.
   local_url = "http://localhost:${var.local_client_port}"
   app_clients = var.environment == "local" ? {
-    local = { generate_secret = false, callback_urls = ["${local.local_url}/auth/callback", "${local.local_url}/AccountSettings"], logout_urls = ["${local.local_url}/"] }
+    local = {
+      generate_secret = false
+      callback_urls   = concat(["${local.local_url}/auth/callback", "${local.local_url}/AccountSettings"], var.mobile_callback_urls.callback_urls)
+      logout_urls     = concat(["${local.local_url}/"], var.mobile_callback_urls.logout_urls)
+    }
     } : {
     web    = { generate_secret = true, callback_urls = ["${local.app_url}/auth/callback", "${local.app_url}/AccountSettings"], logout_urls = ["${local.app_url}/"] }
     mobile = { generate_secret = false, callback_urls = var.mobile_callback_urls.callback_urls, logout_urls = var.mobile_callback_urls.logout_urls }

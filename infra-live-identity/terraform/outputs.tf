@@ -17,3 +17,8 @@ output "ses_dkim_status" {
   description = "Whether SES has verified the mail domain's DKIM records yet (the pools can send only once it has)."
   value       = aws_sesv2_email_identity.mail.dkim_signing_attributes[0].status
 }
+
+output "local_developer_role_arn" {
+  description = "local only: the role the local stack's mode 2 assumes (iam.tf); null elsewhere."
+  value       = one(aws_iam_role.local_developer[*].arn)
+}

@@ -118,9 +118,13 @@ works, and only then delete the old key in Atlas.
    sign-in fails from the reset until step 3 is applied, so do it in a quiet window.
 2. Update the GitHub secret (`LOCAL_COGNITO_GOOGLE_CLIENT_SECRET` in dev's environment for
    `local`).
-3. Run `terraform-live-identity` with `action = plan`, then `apply`, for every region with a
-   pool (stg and prod: `ap-south-1`, `eu-west-1` and `us-east-1`, since the pools stay in their
-   own regions while `served_from` keeps the backend in one; stg before prod, same commit). The
+3. Run `terraform-live-identity` with `action = plan`, then `apply`, in every region whose
+   identity stack is applied, and only those: regions are added one at a time
+   (`docs/regions.md`), and an apply in a region not added yet would create its pools. The
+   applied regions are the ones with a `/<app>/<env>/identity/<region>/deletion_ledger_bucket`
+   parameter in `us-east-1`; `terraform-live-all`'s identity check prints them ("Identity stack
+   applied in: …"). In stg and prod the pools stay in their own regions while `served_from`
+   keeps the backend in one. stg before prod, same commit. The
    secret is a sensitive Terraform variable, so it ends up in the identity stack's state, as
    Cognito keeps it. No backend rollout is needed.
 4. Check a Google sign-in, then delete the old secret in Google Cloud.

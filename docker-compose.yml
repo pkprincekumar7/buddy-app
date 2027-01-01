@@ -19,6 +19,8 @@
 # event is published before the queues exist. Signing in is the dev-only form
 # (`local-signin`, docs/cognito-auth-plan.md 6.3 mode 1), as a user made with
 # `python -m users.seed`; Moto's access tokens carry the uid claim the services need.
+# docker-compose.cognito.yml, laid over this file, signs in on the `local` identity
+# environment's real pools instead (mode 2, docs/getting-started.md).
 # There is no separate "nginx" service: nginx runs inside the frontend container on port 80.
 #
 # UI:  http://localhost:${FRONTEND_PORT:-5173} → nginx proxies /api/* to the gateway
@@ -40,7 +42,7 @@ x-service-env: &service-env
   # `-`, not `:-`, in these: an empty value is kept, not replaced by the default.
   AWS_ENDPOINT_URL_S3: ${LOCAL_S3_URL-http://moto:5000}
   # Moto's fake credentials by default. Set both empty in .env and the services use
-  # LOCAL_AWS_PROFILE from LOCAL_AWS_DIR (your ~/.aws, mounted read-only below).
+  # LOCAL_AWS_PROFILE from LOCAL_AWS_DIR (~/.aws-superpower, mounted read-only below).
   AWS_ACCESS_KEY_ID: ${LOCAL_AWS_ACCESS_KEY_ID-local}
   AWS_SECRET_ACCESS_KEY: ${LOCAL_AWS_SECRET_ACCESS_KEY-local}
   AWS_PROFILE: ${LOCAL_AWS_PROFILE:-default}
@@ -73,7 +75,7 @@ x-service: &service
     # each command (docs/cognito-auth-plan.md 6.3).
     - local_cognito:/cognito:ro
     # The AWS profile's config: by default local/aws-test (an empty [default] profile, so
-    # AWS_PROFILE resolves); in manual mode your ~/.aws, whose credentials file holds the
+    # AWS_PROFILE resolves); in manual mode ~/.aws-superpower, whose credentials file holds the
     # profile's access key. Read-only: nothing in a container writes to it.
     - ${LOCAL_AWS_DIR:-./local/aws-test}:/home/appuser/.aws:ro
   networks:

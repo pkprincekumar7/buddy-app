@@ -114,11 +114,12 @@ async def invite(context: Context, location: str, email: str, *, suppress: bool)
 
 
 async def seed(context: Context, location: str, email: str, password: str) -> str:
-    """A signed-in-ready test user on the local stack (6.3, mode 1): users.invite's steps with
-    no email, then a permanent password, so the dev-only sign-in form takes it at once.
+    """A signed-in-ready test user on the local stack (6.3): users.invite's steps with no
+    email, then a permanent password, so the dev-only sign-in form (mode 1, Moto's pools) or
+    managed login (mode 2, the `local` identity environment's pools) takes it at once.
     Seeding an email again keeps its account and sets the new password, making the Cognito
-    user again (same uid) if Moto has lost it in a restart. Local only: Moto's pools are the
-    only ones a password may be set in this way."""
+    user again (same uid) if Moto has lost it in a restart. Local only (APP_ENV=local): no
+    deployed environment's pool gets a password set this way."""
     if context.app_env != "local":
         raise CommandError("seeding is for the local stack only (APP_ENV=local)")
     _check_location(context, location)
@@ -324,13 +325,13 @@ def run(
                 if settings.app_env == "local"
                 else locations_for_region(settings.aws_region, settings.app_env)
             )
-            identity = Identity(settings.user_pool_ids, endpoint_url=settings.aws_endpoint_url)
+            identity = Identity(settings.user_pool_ids, endpoint_url=settings.identity_endpoint)
             deleter = Deleter(
                 client=client,
                 db=db,
                 identity=identity,
                 ledger=Ledger(
-                    settings.deletion_ledger_buckets, endpoint_url=settings.aws_endpoint_url
+                    settings.deletion_ledger_buckets, endpoint_url=settings.identity_endpoint
                 ),
                 participants=settings.participants,
                 region=settings.aws_region,

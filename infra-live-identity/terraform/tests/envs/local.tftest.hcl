@@ -57,6 +57,14 @@ run "local_ap_south_1_plans" {
     error_message = "local's pools have the local client(s) (6.1)."
   }
   assert {
+    condition     = join(",", local.app_clients.local.callback_urls) == "http://localhost:5173/auth/callback,http://localhost:5173/AccountSettings,com.superpowerapp://auth/callback,com.superpowerapp://auth/passkey"
+    error_message = "local's client calls back to localhost and to the mobile app (6.3, mode 2)."
+  }
+  assert {
+    condition     = length(aws_iam_role.local_developer) == 1 && length(aws_iam_role_policy.local_developer) == 1
+    error_message = "local has the role mode 2 assumes (iam.tf)."
+  }
+  assert {
     condition     = alltrue([for l, url in local.invite_sign_in_urls : startswith(url, "http://localhost:") && endswith(url, "/Login?location=${l}")])
     error_message = "local's invitations link to the local sign-in screen, with each pool's location (4.1)."
   }

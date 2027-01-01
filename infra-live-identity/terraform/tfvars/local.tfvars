@@ -1,9 +1,11 @@
 # local: the local stack's pools (docs/cognito-auth-plan.md 6.3, mode 2), in dev's AWS
 # account, ap-south-1 only, each with only the local client (localhost URLs).
 user_pool_tier = "ESSENTIALS"
+# The mobile app's URLs (dev's), on the local client as well, so a simulator build made with
+# these pools (scripts/mobile-pools.sh, with environment local) signs in to them (6.3, mode 2).
 mobile_callback_urls = {
-  callback_urls = []
-  logout_urls   = []
+  callback_urls = ["com.superpowerapp://auth/callback", "com.superpowerapp://auth/passkey"]
+  logout_urls   = ["com.superpowerapp://auth/signout"]
 }
 # dev's Atlas cluster is an M0, with no backups to outlive.
 deletion_ledger_retention_days = 1

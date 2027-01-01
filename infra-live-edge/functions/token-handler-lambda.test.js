@@ -508,4 +508,48 @@ test('token-handler-lambda', { skip: skipWithoutTerraform() }, async (t) => {
       assert.equal((await invoke(lambda, request(uri, { method: 'HEAD', querystring: 'location=in&code=c&state=s' }))).status, '405', uri)
     }
   })
+
+  // --- a public client (the local stack's stand-in, docs/cognito-auth-plan.md 6.3 mode 2) --
+
+  await t.test('a pool without secret_name uses its client with no secret', async () => {
+    const localPools = {
+      in: { domain: 'local-auth-in.example.com', region: 'ap-south-1', client_id: 'inlocalclient' },
+    }
+    const localOrigin = 'http://localhost:5173'
+    const lambda = loadLambda(renderTemplate(TEMPLATE_PATH, { pools: localPools, app_origin: localOrigin }))
+    const { calls, secretReads } = fakeUpstream(lambda, [
+      { status: 200, body: { access_token: 'AT', refresh_token: 'RT', expires_in: 300 } },
+      { status: 200, body: { AuthenticationResult: { AccessToken: 'AT2', ExpiresIn: 300 } } },
+      { status: 200, body: {} },
+    ])
+
+    // The code exchange: no Basic authentication, the client named in the body.
+    const signin = await invoke(lambda, request('/auth/signin', { querystring: 'location=in' }))
+    const state = new URL(header(signin, 'location')).searchParams.get('state')
+    const name = `__Host-pkce-${state}`
+    const pkce = setCookie(signin, name).split(';')[0].slice(name.length + 1)
+    const res = await invoke(lambda, request('/auth/callback', { querystring: `code=c&state=${state}`, cookies: { [name]: pkce } }))
+    assert.equal(res.status, '302')
+    assert.equal(header(res, 'location'), `${localOrigin}/`)
+    assert.equal(setCookie(res, '__Host-access'), '__Host-access=AT; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=300')
+    assert.equal(calls[0].url, 'https://local-auth-in.example.com/oauth2/token')
+    assert.equal(calls[0].init.headers.Authorization, undefined)
+    assert.equal(new URLSearchParams(calls[0].init.body).get('client_id'), 'inlocalclient')
+
+    // The refresh: no ClientSecret in the body.
+    const cookies = { '__Host-loc': 'in', '__Secure-refresh': 'RT' }
+    const refreshed = await invoke(lambda, request('/auth/refresh', { method: 'POST', cookies, headers: { Origin: localOrigin } }))
+    assert.equal(refreshed.status, '204')
+    assert.deepEqual(JSON.parse(calls[1].init.body), { RefreshToken: 'RT', ClientId: 'inlocalclient' })
+
+    // The revoke: no Basic authentication either.
+    const out = await invoke(lambda, request('/auth/signout', { method: 'POST', cookies, headers: { Origin: localOrigin } }))
+    assert.equal(out.status, '303')
+    assert.equal(calls[2].url, 'https://local-auth-in.example.com/oauth2/revoke')
+    assert.equal(calls[2].init.headers.Authorization, undefined)
+    assert.equal(new URLSearchParams(calls[2].init.body).get('client_id'), 'inlocalclient')
+
+    assert.equal(calls.length, 3)
+    assert.deepEqual(secretReads, [], 'nothing read from Secrets Manager')
+  })
 })

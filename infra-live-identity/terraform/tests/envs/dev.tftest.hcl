@@ -57,6 +57,10 @@ run "dev_ap_south_1_plans" {
     error_message = "dev's pools have the mobile,web client(s) (6.1)."
   }
   assert {
+    condition     = length(aws_iam_role.local_developer) == 0 && output.local_developer_role_arn == null
+    error_message = "Only local has the local developer role (iam.tf), though it shares dev's account."
+  }
+  assert {
     condition     = join(",", local.app_clients.mobile.callback_urls) == "com.superpowerapp://auth/callback,com.superpowerapp://auth/passkey"
     error_message = "dev's mobile client calls back to the app for sign-in and the add-a-passkey page."
   }

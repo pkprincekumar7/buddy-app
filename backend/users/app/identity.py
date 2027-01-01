@@ -28,11 +28,18 @@ from dataclasses import dataclass
 from typing import Any
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 POOL_ID_RE = re.compile(r"(?P<region>[a-z]{2}(?:-[a-z]+)+-\d)_[0-9A-Za-z]+")
 # What users.invite accepts: no quotes or spaces, so it's safe in a ListUsers filter.
 EMAIL_RE = re.compile(r"[^@\s\"\\]{1,64}@[^@\s\"\\]{1,190}\.[^@\s\"\\]{2,63}")
+
+
+# No endpoint given: AWS's own, whatever AWS_ENDPOINT_URL or AWS_ENDPOINT_URL_S3 says. The
+# local stack's mode 2 (docker-compose.cognito.yml) sets those to Moto for every other client
+# in the service, and botocore would otherwise follow them here too.
+AWS_OWN = Config(ignore_configured_endpoint_urls=True)
 
 
 class IdentityError(Exception):
@@ -149,6 +156,8 @@ class Identity:
             options: dict[str, Any] = {"region_name": region}
             if self._endpoint_url:
                 options["endpoint_url"] = self._endpoint_url
+            else:
+                options["config"] = AWS_OWN
             self._clients[region] = self._factory("cognito-idp", **options)
         return self._clients[region]
 

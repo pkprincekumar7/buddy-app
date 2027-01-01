@@ -261,6 +261,45 @@ def test_unsafe_settings_name_a_missing_participant_or_ledger():
     assert "no bucket for eu-west-1" in problems[1]
 
 
+def test_identity_endpoint_url_sends_only_cognito_and_the_ledger_elsewhere(
+    fake_aws_credentials, monkeypatch
+):
+    env = _env("mongodb://x")
+    # As compose sets them for every service: botocore follows these unless told not to.
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "http://localhost:5050")
+    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://localhost:5050")
+    # Unset: Cognito and the ledger follow AWS_ENDPOINT_URL (Moto), as everything else does.
+    moto = Runtime.from_env(env)
+    assert moto.identity is not None and moto.ledger is not None
+    assert moto.identity._endpoint_url == moto.ledger._endpoint_url == "http://localhost:5050"
+    assert not [p for p in moto.settings.unsafe_settings() if "IDENTITY_ENDPOINT_URL" in p]
+    asyncio.run(moto.aclose())
+    # Set but empty (mode 2): AWS's own Cognito and S3 for them; events and mail stay on Moto.
+    aws = Runtime.from_env(
+        {
+            **env,
+            "IDENTITY_ENDPOINT_URL": "",
+            "MAIL_FROM": "S <a@x.com>",
+            "DELETION_LEDGER_BUCKETS": json.dumps({"ap-south-1": "b"}),
+        }
+    )
+    assert aws.identity is not None and aws.ledger is not None
+    assert aws.identity._endpoint_url is None and aws.ledger._endpoint_url is None
+    # The clients themselves: AWS's own endpoints, not the environment's Moto.
+    cognito = aws.identity._client("in").meta.endpoint_url
+    assert cognito == "https://cognito-idp.ap-south-1.amazonaws.com"
+    s3, _ = aws.ledger._bucket("ap-south-1")
+    assert "amazonaws.com" in s3.meta.endpoint_url
+    assert aws.sns.meta.endpoint_url == "http://localhost:5050"
+    assert aws.mailer is not None and aws.mailer._endpoint_url == "http://localhost:5050"
+    assert not [p for p in aws.settings.unsafe_settings() if "IDENTITY_ENDPOINT_URL" in p]
+    asyncio.run(aws.aclose())
+    # Anywhere else: an emulator, which stg and prod refuse.
+    elsewhere = UsersSettings.model_validate({**env, "IDENTITY_ENDPOINT_URL": "http://moto:5000"})
+    assert elsewhere.identity_endpoint == "http://moto:5000"
+    assert any("IDENTITY_ENDPOINT_URL is set" in p for p in elsewhere.unsafe_settings())
+
+
 def test_a_malformed_user_pool_id_stops_the_service():
     with pytest.raises(ValueError, match="isn't a Cognito user pool id"):
         Runtime.from_env({**_env("mongodb://x"), "USER_POOL_IDS": json.dumps({"in": "nope"})})

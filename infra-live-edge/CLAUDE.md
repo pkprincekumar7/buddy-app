@@ -13,7 +13,10 @@
   from the identity stack's SSM parameters, with each pool's JWKS, at plan time; `docs/regions.md`), the routing map and the app's origin go in
   there, never a secret. `spa-rewrite.js` handles SPA routes. Each has a `*.test.js` (`node
   --test`, run by `./check.sh scripts` and `check.yml`'s `lambda-edge-test`; the templates' tests
-  render through `render-template.js`). Change the test with the function.
+  render through `render-template.js`). Change the test with the function. The token handler
+  also runs locally, as the local stack's mode 2 stand-in (`local/token-handler/server.js`,
+  `docs/cognito-auth-plan.md` 6.3), which fills in the template's two inputs itself: a new
+  template input goes there too, or its test (`server.test.js`) fails against Terraform's render.
 - **Response headers, CORS included, come only from `response_headers.tf`.** Don't set them
   anywhere else (ALB, nginx, the app).
 - **WAF exists only in stg and prod, and WAF logging only in prod** (`waf.tf`, `waf_logging.tf`).

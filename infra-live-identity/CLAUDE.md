@@ -9,8 +9,10 @@
   locations in `shared/routing.json`, the region's two triggers (`triggers.tf`), SES
   (`ses.tf`), the deletion ledger (`ledger.tf`), the SSM hand-off (`ssm_write.tf`) and the
   compliance evidence (`compliance.tf`).
-- **Five environments: `local`, dev, sbx, stg and prod.** `local` is the local stack's pools,
-  in dev's AWS account and ap-south-1 only, with only the `local` client (localhost URLs); its
+- **Five environments: `local`, dev, sbx, stg and prod.** `local` is the local stack's pools
+  (mode 2, `docker-compose.cognito.yml`), in dev's AWS account and ap-south-1 only, with only the
+  `local` client (localhost and the mobile app's URLs) and the `superpower-local-developer` role
+  the laptop assumes (`iam.tf`: the local pools, ledger and SSM parameters only); its
   workflow runs use dev's GitHub environment. Every other environment can have all three regions, applied one at a time: a location is
   live once its region's stack is applied, and the full stack reads only the live locations'
   pools (`docs/regions.md`).

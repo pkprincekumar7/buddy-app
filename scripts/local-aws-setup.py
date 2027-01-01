@@ -29,6 +29,16 @@ from those ids, as `export NAME='<json>'` lines each service's command sources: 
 COGNITO_CLIENT_IDS and COGNITO_JWKS_URLS (Moto's JWKS, trusted only with APP_ENV=local),
 users' USER_POOL_IDS and DELETION_LEDGER_BUCKETS, and LOCAL_SIGNIN_CLIENTS (each location's
 `local` client) for the dev-only sign-in, backend/tools/local_signin.py.
+
+With LOCAL_IDENTITY=aws (docker-compose.cognito.yml, the plan's 6.3 mode 2) the pools are the
+`local` identity environment's real ones, in dev's AWS account, instead of Moto's: nothing is
+made in Moto's Cognito or ledger, and the settings come from that environment's SSM
+parameters (`/<APP_NAME>/local/identity/...` in us-east-1, infra-live-identity's
+ssm_write.tf), read with the AWS profile's credentials. It writes the same settings but
+COGNITO_JWKS_URLS (the services fetch the pools' real keys) and LOCAL_SIGNIN_CLIENTS, and
+TOKEN_HANDLER_POOLS (each location's managed login domain, region and `local` client) for
+the token handler stand-in, local/token-handler/server.js. The buckets, events and SES
+identity are Moto's in both modes.
 """
 
 import json
@@ -38,7 +48,7 @@ from pathlib import Path
 from typing import Any
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
@@ -49,6 +59,10 @@ POOL_PREFIX = os.environ.get("COGNITO_POOL_PREFIX", "superpower-local")
 LEDGER_PREFIX = os.environ.get("LEDGER_BUCKET_PREFIX", "superpower-local-deletion-ledger")
 COGNITO_ENV_FILE = os.environ.get("COGNITO_ENV_FILE", "")
 MAIL_DOMAIN = os.environ.get("MAIL_DOMAIN", "superpower.localhost")
+
+# moto (Moto's pools, mode 1) or aws (the `local` identity environment's, mode 2).
+LOCAL_IDENTITY = os.environ.get("LOCAL_IDENTITY", "moto")
+APP_NAME = os.environ.get("APP_NAME", "superpower")
 
 MOTO_URL = os.environ.get("LOCAL_MOTO_URL", "http://localhost:5050")
 # Where the services fetch Moto's JWKS: the moto container, as they reach it.
@@ -177,6 +191,70 @@ def identity() -> dict[str, Any]:
     }
 
 
+def _ssm_parameters(ssm: Any, prefix: str) -> dict[str, str]:
+    """Every parameter under `prefix`, by its name after it."""
+    found: dict[str, str] = {}
+    for page in ssm.get_paginator("get_parameters_by_path").paginate(Path=prefix, Recursive=True):
+        for parameter in page["Parameters"]:
+            found[parameter["Name"][len(prefix) :]] = parameter["Value"]
+    return found
+
+
+def aws_identity(ssm: Any | None = None) -> dict[str, Any]:
+    """The `local` identity environment's pools (mode 2), from its SSM parameters: every
+    location whose region's stack is applied (today ap-south-1's in, apac and me)."""
+    if ssm is None:
+        # AWS's own SSM, where every stack's parameters are (never Moto: nothing sets
+        # AWS_ENDPOINT_URL for moto-setup).
+        ssm = boto3.client("ssm", region_name="us-east-1")
+    prefix = f"/{APP_NAME}/local/identity/"
+    try:
+        found = _ssm_parameters(ssm, prefix)
+    except (ClientError, BotoCoreError) as exc:
+        raise SystemExit(
+            f"Can't read {prefix} in us-east-1 with the AWS profile ({exc}). Check "
+            "LOCAL_COGNITO_AWS_PROFILE in .env and sign in (docs/getting-started.md, mode 2)."
+        ) from exc
+    pools: dict[str, str] = {}
+    issuers: dict[str, str] = {}
+    clients: dict[str, str] = {}
+    handler_pools: dict[str, dict[str, str]] = {}
+    ledgers: dict[str, str] = {}
+    for region, locations in sorted(REGION_TO_LOCATIONS.items()):
+        for location in locations:
+            if f"{location}/issuer" not in found:
+                continue
+            client = json.loads(found[f"{location}/client_ids"]).get("local")
+            if not client:
+                raise SystemExit(f"{prefix}{location}/client_ids has no local client")
+            pools[location] = found[f"{location}/user_pool_id"]
+            issuers[location] = found[f"{location}/issuer"]
+            clients[location] = client
+            handler_pools[location] = {
+                "domain": found[f"{location}/domain"],
+                "region": region,
+                "client_id": client,
+            }
+            print(f"Pool     {location}: {pools[location]} (client {client}, AWS)")
+        if f"{region}/deletion_ledger_bucket" in found:
+            ledgers[region] = found[f"{region}/deletion_ledger_bucket"]
+            print(f"Ledger   {ledgers[region]} (AWS)")
+        # users' inactivity warning still goes through Moto's SES (MAIL_FROM is local).
+        _client("ses", region).verify_domain_identity(Domain=MAIL_DOMAIN)
+    if not pools:
+        raise SystemExit(
+            f"No pool under {prefix}: run terraform-live-identity for the local environment "
+            "in ap-south-1 first (docs/getting-started.md, mode 2)."
+        )
+    return {
+        "COGNITO_POOLS": issuers,
+        "COGNITO_CLIENT_IDS": sorted(clients.values()),
+        "USER_POOL_IDS": pools,
+        "DELETION_LEDGER_BUCKETS": ledgers,
+        "TOKEN_HANDLER_POOLS": handler_pools,
+    }
+
+
 def write_env(path: str, settings: dict[str, Any]) -> None:
     """`export NAME='<json>'` lines: JSON with no single quote in it (ids, URLs, names)."""
     lines = []
@@ -220,7 +298,9 @@ def main() -> int:
         f"Events   {len(layout['topics'])} topics, {len(layout['queues'])} queues ({EVENTS_PREFIX})"
     )
 
-    settings = identity()
+    if LOCAL_IDENTITY not in ("moto", "aws"):
+        raise SystemExit(f"LOCAL_IDENTITY must be moto or aws, not {LOCAL_IDENTITY!r}")
+    settings = aws_identity() if LOCAL_IDENTITY == "aws" else identity()
     if COGNITO_ENV_FILE:
         write_env(COGNITO_ENV_FILE, settings)
     return 0

@@ -14,7 +14,7 @@ variable "environment" {
 }
 
 variable "aws_region" {
-  description = "The region whose locations' pools this run manages (shared/routing.json regions). Every environment has all three; local has only ap-south-1."
+  description = "The region whose locations' pools this run manages (shared/routing.json regions). Every environment can have all three, applied one at a time (docs/regions.md); local has only ap-south-1."
   type        = string
 
   validation {
@@ -75,7 +75,7 @@ variable "threat_protection_mode" {
 }
 
 variable "mobile_callback_urls" {
-  description = "The mobile client's callback and sign-out URLs (the app's own scheme): auth/callback for sign-in and auth/passkey for managed login's add-a-passkey page. Empty for local, which has only the local client."
+  description = "The mobile client's callback and sign-out URLs (the app's own scheme): auth/callback for sign-in and auth/passkey for managed login's add-a-passkey page. For local, the local client takes them too (its only client), so a simulator build signs in to the local pools."
   type = object({
     callback_urls = list(string)
     logout_urls   = list(string)

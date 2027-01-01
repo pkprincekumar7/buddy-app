@@ -564,6 +564,10 @@ run "jwt-validator-lambda unit tests (infra-live-edge)" \
     node --test "$ROOT/infra-live-edge/functions/jwt-validator-lambda.test.js"
 run "token-handler-lambda unit tests (infra-live-edge)" \
     node --test "$ROOT/infra-live-edge/functions/token-handler-lambda.test.js"
+# Its stand-in for the local stack's mode 2 (docs/cognito-auth-plan.md 6.3): the same
+# template, filled in by local/token-handler/server.js and checked against Terraform's render.
+run "token handler stand-in unit tests (local/token-handler)" \
+    node --test "$ROOT/local/token-handler/server.test.js"
 
 # The default behaviour's SPA fallback (CloudFront Function, EDGE-03). Plain
 # Node — no terraform needed.

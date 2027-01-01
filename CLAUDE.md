@@ -192,7 +192,10 @@ touches. Details in `docs/code-quality.md`.
 Full stack, from the repo root (no profiles: Moto starts with the rest), in one of two modes
 (`docs/getting-started.md`, "Manual and test modes"): `docker compose up -d --build` is the manual
 mode (`.env`'s Atlas URIs and real S3 bucket); `docker compose --env-file .env --env-file .env.test up -d --build` is
-the test mode (the `mongo` container and Moto), the only one the e2e scripts accept.
+the test mode (the `mongo` container and Moto), the only one the e2e scripts accept. Laying
+`docker-compose.cognito.yml` over either (`-f docker-compose.yml -f docker-compose.cognito.yml …
+--force-recreate`) signs in on the `local` identity environment's real pools instead of Moto's
+(mode 2, `docs/getting-started.md`; the e2e scripts refuse it).
 
 Country/region routing data: edit only `shared/routing.json`, then run
 `node scripts/sync-routing.mjs` (regenerates `backend/common/regions_data.py`,

@@ -830,7 +830,8 @@ trigger (5.3), and the `users.invite`, `users.lock`, `users.unlock`, `users.reco
 `users.replay_deletions` commands. The 99% coverage floor applies.
 
 **Mode 2: the local stack with the `local` identity environment** (for checking the real screens
-by hand)
+by hand; built 2027-01-01: `docker-compose.cognito.yml`, how to run it in
+[getting-started.md](getting-started.md#mode-2-the-real-sign-in-screens))
 
 ```
 Browser (localhost) → "Sign in"
@@ -856,7 +857,19 @@ Browser (localhost) → "Sign in"
   redirect scheme, so a simulator build can use it too). So no client secret sits on a laptop, and no
   deployed environment's pool lists `localhost`.
 - **The stand-in** runs the same handler code as Lambda@Edge (5.1), behind the local gateway, with
-  the `local` client. The services get the `local` pools' issuers in their config.
+  the `local` client: `local/token-handler/server.js` fills in the template's two inputs itself
+  (checked against Terraform's render in `server.test.js`) and runs it as the `local-signin`
+  service. The handler takes a pool without `secret_name` as a public client (no Basic
+  authentication, no `ClientSecret`), which only the stand-in's pools are. The cookies get the
+  local names without `Secure` on the way out, as mode 1's. The services get the `local` pools'
+  issuers in their config and fetch their real keys (no `COGNITO_JWKS_URLS`).
+- **Only `users` and `moto-setup` reach AWS.** `users` and `users-worker` send their Cognito and
+  deletion ledger calls to AWS (`IDENTITY_ENDPOINT_URL` set but empty; its events and mail stay on
+  Moto), and `moto-setup` reads the pools' settings from SSM (`LOCAL_IDENTITY=aws`,
+  `scripts/local-aws-setup.py`). They sign with a profile that assumes
+  `superpower-local-developer` (`infra-live-identity/terraform/iam.tf`, local only): the `local`
+  pools, their ledger and their SSM parameters, nothing of dev's. Every other service keeps
+  Moto's fake keys.
 - **Then sign-in, invitations, Google, passkeys and MFA look exactly as deployed,** since the
   screens are Cognito's own. Only the API behind them runs locally.
 
@@ -875,17 +888,21 @@ The limits, and what softens each:
    They're checked by the Playwright and Maestro runs against deployed dev (phase 3, while dev's
    backend is up) and by hand in mode 2.
 
-**Setup helpers (to be written).** The `local` pools are always up (6.2), so their IDs and test
+**Setup helpers (built 2027-01-01).** The `local` pools are always up (6.2), so their IDs and test
 users stay put. dev's account's SES is in the sandbox, so invitation emails reach only verified
 addresses.
 
-- **Fetch the pool settings:** reads the `local` pools' IDs, issuers and client ID from SSM into the
-  root `.env`; needed again only after the `local` identity stack is recreated.
-- **Seed the test users:** `users.invite`'s steps (a `uid`, the `users` record, `AdminCreateUser`
-  with `email_verified = true` and `custom:uid`) with `MessageAction = SUPPRESS`, then
-  `AdminSetUserPassword` with `Permanent = true`, for the test users
-  listed in the root `.env`, so no email is needed and Google linking (4.11) accepts them. To see the
+- **The pool settings:** `moto-setup` reads the `local` pools' IDs, issuers, client IDs, domains
+  and ledger from SSM on every `up` into `/cognito/cognito.env`, which every service sources, so
+  nothing is copied into `.env` and a recreated stack is picked up by the next `up`.
+- **Seed the test users:** `users.seed` (mode 1's command, with the overlay): `users.invite`'s
+  steps (a `uid`, the `users` record, `AdminCreateUser` with `email_verified = true` and
+  `custom:uid`) with `MessageAction = SUPPRESS`, then `AdminSetUserPassword` with
+  `Permanent = true`, so no email is needed and Google linking (4.11) accepts them. To see the
   invitation flow itself, invite one verified address by hand.
+- **The mobile app:** the `local` client takes the app's callback URLs too (`local.tfvars`), and
+  `scripts/mobile-pools.sh` with environment `local` lists each pool's `local` client, so a
+  simulator build signs in to these pools.
 
 Check early: the cookies use the `__Host-` and `__Secure-` prefixes, which need `Secure`. Chrome
 and Firefox accept `Secure` cookies on `http://localhost`; Safari may not, so try Safari first.

@@ -46,6 +46,13 @@ class UsersSettings(ServiceSettings):
     events_queue_url: str | None = Field(default=None, validation_alias="EVENTS_QUEUE_URL")
     # Moto locally (0.3); unset in AWS.
     aws_endpoint_url: str | None = Field(default=None, validation_alias="AWS_ENDPOINT_URL")
+    # Where the Cognito and deletion ledger calls go instead (`identity_endpoint`): set but
+    # empty, AWS's own, for the local stack's mode 2 against the `local` identity
+    # environment's pools while events stay on Moto (docs/cognito-auth-plan.md 6.3,
+    # docker-compose.cognito.yml). Never set in AWS.
+    identity_endpoint_url: str | None = Field(
+        default=None, validation_alias="IDENTITY_ENDPOINT_URL"
+    )
     # Each location's user pool, for the admin calls and the user's own (users.app.identity):
     # a JSON object of location → pool id, from the identity stack's SSM parameters (6.5).
     user_pool_ids: dict[str, str] = Field(default_factory=dict, validation_alias="USER_POOL_IDS")
@@ -89,12 +96,24 @@ class UsersSettings(ServiceSettings):
     def participants(self) -> list[str]:
         return self.deletion_participants.split(",")
 
+    @property
+    def identity_endpoint(self) -> str | None:
+        """The endpoint for Cognito and the ledger: IDENTITY_ENDPOINT_URL when it's set (empty:
+        AWS's own), else AWS_ENDPOINT_URL's."""
+        if self.identity_endpoint_url is None:
+            return self.aws_endpoint_url
+        return self.identity_endpoint_url or None
+
     def unsafe_settings(self) -> list[str]:
         problems = super().unsafe_settings()
         if missing := [name for name in PARTICIPANTS if name not in self.participants]:
             problems.append(
                 f"DELETION_PARTICIPANTS leaves out {', '.join(missing)}: "
                 "an account deletion would leave their data behind"
+            )
+        if self.identity_endpoint_url:
+            problems.append(
+                "IDENTITY_ENDPOINT_URL is set: Cognito and ledger calls would go to a local emulator"
             )
         regions = sorted({region_of(pool_id) for pool_id in self.user_pool_ids.values()})
         if unledgered := [r for r in regions if r not in self.deletion_ledger_buckets]:
@@ -173,8 +192,10 @@ class Runtime:
                 behind_proxy=settings.behind_proxy,
                 redis_options=settings.valkey_options(),
             ),
-            identity=Identity(settings.user_pool_ids, endpoint_url=settings.aws_endpoint_url),
-            ledger=Ledger(settings.deletion_ledger_buckets, endpoint_url=settings.aws_endpoint_url),
+            identity=Identity(settings.user_pool_ids, endpoint_url=settings.identity_endpoint),
+            ledger=Ledger(
+                settings.deletion_ledger_buckets, endpoint_url=settings.identity_endpoint
+            ),
             mailer=Mailer(
                 settings.mail_from,
                 configuration_set=settings.mail_configuration_set,

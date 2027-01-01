@@ -6,7 +6,9 @@
 # SSM parameters (infra-live-identity/terraform/ssm_write.tf) give its pool ID, its app
 # clients' IDs and its managed-login domain. The app reads the result as USER_POOLS
 # (frontend-app/src/lib/env.ts, parsePools): `location,user_pool_id,client_id,domain`, one
-# entry per pool joined by `;`, the client being the pool's `mobile` one. No quotes or
+# entry per pool joined by `;`, the client being the pool's `mobile` one (the `local`
+# environment's pools have only their `local` client, which takes the app's URLs too, so a
+# simulator build can sign in to them: docs/cognito-auth-plan.md 6.3, mode 2). No quotes or
 # braces, so react-native-config's Gradle and Xcode steps carry it unescaped; a value with
 # `,` or `;` in it (none of these can have one) fails rather than corrupt the list.
 #
@@ -50,7 +52,8 @@ _mobile_pool_required() {
 
 mobile_pools() {
   local app="$1" env="$2" locations location base pool client_ids client domain rc
-  local pools=() value
+  local pools=() value kind=mobile
+  [[ "$env" == local ]] && kind=local
   locations=$(jq -r '.regions[].locations[]' "$ROUTING") || return 1
   [[ -n "$locations" ]] || { echo "::error::No locations in $ROUTING" >&2; return 1; }
   for location in $locations; do
@@ -64,8 +67,8 @@ mobile_pools() {
     [[ "$rc" -eq 0 ]] || return 1
     client_ids=$(_mobile_pool_required "$base/client_ids") || return 1
     domain=$(_mobile_pool_required "$base/domain") || return 1
-    if ! client=$(jq -er '.mobile // empty' <<<"$client_ids" 2>/dev/null); then
-      echo "::error::${base}/client_ids has no mobile client" >&2
+    if ! client=$(jq -er --arg kind "$kind" '.[$kind] // empty' <<<"$client_ids" 2>/dev/null); then
+      echo "::error::${base}/client_ids has no ${kind} client" >&2
       return 1
     fi
     for value in "$location" "$pool" "$client" "$domain"; do

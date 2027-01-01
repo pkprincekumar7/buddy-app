@@ -40,8 +40,8 @@ FAIL=0
 ok() { PASS=$((PASS + 1)); echo "ok   - $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "FAIL - $1${2:+: $2}"; }
 check() { local name="$1" got="$2" want="$3"; [ "$got" = "$want" ] && ok "$name" || fail "$name" "got '$got', want '$want'"; }
-pool() { # LOCATION POOL CLIENT_IDS DOMAIN
-  local base="_superpower_dev_identity_$1"
+pool() { # LOCATION POOL CLIENT_IDS DOMAIN [ENVIRONMENT]
+  local base="_superpower_${5:-dev}_identity_$1"
   printf '%s' "$2" > "$FAKE/ssm/${base}_user_pool_id"
   printf '%s' "$3" > "$FAKE/ssm/${base}_client_ids"
   printf '%s' "$4" > "$FAKE/ssm/${base}_domain"
@@ -73,6 +73,19 @@ run mobile_pools superpower dev && fail "no pools fails" "$OUT" || ok "no pools 
 [[ "$ERR" == *"::error::dev has no user pools: apply infra-live-identity"* ]] && ok "says to apply the identity stack" \
   || fail "says to apply the identity stack" "$ERR"
 check "nothing on stdout" "$OUT" ""
+
+# -- local: each pool's local client (6.3, mode 2) -------------------------------------------
+reset
+pool in ap-south-1_IN '{"local":"l-in"}' local-auth-in.example.com local
+pool apac ap-south-1_AP '{"local":"l-ap"}' local-auth-apac.example.com local
+run mobile_pools superpower local && ok "local's pools pass" || fail "local's pools pass" "$ERR"
+check "local: each pool's local client" "$OUT" \
+  'in,ap-south-1_IN,l-in,local-auth-in.example.com;apac,ap-south-1_AP,l-ap,local-auth-apac.example.com'
+reset
+pool in ap-south-1_IN '{"mobile":"m-in"}' local-auth-in.example.com local
+run mobile_pools superpower local && fail "local without its local client fails" "$OUT" || ok "local without its local client fails"
+[[ "$ERR" == *"/superpower/local/identity/in/client_ids has no local client"* ]] && ok "names the local client" \
+  || fail "names the local client" "$ERR"
 
 # -- a pool with no mobile client ------------------------------------------------------------
 reset

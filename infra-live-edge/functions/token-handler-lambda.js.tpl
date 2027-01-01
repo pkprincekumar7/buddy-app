@@ -37,6 +37,11 @@
 //
 // The client secrets are never in the code: each is read from Secrets Manager the first
 // time its location is used, and kept for the life of the execution environment.
+//
+// A pool without secret_name has a public client (PKCE, no secret): the `local` pools'
+// `local` client, which the local stack's stand-in runs this code with
+// (local/token-handler/server.js, docs/cognito-auth-plan.md 6.3 mode 2). Deployed, every
+// pool has one (../terraform/identity.tf), so this is never the edge's case.
 
 const crypto = require('crypto')
 
@@ -97,8 +102,10 @@ const deps = {
 }
 
 // location => Promise<secret>. A failed read is dropped so the next request tries again.
+// A public client's is null: it has none to read.
 const secrets = new Map()
 function clientSecret(location) {
+  if (!POOLS[location].secret_name) return Promise.resolve(null)
   if (!secrets.has(location)) {
     const p = deps.getSecret(POOLS[location].secret_name)
     p.catch(() => secrets.delete(location))
@@ -217,8 +224,10 @@ function formEncode(value) {
     .replace(/%20/g, '+')
 }
 
+// A confidential client authenticates with Basic; a public one (no secret) doesn't, and
+// names itself with the client_id every request already carries.
 function basicAuth(pool, secret) {
-  return formEncode(pool.client_id) + ':' + formEncode(secret)
+  return secret === null ? undefined : formEncode(pool.client_id) + ':' + formEncode(secret)
 }
 
 // Cognito's error: its type (the JSON API's __type, sometimes with a namespace before '#', or
@@ -354,7 +363,11 @@ async function refresh(request) {
         'Content-Type': 'application/x-amz-json-1.1',
         'X-Amz-Target': 'AWSCognitoIdentityProviderService.GetTokensFromRefreshToken',
       },
-      body: JSON.stringify({ RefreshToken: refreshToken, ClientId: pool.client_id, ClientSecret: secret }),
+      body: JSON.stringify(
+        secret === null
+          ? { RefreshToken: refreshToken, ClientId: pool.client_id }
+          : { RefreshToken: refreshToken, ClientId: pool.client_id, ClientSecret: secret }
+      ),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     })
   } catch (e) {

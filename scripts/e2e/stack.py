@@ -144,7 +144,8 @@ def compose(*args: str, stdin: str | None = None) -> str:
 
 def require_test_mode() -> None:
     """Refuse a stack that isn't on the local stand-ins: every running service's MONGODB_URI
-    must be the `mongo` container, and its S3 endpoint Moto (docker-compose.yml's test values).
+    must be the `mongo` container, its S3 endpoint Moto and its Cognito Moto's, not mode 2's
+    (docker-compose.yml's test values, without docker-compose.cognito.yml).
     Run against Atlas or a real bucket, the e2e scripts would write, delete and scan there."""
     ids = compose("ps", "-q").split()
     if not ids:
@@ -162,6 +163,9 @@ def require_test_mode() -> None:
             wrong.append(f"{name.lstrip('/')}: MONGODB_URI isn't the mongo container")
         if "AWS_ENDPOINT_URL_S3" in env and not env["AWS_ENDPOINT_URL_S3"]:
             wrong.append(f"{name.lstrip('/')}: S3 is AWS, not Moto")
+        # Mode 2 (docker-compose.cognito.yml): the `local` identity environment's real pools.
+        if "IDENTITY_ENDPOINT_URL" in env or "TOKEN_HANDLER_TEMPLATE" in env:
+            wrong.append(f"{name.lstrip('/')}: Cognito is AWS's (mode 2), not Moto")
     if wrong:
         raise WalkFailed(
             "the stack isn't in test mode ("

@@ -212,6 +212,73 @@ run "local_has_only_the_local_client" {
     condition     = aws_sesv2_email_identity.mail.email_identity == "local-mail.learning-dev.com" && local.auth_domains["in"] == "local-auth-in.learning-dev.com"
     error_message = "local sends from local-mail.<domain> (dev already verifies <domain> in this account) and signs in at local-auth-<location>.<domain>."
   }
+  # The role mode 2 assumes (iam.tf): this account's principals only, and only the local pools,
+  # their ledger and their SSM parameters.
+  assert {
+    condition     = length(aws_iam_role.local_developer) == 1 && aws_iam_role.local_developer[0].name == "superpower-local-developer"
+    error_message = "local has the superpower-local-developer role (iam.tf)."
+  }
+  assert {
+    condition     = jsondecode(aws_iam_role.local_developer[0].assume_role_policy).Statement[0].Principal.AWS == "arn:aws:iam::111111111111:root"
+    error_message = "Only this account's principals may assume the local developer role."
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.local_developer[0].policy).Statement == [
+      {
+        Sid    = "LocalPools"
+        Effect = "Allow"
+        Action = [
+          "cognito-idp:AdminCreateUser",
+          "cognito-idp:AdminDeleteUser",
+          "cognito-idp:AdminDisableUser",
+          "cognito-idp:AdminEnableUser",
+          "cognito-idp:AdminGetUser",
+          "cognito-idp:AdminSetUserMFAPreference",
+          "cognito-idp:AdminSetUserPassword",
+          "cognito-idp:AdminUpdateUserAttributes",
+          "cognito-idp:AdminUserGlobalSignOut",
+          "cognito-idp:ListUsers",
+        ]
+        Resource = [for l in ["apac", "in", "me"] : module.pool[l].user_pool_arn]
+      },
+      { Sid = "LedgerWrite", Effect = "Allow", Action = "s3:PutObject", Resource = "arn:aws:s3:::superpower-test-deletion-ledger/*" },
+      { Sid = "LedgerList", Effect = "Allow", Action = "s3:ListBucket", Resource = "arn:aws:s3:::superpower-test-deletion-ledger" },
+      {
+        Sid      = "LocalParameters"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:GetParametersByPath"]
+        Resource = ["arn:aws:ssm:us-east-1:111111111111:parameter/superpower/local/identity", "arn:aws:ssm:us-east-1:111111111111:parameter/superpower/local/identity/*"]
+      },
+    ]
+    error_message = "The local developer role reaches the local pools, their ledger and their SSM parameters, and nothing else."
+  }
+  assert {
+    condition     = output.local_developer_role_arn == aws_iam_role.local_developer[0].arn
+    error_message = "The stack outputs the local developer role's ARN."
+  }
+}
+
+# The mobile app's URLs go on the local client too, so a simulator build signs in to the local
+# pools (6.3, mode 2).
+run "local_client_takes_the_mobile_urls" {
+  command = plan
+
+  variables {
+    environment = "local"
+    mobile_callback_urls = {
+      callback_urls = ["com.superpowerapp://auth/callback"]
+      logout_urls   = ["com.superpowerapp://auth/signout"]
+    }
+  }
+
+  assert {
+    condition     = join(",", local.app_clients.local.callback_urls) == "http://localhost:5173/auth/callback,http://localhost:5173/AccountSettings,com.superpowerapp://auth/callback"
+    error_message = "The local client calls back to localhost and to the mobile app."
+  }
+  assert {
+    condition     = join(",", local.app_clients.local.logout_urls) == "http://localhost:5173/,com.superpowerapp://auth/signout"
+    error_message = "The local client signs out to localhost and to the mobile app."
+  }
 }
 
 run "local_is_ap_south_1_only" {

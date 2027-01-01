@@ -80,13 +80,68 @@ The same stack runs in two modes, chosen by the env files `docker compose` reads
 | S3 (photos, the APK link) | a real bucket for manual testing (`UPLOADS_BUCKET_NAME`), through the regional S3 endpoint | Moto |
 | SNS, SQS (events) | Moto | Moto |
 | Valkey | the `valkey` container | the `valkey` container |
-| AWS credentials | `LOCAL_AWS_PROFILE` from `LOCAL_AWS_DIR` (your `~/.aws`, mounted read-only into each service) | Moto's fake keys |
+| AWS credentials | `LOCAL_AWS_PROFILE` from `LOCAL_AWS_DIR` (`~/.aws-superpower`, this project's own AWS folder, mounted read-only into each service) | Moto's fake keys |
 | For | clicking through the app on real services | the e2e runs, which refuse any other stack |
 
 - `.env.test` (committed, no secrets) only switches back what `.env` points at Atlas and AWS; the keys (the LLM keys) stay in `.env`. Every `docker-compose.yml` default is the test value, so a variable `.env` leaves out falls back to local, never to Atlas or AWS.
-- One time, for the manual mode: an Atlas project of your own (not sbx's) with its M0, the 8 users and this machine's IP on the access list; an uploads bucket in ap-south-1 for manual testing only (Block Public Access, SSE-S3, plain HTTP denied, CORS for `http://localhost:5173`), not an environment's, whose CORS and policy Terraform owns; and a profile in `~/.aws` (region in `config`, an access key in `credentials`) for an IAM user that can reach only that bucket (and the assets bucket's Android prefix, for the APK link). The key stays in `~/.aws`, never in `.env`; the services read it through the read-only mount. The IAM policy, the bucket policies, CORS and the step-by-step setup are in [local/aws-manual](../local/aws-manual/README.md).
-- Moto runs in both modes, for the events and Cognito (signing in); the one-shot `moto-setup` sets it up (`scripts/local-aws-setup.py`) on every `up` either way.
+- One time, for the manual mode: an Atlas project of your own (not sbx's) with its M0, the 8 users and this machine's IP on the access list; an uploads bucket in ap-south-1 for manual testing only (Block Public Access, SSE-S3, plain HTTP denied, CORS for `http://localhost:5173`), not an environment's, whose CORS and policy Terraform owns; and a profile in `~/.aws-superpower` (region in `config`, an access key in `credentials`) for an IAM user that can reach only that bucket (and the assets bucket's Android prefix, for the APK link). The key stays in `~/.aws-superpower`, never in `.env`; the services read it through the read-only mount. The IAM policy, the bucket policies, CORS and the step-by-step setup are in [local/aws-manual](../local/aws-manual/README.md).
+- Moto runs in both modes, for the events and Cognito (signing in; in [mode 2](#mode-2-the-real-sign-in-screens) Cognito is the `local` pools instead); the one-shot `moto-setup` sets it up (`scripts/local-aws-setup.py`) on every `up` either way.
 - The automated tests never use either mode's databases: they read `MONGODB_TEST_URI` (the `mongo` container) and Moto, so the `mongo` container runs in both modes.
+
+### Mode 2: the real sign-in screens
+
+Both modes above sign in with the dev-only form on Moto's pools, which has no managed login, Google, passkeys or MFA. To see those as deployed, lay `docker-compose.cognito.yml` over either mode: sign-in then goes to the `local` identity environment's real Cognito pools, in dev's AWS account, with their own users (nothing of dev's; [cognito-auth-plan.md](cognito-auth-plan.md) 6.3, mode 2).
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.cognito.yml up -d --build --force-recreate
+docker compose -f docker-compose.yml -f docker-compose.cognito.yml --env-file .env --env-file .env.test up -d --build --force-recreate
+```
+
+(the first on your Atlas project, the second on the `mongo` container). Use `--force-recreate` whenever you switch into or out of mode 2, back to mode 1 included (the same `up` without `-f docker-compose.cognito.yml`): every service reads the pools' settings only when it starts, and without it compose recreates only the containers the overlay changes, so the others keep the other mode's pools and answer 401. What changes: `local-signin` runs the edge token handler's own code (`local/token-handler/server.js`), `moto-setup` reads the pools' IDs from SSM (`LOCAL_IDENTITY=aws`), `users` and `users-worker` make their Cognito and deletion ledger calls to AWS (`IDENTITY_ENDPOINT_URL`), and the web app's CSP lets sign-out's redirect reach managed login (`MANAGED_LOGIN_ORIGINS`). Only `moto-setup`, `users` and `users-worker` get AWS credentials; events, mail and everything else stay on Moto, and every service checks tokens against the real pools' keys.
+
+**Once:**
+
+1. **Apply the `local` identity environment:** run `terraform-live-identity` with `environment = local`, `aws_regions = ap-south-1` (not the default's three regions), `action = plan`, then `apply` (dev's GitHub environment, dev's AWS credentials). It makes the `in`, `apac` and `me` pools, their `local` client (public, with `http://localhost:5173` and the mobile app's callback URLs), the `local-auth-<location>.<domain>` domains, `local-mail.<domain>` in SES, and the `superpower-local-developer` role (`infra-live-identity/terraform/iam.tf`; its ARN is the run's `local_developer_role_arn` output).
+2. **Google (optional):** in the Google client whose ID and secret are dev's `LOCAL_COGNITO_GOOGLE_CLIENT_ID` / `LOCAL_COGNITO_GOOGLE_CLIENT_SECRET`, add `https://local-auth-in.<domain>/oauth2/idpresponse`, and the same for `apac` and `me`, to the authorised redirect URIs, then apply step 1 again if the client is new. Without them, managed login offers email and password only.
+3. **An AWS profile that assumes that role,** in `~/.aws-superpower` (this project's own AWS folder, the one mode 2 mounts; `LOCAL_COGNITO_AWS_DIR` names another). In dev's account, an IAM user without console access (`superpower-local-developer-user`) whose only permission is to assume the role:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Action": "sts:AssumeRole",
+       "Resource": "arn:aws:iam::<dev account id>:role/superpower-local-developer"
+     }]
+   }
+   ```
+
+   Its access key goes in `credentials` under a profile of its own, and the profile the containers use assumes the role with it:
+
+   ```ini
+   # ~/.aws-superpower/credentials
+   [superpower-local-developer-user]
+   aws_access_key_id = <the user's access key id>
+   aws_secret_access_key = <the user's secret access key>
+   ```
+
+   ```ini
+   # ~/.aws-superpower/config
+   [profile superpower-local-developer]
+   role_arn = arn:aws:iam::<dev account id>:role/superpower-local-developer
+   source_profile = superpower-local-developer-user
+   region = ap-south-1
+   ```
+
+   Keep the key out of `[superpower-local-developer]` itself: with a key there, the services would sign with the user's key, which can only assume the role, and every call would be refused. Then set `LOCAL_COGNITO_AWS_PROFILE=superpower-local-developer` in `.env`, and `LOCAL_COGNITO_DOMAIN` to the environments' domain (GitHub's `DOMAIN_NAME`), bare (`example.com`, not `https://…` or the app's address; the frontend refuses to start otherwise): the web app's CSP lets sign-out's redirect go to `local-auth-<location>.<that domain>`, as deployed. The role reaches the `local` pools, their ledger and their SSM parameters only. Check it once the role exists (after step 1): `AWS_CONFIG_FILE=~/.aws-superpower/config AWS_SHARED_CREDENTIALS_FILE=~/.aws-superpower/credentials aws sts get-caller-identity --profile superpower-local-developer` prints an `assumed-role/superpower-local-developer/…` ARN. (A source profile on SSO works too: sign in with `aws sso login` before `up`, since the containers read the token read-only and can't refresh it.)
+4. **Email:** dev's account is in the SES sandbox, so the pools' emails (invitations, codes) reach only verified addresses: verify yours in SES in ap-south-1, or seed users (below), which sends none.
+
+**Each time:** `up` as above, then seed a user as in Quick start, step 5, with the same `-f` files after `docker compose` (15 or more characters, the pools' policy), and sign in at `http://localhost:5173`, choosing a country of India, Asia-Pacific or the Middle East (the `local` pools are ap-south-1's only; another location says `unknown_location`). Managed login comes back to `http://localhost:5173/auth/callback`, so use the app on that port: the gateway's port (8088) isn't a callback URL, and the pools were made for 5173 (`local_client_port`).
+
+- The e2e scripts refuse this mode (`scripts/e2e/stack.py`); run them in the test mode without `docker-compose.cognito.yml`.
+- The cookies are the local names without `Secure` (plain HTTP), as in mode 1. Chrome and Firefox are fine; Safari may not keep them.
+- The users you seed stay in the `local` pools across restarts (unlike Moto's). If the account database is emptied, seed the same email again.
+- **The phone app:** a simulator build signs in to the `local` pools too. In `frontend-app/.env`, leave `LOCAL_SIGNIN` out and set `USER_POOLS` to `mobile_pools superpower local` (`scripts/mobile-pools.sh`, run with that profile: `AWS_CONFIG_FILE=~/.aws-superpower/config AWS_SHARED_CREDENTIALS_FILE=~/.aws-superpower/credentials AWS_PROFILE=superpower-local-developer`) and `API_URL` to the gateway (`http://localhost:8088`; `http://10.0.2.2:8088` on the Android emulator).
 
 ### First run: what to seed
 
@@ -212,7 +267,8 @@ provider ([cognito-auth-plan.md](cognito-auth-plan.md) 4.11; its secret is
 `COGNITO_GOOGLE_CLIENT_SECRET`, rotated with `/rotate-secret`). The web app has no Google button
 and no Google client ID of its own: its sign-in screen sends the browser to managed login, which
 offers password, passkey and Google. Locally, signing in is the dev-only form (Quick start), which
-has no Google.
+has no Google, or, in [mode 2](#mode-2-the-real-sign-in-screens), the `local` pools' managed login,
+with Google once their Google client is set up.
 
 ## Working with Claude Code
 

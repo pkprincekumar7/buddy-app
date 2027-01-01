@@ -131,7 +131,8 @@ node --test infra-live-edge/functions/spa-rewrite.test.js
 
 Runs in the `lambda-edge-test` job ("Lambda@Edge Unit Tests") in
 [`check.yml`](../.github/workflows/check.yml) — sets up Node 22 and Terraform, then runs the
-commands above. The same job also runs the script tests and the dispatcher test (below), the
+commands above, and the token handler's local stand-in's tests
+(`node --test local/token-handler/server.test.js`, the local stack's mode 2). The same job also runs the script tests and the dispatcher test (below), the
 routing and gateway sync checks (`scripts/sync-routing.mjs --check`,
 `scripts/sync-gateway.mjs --check`), the service-list check, ShellCheck and actionlint. This
 job has no `needs:` dependency on the lint jobs, so it runs in parallel with them. Locally,

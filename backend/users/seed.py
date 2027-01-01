@@ -1,9 +1,12 @@
-"""A local test user (docs/cognito-auth-plan.md 6.3, mode 1), ready for the dev-only sign-in form.
+"""A local test user (docs/cognito-auth-plan.md 6.3), ready to sign in: with the dev-only form
+in mode 1 (Moto's pools), or on managed login in mode 2 (the `local` identity environment's
+pools, docker-compose.cognito.yml; in mode 2 add `-f docker-compose.yml -f
+docker-compose.cognito.yml` after `docker compose`).
 
     printf '%s' "$PASSWORD" | docker compose exec -T users \
       sh -c '. /cognito/cognito.env; exec python -m users.seed "$@"' - <location> <email>
 
-(`exec` doesn't run the container's command, so it sources the Moto pools' settings itself.)
+(`exec` doesn't run the container's command, so it sources the pools' settings itself.)
 
 users.invite's steps without the invitation email, then the password read from stdin (never
 an argument, which `ps` would show) set as permanent. Seeding an email again keeps its account

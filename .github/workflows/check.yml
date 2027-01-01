@@ -639,6 +639,11 @@ jobs:
       - name: Run token-handler-lambda unit tests
         run: node --test infra-live-edge/functions/token-handler-lambda.test.js
 
+      # Its stand-in for the local stack's mode 2, checked against Terraform's render of the
+      # same template (docs/cognito-auth-plan.md 6.3).
+      - name: Run token handler stand-in unit tests
+        run: node --test local/token-handler/server.test.js
+
       - name: Run spa-rewrite CloudFront Function unit tests
         run: node --test infra-live-edge/functions/spa-rewrite.test.js
 

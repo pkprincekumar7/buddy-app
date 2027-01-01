@@ -18,9 +18,16 @@ from datetime import datetime
 from typing import Any
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 PREFIX = "deletions"
+
+
+# No endpoint given: AWS's own, whatever AWS_ENDPOINT_URL or AWS_ENDPOINT_URL_S3 says. The
+# local stack's mode 2 (docker-compose.cognito.yml) sets those to Moto for every other client
+# in the service, and botocore would otherwise follow them here too.
+AWS_OWN = Config(ignore_configured_endpoint_urls=True)
 
 
 class LedgerUnavailable(Exception):
@@ -51,6 +58,8 @@ class Ledger:
             options: dict[str, Any] = {"region_name": region}
             if self._endpoint_url:
                 options["endpoint_url"] = self._endpoint_url
+            else:
+                options["config"] = AWS_OWN
             self._clients[region] = self._factory("s3", **options)
         return self._clients[region], bucket
 
