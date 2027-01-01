@@ -55,6 +55,10 @@ run "pool_is_invite_only_with_the_uid_and_both_triggers" {
     error_message = "The invitation carries the email, the temporary password and the sign-in link."
   }
   assert {
+    condition     = length(aws_cognito_user_pool.this.admin_create_user_config[0].invite_message_template[0].sms_message) >= 6 && strcontains(aws_cognito_user_pool.this.admin_create_user_config[0].invite_message_template[0].sms_message, "{username}") && strcontains(aws_cognito_user_pool.this.admin_create_user_config[0].invite_message_template[0].sms_message, "{####}")
+    error_message = "The SMS invitation text is set, with {username} and {####}: it's never sent, but CreateUserPool refuses an empty one."
+  }
+  assert {
     condition     = one([for s in aws_cognito_user_pool.this.schema : s if s.name == "uid"]).attribute_data_type == "String" && one([for s in aws_cognito_user_pool.this.schema : s if s.name == "uid"]).mutable == false && one(one([for s in aws_cognito_user_pool.this.schema : s if s.name == "uid"]).string_attribute_constraints).min_length == "36"
     error_message = "custom:uid is an immutable 36-character string (5.3)."
   }

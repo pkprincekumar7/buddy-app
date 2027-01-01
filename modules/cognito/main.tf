@@ -40,6 +40,9 @@ resource "aws_cognito_user_pool" "this" {
     invite_message_template {
       email_subject = "You're invited to Superpower"
       email_message = "You're invited to Superpower. Sign in at ${var.invite_sign_in_url} with your email address, {username}, and this temporary password: {####} . It expires in 7 days, and you'll choose your own password when you first sign in."
+      # Never sent (no SMS configuration), but required: left out, the provider sends "" and
+      # CreateUserPool refuses it (at least 6 characters, with {username} and {####}).
+      sms_message = "Superpower: sign in as {username} with the temporary password {####}."
     }
   }
 
