@@ -289,7 +289,7 @@ def test_identity_endpoint_url_sends_only_cognito_and_the_ledger_elsewhere(
     cognito = aws.identity._client("in").meta.endpoint_url
     assert cognito == "https://cognito-idp.ap-south-1.amazonaws.com"
     s3, _ = aws.ledger._bucket("ap-south-1")
-    assert "amazonaws.com" in s3.meta.endpoint_url
+    assert s3.meta.endpoint_url == "https://s3.ap-south-1.amazonaws.com"
     assert aws.sns.meta.endpoint_url == "http://localhost:5050"
     assert aws.mailer is not None and aws.mailer._endpoint_url == "http://localhost:5050"
     assert not [p for p in aws.settings.unsafe_settings() if "IDENTITY_ENDPOINT_URL" in p]

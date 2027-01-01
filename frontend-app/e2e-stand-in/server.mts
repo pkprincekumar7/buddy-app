@@ -158,6 +158,7 @@ class StandIn {
   }
 
   get<K extends RouteKey>(key: K): Stub<K> | undefined {
+    if (!Object.hasOwn(this.stubs, key)) return undefined;
     return (this.stubs as Record<string, Stub<K> | undefined>)[key];
   }
 
@@ -197,8 +198,10 @@ class StandIn {
     });
   }
 
+  /** A route the scenario stubs, or an auth route: its own keys only, so an inherited name
+   *  (`__proto__`, `toString`) from POST /__e2e/fail or /slow is refused, not written to. */
   knows(route: string): route is RouteKey | AuthRoute {
-    return isAuthRoute(route) || route in this.stubs;
+    return isAuthRoute(route) || Object.hasOwn(this.stubs, route);
   }
 
   /** /auth/signin, /auth/refresh and /auth/signout, as the local sign-in answers JSON: any
