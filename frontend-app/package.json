@@ -56,7 +56,7 @@
     "web-streams-polyfill": "^4.5.1"
   },
   "devDependencies": {
-    "@babel/core": "^7.25.2",
+    "@babel/core": "^7.29.21",
     "@react-native-community/cli": "21.1.2",
     "@react-native-community/cli-platform-android": "21.1.2",
     "@react-native-community/cli-platform-ios": "21.1.2",
