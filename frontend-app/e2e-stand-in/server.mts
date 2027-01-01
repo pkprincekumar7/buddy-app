@@ -198,10 +198,15 @@ class StandIn {
     });
   }
 
-  /** A route the scenario stubs, or an auth route: its own keys only, so an inherited name
-   *  (`__proto__`, `toString`) from POST /__e2e/fail or /slow is refused, not written to. */
-  knows(route: string): route is RouteKey | AuthRoute {
-    return isAuthRoute(route) || Object.hasOwn(this.stubs, route);
+  /** The route named `name` (POST /__e2e/fail or /slow), as the stand-in's own key: an auth
+   *  route or one the scenario stubs, else undefined. The key returned is taken from those
+   *  lists, not from the request, so an inherited name (`__proto__`, `toString`) is refused
+   *  and the request's text never becomes a property name. */
+  routeNamed(name: string): RouteKey | AuthRoute | undefined {
+    return (
+      AUTH_ROUTES.find(r => r === name) ??
+      (Object.keys(this.stubs) as RouteKey[]).find(k => k === name)
+    );
   }
 
   /** /auth/signin, /auth/refresh and /auth/signout, as the local sign-in answers JSON: any
@@ -690,9 +695,10 @@ async function control(
     }
     case 'POST /fail':
     case 'POST /slow': {
-      const key = String(body['route'] ?? '');
-      if (!standIn.knows(key))
-        return [400, { detail: `the scenario has no route ${key}` }];
+      const asked = String(body['route'] ?? '');
+      const key = standIn.routeNamed(asked);
+      if (key === undefined)
+        return [400, { detail: `the scenario has no route ${asked}` }];
       if (route === 'POST /fail') {
         standIn.fail(
           key,
