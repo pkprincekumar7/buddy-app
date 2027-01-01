@@ -66,7 +66,7 @@ beforeEach(async () => {
   await SecureStore.setItemAsync('superpower.access_token', 'parent-token');
 });
 
-describe('the onboarding answers (build plan 7.5)', () => {
+describe('the onboarding answers', () => {
   it('are taken from the chat only when all seven are there', () => {
     expect(
       answersFrom({
@@ -131,7 +131,7 @@ describe('the onboarding answers (build plan 7.5)', () => {
   });
 });
 
-describe('the personality (build plan 7.5)', () => {
+describe('the personality', () => {
   it('is started on not_started, then waited for by polling its job', async () => {
     const sent = network({
       [`GET ${BASE}/personality`]: [

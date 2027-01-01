@@ -45,9 +45,8 @@ export const PAGE_NAMES = [
   'Connect',
   'Kids',
   'AccountSettings',
-  'Admin',
   'Login',
-  'Register',
+  'FirstRun',
   'NotFound',
 ] as const;
 export type PageName = (typeof PAGE_NAMES)[number];

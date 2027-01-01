@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Waits up to 3 minutes for the compose stack (CI: check.yml's dast and e2e jobs): the
-# gateway's own health, then each service's /health, read inside its container, since the
-# gateway publishes only shared's /api/health. On a timeout, prints the containers' state
+# gateway's own health, the dev-only sign-in's page through the gateway (the e2e walks sign
+# in first), then each service's /health, read inside its container, since the gateway
+# publishes only shared's /api/health. On a timeout, prints the containers' state
 # and their last log lines and fails.
 #
 # Usage: scripts/ci-wait-stack.sh [COMPOSE_ARG...]
@@ -19,6 +20,7 @@ svcs=$(python backend/tools/services.py)
 
 up() {
   curl -sf http://localhost:8088/gateway/health > /dev/null || return 1
+  curl -sf http://localhost:8088/auth/signin > /dev/null || return 1
   local svc
   for svc in $svcs; do
     docker compose "$@" exec -T "$svc" python -c \

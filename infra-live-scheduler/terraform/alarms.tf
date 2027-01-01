@@ -9,20 +9,19 @@
 # Confirm the subscription email SNS sends after the first apply.
 # ---------------------------------------------------------------------------
 
-#trivy:ignore:AVD-AWS-0095
-resource "aws_sns_topic" "scheduler_alerts" {
-  #checkov:skip=CKV_AWS_26:SNS topic encryption deferred — no sensitive data in the alerts (the dispatch inputs, no PAT); CMK adds cost without meaningful security uplift at this scale (as the backend's and edge's alert topics)
-  count = var.enable_alarms ? 1 : 0
-  name  = "${var.app_name}-scheduler-alerts-${var.environment}"
+# Encrypted with its own customer-managed KMS key (../../modules/alerts-topic,
+# production-readiness review, L11). The function's role may use the key for its
+# on_failure destination (lambda.tf).
+module "scheduler_alerts" {
+  source = "../../modules/alerts-topic"
+  count  = var.enable_alarms ? 1 : 0
 
-  tags = {
-    Name = "${var.app_name}-scheduler-alerts-${var.environment}"
-  }
+  name = "${var.app_name}-scheduler-alerts-${var.environment}"
 }
 
 resource "aws_sns_topic_subscription" "scheduler_ops_email" {
   count     = var.enable_alarms ? 1 : 0
-  topic_arn = aws_sns_topic.scheduler_alerts[0].arn
+  topic_arn = module.scheduler_alerts[0].topic_arn
   protocol  = "email"
   endpoint  = var.ops_email
 }
@@ -44,6 +43,6 @@ resource "aws_cloudwatch_metric_alarm" "dispatcher_errors" {
     FunctionName = aws_lambda_function.dispatcher.function_name
   }
 
-  alarm_actions = [aws_sns_topic.scheduler_alerts[0].arn]
-  ok_actions    = [aws_sns_topic.scheduler_alerts[0].arn]
+  alarm_actions = [module.scheduler_alerts[0].topic_arn]
+  ok_actions    = [module.scheduler_alerts[0].topic_arn]
 }

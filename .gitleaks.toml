@@ -14,14 +14,14 @@ paths = [
   "frontend-app/ios/Podfile.lock",
 ]
 
-# docs/jwt-keys-alternate.md's rotation runbook shows illustrative AWS CLI commands
-# with PEM-shaped placeholders (e.g. "-----BEGIN PRIVATE KEY-----\n<new key>\n...")
-# to document the exact secret-string format. This regex matches ONLY that
-# placeholder shape — an angle-bracket token immediately between the BEGIN/END
-# markers, on the escaped single-line form used inside a JSON string literal — so
-# it cannot match a real key: real PEM key material is base64 (never contains
-# literal "<" or ">") and is never wrapped in nothing but a single bracketed word.
-# A real private key pasted into this file, here or anywhere else, still gets caught.
+# The deleted docs/jwt-keys-alternate.md is still in git history, and its rotation
+# runbook showed illustrative AWS CLI commands with PEM-shaped placeholders
+# (e.g. "-----BEGIN PRIVATE KEY-----\n<new key>\n..."). gitleaks scans that history.
+# This regex matches ONLY that placeholder shape — an angle-bracket token immediately
+# between the BEGIN/END markers, on the escaped single-line form used inside a JSON
+# string literal — so it cannot match a real key: real PEM key material is base64
+# (never contains literal "<" or ">") and is never wrapped in nothing but a single
+# bracketed word. A real private key pasted anywhere still gets caught.
 regexes = [
   '''-----BEGIN [A-Z ]*PRIVATE KEY-----\\n<[^<>\n]+>\\n-----END [A-Z ]*PRIVATE KEY-----''',
 ]

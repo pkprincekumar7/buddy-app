@@ -13,7 +13,6 @@ variables {
   repository         = "owner/buddy-app"
   github_repo_owner  = "owner"
   github_repo_name   = "buddy-app"
-  github_pat         = "not-a-real-token"
   target_aws_regions = ["ap-south-1", "eu-west-1", "us-east-1"]
   schedule_enabled   = true
 }
@@ -30,7 +29,7 @@ run "sbx_applies" {
     error_message = "The schedules send only the action (SEC-03 fix 2)."
   }
   assert {
-    condition     = length(aws_sns_topic.scheduler_alerts) == 0
+    condition     = length(module.scheduler_alerts) == 0
     error_message = "No failure emails."
   }
 }

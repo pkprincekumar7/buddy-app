@@ -1,8 +1,8 @@
 # Web UI test suite — plan
 
 A plan for automated tests that cover the web app's (`frontend/`) UI flows end to end, so a
-small change no longer needs the whole stack started and clicked through by hand. A first
-version was set up and removed on 2026-11-15, and what it taught is folded in below (section 11).
+small change doesn't need the whole stack started and clicked through by hand. Section 11 lists
+the pitfalls found so far.
 
 **Status** (kept current as phases land; the per-row state is in `frontend/e2e/FLOWS.md`):
 
@@ -199,7 +199,7 @@ afterEach(() => cleanup());
 - with `COVERAGE`, the `monocart-reporter` reporter, its options in `e2e/coverage-options.mjs`
   (which also sets the port, `E2E_PORT` 5288);
 - `webServer`: `npx vite --host 127.0.0.1 --port 5288 --strictPort`, with `VITE_API_URL=''`
-  and a test `VITE_GOOGLE_CLIENT_ID`.
+  so the API and `/auth/*` are on the page's own origin, where `page.route` answers them.
 
 `frontend/tsconfig.e2e.json` (also add it to `tsconfig.json`'s `references`, and
 `vitest.config.ts` to `tsconfig.node.json`'s `include`):
@@ -329,8 +329,16 @@ Named starting points, each a full stub table, so a test says where it starts in
 | `everythingDone` | All circles done, wins shown, moods, quests logged |
 | `twoChildren` | Two children: one with everything done, one still in setup |
 | `tenChildren` | The 10-child limit |
-| `admin` | `role: 'admin'`: only the admin page |
-| `signedOut` | `/auth/me` 401, refresh 401 |
+| `firstRun` | Signed in for the first time: only the first-run step, until it's sent |
+| `signedOut` | `/users/me` 401, the edge's refresh 401 |
+| `admin` | The mobile app's admin screen only (its stand-in server), until phase 2d of cognito-auth-plan.md |
+
+The edge's `/auth/*` routes aren't in any spec: `api.edge` (`e2e/fixtures.ts`) answers them.
+`GET /auth/signin` comes straight back signed in (to `api.edge.signInTo`, then
+`api.edge.afterSignIn`), or with `/?auth_error=` (`api.edge.signInError`); `POST /auth/signout`
+comes back signed out; `POST /auth/refresh` answers `api.edge.refresh` (204, 401 or 503);
+`GET /auth/passkey` comes back to `/AccountSettings`, as managed login's add-a-passkey page
+does. It records `signIns`, `signOuts`, `refreshes` and `passkeys`.
 
 Each scenario also offers the **child-view** side (`circles_done`, stars, flipped powers,
 best times, moods, quests, world runs) at matching progress.
@@ -342,10 +350,10 @@ Helpers on `api` so every page's error paths are one line:
 - `api.fail(key, status = 500)`; `api.failOnce(key)` (then the normal reply, for Try again);
 - `api.locked(key)`: 403 `{ detail: { code: 'circle_locked', msg } }` (pages redirect);
 - `api.notFound(key)`: 404 `{ detail: { code: 'child_not_found' } }`;
-- `api.expireSession()`: next call 401, `POST /auth/refresh` 200, the retry succeeds
+- `api.expireSession()`: next call 401, the edge's refresh 204, the retry succeeds
   (`api/client.ts` refreshes once and retries); `api.endSession()`: refresh 401 too, the app
-  fires `superpower:auth-expired` and goes to /Login;
-- `api.lockAccount()`: refresh 403 `{ code: 'account_locked', msg }` (the message is shown);
+  fires `superpower:auth-expired` and goes to /Login; `api.edge.refresh = 503`: the refresh
+  can't be made and the session stays (the retry screen);
 - `api.slow(key, ms)`: hold a reply, to see loading states;
 - `page.context().setOffline(true)` for offline.
 
@@ -368,7 +376,6 @@ first N calls and then `done`/`failed`; drive the poll timer with Playwright's c
 | `freezeRandom(page, values)` | Replaces `Math.random` with a fixed sequence before the app loads (`addInitScript`) | Makes the games' light spots, bubbles, words and patterns the same every run |
 | `page.clock` | Playwright's fake clock: `install()`, `runFor(ms)`, `fastForward()` | For timed games (Focus moves every 1.3 s, Climb slides every 60 ms, Grow rounds of 15–20 s), polling, debounced saves (600 ms), splash timers |
 | `stubMedia(page)` | `HTMLMediaElement.play` resolves; `speechSynthesis.speak` records the text; `getUserMedia`/`MediaRecorder` give a silent stream | For the ambient track, read-aloud (TTS) and voice input (`components/shared/VoiceInput.tsx`, `/speech/transcriptions`) |
-| `stubGoogle(page)` | Answers `accounts.google.com/gsi/client` with a fake `window.google.accounts.id` that calls the app's callback with a fake credential | Login's Google button; the app then calls `POST /auth/google`, which is stubbed |
 | `stubUploads(page)` | Answers the presigned S3 PUT (`POST …/presign` → `{ url, fields? }`) | Child avatar, plan photos |
 | `stubSpeechRecognition(page, outcome)` | A fake `webkitSpeechRecognition` (after `stubMedia`): hears a transcript, fails with an error code, throws, or keeps listening | Voice input's in-browser path |
 | `spoken(page)` | What the app asked `speechSynthesis` to say, in order | After `stubMedia`; Read to me |
@@ -415,7 +422,8 @@ each row's test name; a row with no test is a known gap. IDs are used in the tes
 
 | Route | Page | Who | Notes |
 |---|---|---|---|
-| `/Login`, `/Register` | Login, Register | signed out | Google sign-in on Login; signed-in users are sent on |
+| `/Login` | Login | signed out | the country picker, then the edge's sign-in; `?auth_error=`; signed-in users are sent on |
+| any route, before the first-run step | FirstRun | parent, not onboarded | country, names, address, the consents |
 | `/` and the main page | Home | parent | hero, Continue Your Journey, child-view news (`ChildViewNews`) |
 | `/Onboarding/:childId` (and `/Onboarding`, `state.forceNew`) | Onboarding | parent | child profile form, avatar upload |
 | `/ConversationalOnboarding/:childId` | ConversationalOnboarding | parent | the chat, voice input |
@@ -428,21 +436,20 @@ each row's test name; a row with no test is a known gap. IDs are used in the tes
 | `/Observations/:childId` | Observations | parent | Release: observations, moods |
 | `/Connect/:childId` | Connect | parent | Connect: wins, share modals (Instagram, Twitter, WhatsApp) |
 | `/Kids/:childId/:area` | KidsMode | child view | discover, grow, transform, release, connect |
-| `/AccountSettings` | AccountSettings | parent | profile, preferences, sign out everywhere, delete account |
-| `/Admin` | AdminAllowedEmails | admin | allowed emails, accounts, lock/unlock, role |
+| `/AccountSettings` | AccountSettings | parent | profile, preferences, sign-in email, export, withdraw consent, sign out everywhere, delete account |
 | `*` | PageNotFound | any | |
 
 ### 8.2 Flows by area
 
 **Auth (AUTH)**
-- AUTH-01 log in with email and password → Home; wrong password shows the error
-- AUTH-02 register → first child onboarding; email not allowed shows the message
-- AUTH-03 Google sign-in (stubbed script) → Home; Google error shown
+- AUTH-01 the country picks the location → its managed login → Home; the country remembered
+- AUTH-02 a failed or cancelled sign-in says so on the sign-in screen
+- AUTH-03 the first-run step → `PUT /users/me/onboarding`, a refresh, Home; `onboarding_required` brings it back (after one refresh and retry: a token still without the claim brings it back filled in); `consent_outdated` asks the consents again
 - AUTH-04 a protected page when signed out → /Login, then back to that page after signing in
 - AUTH-05 session expires mid-use → silent refresh, the action still works
-- AUTH-06 refresh refused → /Login with "Session expired"; locked account → its message
+- AUTH-06 refresh refused → /Login; a refresh the edge can't make keeps the session
 - AUTH-07 sign out → /Login, the cache cleared (a second account sees nothing of the first)
-- AUTH-08 admin signs in → only /Admin; a parent can't open /Admin
+- AUTH-08 there is no admin page (cognito-auth-plan.md 4.10)
 
 **Navigation (NAV)**
 - NAV-01 Home → Continue Your Journey → orb → seven circles
@@ -520,13 +527,12 @@ each row's test name; a row with no test is a known gap. IDs are used in the tes
 **Account (ACC)**
 - ACC-01 profile edit and save; validation
 - ACC-02 voice preference toggle saves and applies everywhere
-- ACC-03 sign out everywhere (`POST /auth/logout-all`)
-- ACC-04 delete account: confirm, `DELETE /auth/account`, signed out
+- ACC-03 sign out everywhere (`POST /users/me/signout-everywhere`, then sign out here)
+- ACC-04 delete account: confirm, `DELETE /users/me`, signed out
 - ACC-05 delete a child: confirm, `DELETE /children/{id}`, gone from the menu
-
-**Admin (ADM)**
-- ADM-01 allowed emails: list, search, add, remove (with confirm)
-- ADM-02 accounts: search, lock, unlock, change role
+- ACC-06 change the sign-in email: a code, then verify
+- ACC-07 download my data as a JSON file
+- ACC-08 withdraw consent for the children's data → the first-run step
 
 **Everywhere (ALL)**
 - ALL-01 every page at 375, 768 and 1280 px: no sideways scrolling (`overflowing`)
@@ -537,14 +543,15 @@ each row's test name; a row with no test is a known gap. IDs are used in the tes
 
 ### 8.3 Endpoints the stubs must cover
 
-From `frontend/src/api` (59 plus `/auth/refresh`); each needs a builder (section 5.2).
+From `frontend/src/api`, plus the edge's `/auth/*`; each needs a builder (section 5.2).
 
-- auth: `GET /auth/me`, `POST /auth/login`, `POST /auth/register`, `POST /auth/google`,
-  `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/logout-all`, `DELETE /auth/account`,
-  `GET/POST /auth/allowed-emails`, `POST /auth/allowed-emails/search`,
-  `DELETE /auth/allowed-emails/{key}`, `GET /auth/accounts`, `POST /auth/accounts/search`,
-  `POST /auth/accounts/{id}/lock`, `…/unlock`, `PATCH /auth/accounts/{id}/role`
-- users: `GET/PATCH /users/me/profile`, `GET/PATCH /users/me/preferences`, `GET /users/profiles`
+- the edge (not in a spec; `api.edge`): `GET /auth/signin`, `POST /auth/refresh`,
+  `POST /auth/signout`, `GET /auth/passkey`
+- users: `GET /users/me`, `PUT /users/me/onboarding`, `POST /users/me/email` and `…/verify`,
+  `GET /users/me/export`, `POST /users/me/signout-everywhere`, `GET/PUT /users/me/mfa`,
+  `DELETE /users/me`,
+  `DELETE /users/me/consents/child_data`, `GET/PATCH /users/me/profile`,
+  `GET/PATCH /users/me/preferences`
 - children: `GET/POST /children`, `GET/PATCH/DELETE /children/{id}`,
   `POST /children/{id}/avatar/presign`, `POST /children/{id}/connect/visit`,
   `GET /children/{id}/kids`, `POST /children/{id}/kids/events`,
@@ -625,15 +632,16 @@ inventory row's test name into `FLOWS.md` as each test lands.
 - Don't gate CI on the percentage until phase 4 is done; then fail below the reached level
   (a ratchet), so it can only go up. **In place since phase 4**: `check.sh` runs
   `npm run test:e2e:ci` (coverage, then `e2e/coverage-floor.mjs`); CI runs the shards, merges
-  their coverage and runs the same floor check (section 12). Floor 92% of lines as
+  their coverage and runs the same floor check (section 12). Floor 93% of lines as
   `coverage-summary.json` counts them (the console table shows about 2 points more); raised
-  from 90% with the CON-02, dashboard, voice and journey tests (2026-11-29, 92.6% reached).
+  from 90% with the CON-02, dashboard, voice and journey tests (2026-11-29, 92.6% reached),
+  then to 93% with the Cognito sign-in and first-run tests (2026-12-29, 93.6% reached).
 
 ---
 
 ## 11. Pitfalls already found
 
-From the first setup (2026-11-15); each cost time once.
+Each of these cost time once. The fixes are in place; keep them.
 
 | Problem | Cause | Fix |
 |---|---|---|
@@ -722,6 +730,12 @@ skipped.
 - A backend schema change shows up as a type error in the builders (they use the generated
   types): fix the builder, not the test.
 - A bug found by hand gets a test that fails without the fix before the fix lands.
+- The `/standards-review` frontend checklist
+  (`.claude/skills/standards-review/references/frontend-checklist.md`) checks two of these rules
+  (`FLOWS.md` updated, a default stub for a new endpoint) and the coverage floor. It names
+  `frontend/e2e/`, `frontend/e2e/FLOWS.md`, `frontend/e2e/data/scenarios.ts` and
+  `frontend/e2e/coverage-floor.mjs` by path, so moving or renaming one fails the skill path check
+  (`./check.sh scripts`, and in CI) until the checklist is updated.
 - Run locally: `npm test` (seconds), `npm run test:e2e` (minutes); watch a run with
   `npm run test:e2e -- --ui` (step through, rewind) or `--headed --workers=1`; replay a failure
   with `npx playwright show-trace test-results/<test>/trace.zip`.

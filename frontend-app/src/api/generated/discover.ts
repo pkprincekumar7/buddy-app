@@ -31,7 +31,7 @@ export interface paths {
         };
         /**
          * Get Personality
-         * @description The personality's status and, once `ready`, the `view_model` the Discover pages render. An admin with `children:read:any` passes the owner's `?location=` (audited).
+         * @description The personality's status and, once `ready`, the `view_model` the Discover pages render.
          */
         get: operations["get_personality_api_v1_children__id__personality_get"];
         put?: never;
@@ -251,10 +251,7 @@ export interface operations {
     };
     get_personality_api_v1_children__id__personality_get: {
         parameters: {
-            query?: {
-                /** @description The owner's location (admins only) */
-                location?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The child's id */

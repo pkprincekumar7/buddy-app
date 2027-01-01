@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
 import { MessageSquare, Sparkles, Target } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { account, firstName as firstNameOf, type Profile } from '@/api/account';
+import { firstName as firstNameOf, type Profile } from '@/api/account';
 
 const FEATURES = [
   { icon: MessageSquare, text: 'Quick chat' },
@@ -11,16 +11,11 @@ const FEATURES = [
 
 interface WelcomePhaseProps {
   onContinue: () => void;
-  isAuthenticated?: boolean;
   user?: { profile?: Profile | null; email?: string } | null;
 }
 
-export default function WelcomePhase({ onContinue, isAuthenticated, user }: WelcomePhaseProps) {
+export default function WelcomePhase({ onContinue, user }: WelcomePhaseProps) {
   const firstName = firstNameOf(user) ?? 'there';
-
-  const handleGoogleLogin = () => {
-    void account.redirectToLogin();
-  };
 
   return (
     <motion.div
@@ -124,26 +119,12 @@ export default function WelcomePhase({ onContinue, isAuthenticated, user }: Welc
           transition={{ delay: 1.3, duration: 0.45 }}
           className="space-y-2 pt-1"
         >
-          {isAuthenticated ? (
-            <Button
-              onClick={onContinue}
-              className="glow-teal-md h-12 rounded-full bg-primary px-12 text-base font-semibold text-primary-foreground transition-all duration-200 hover:bg-primary/90"
-            >
-              Let's start &rarr;
-            </Button>
-          ) : (
-            <>
-              <Button
-                onClick={handleGoogleLogin}
-                className="glow-teal-md h-12 rounded-full bg-primary px-12 text-base font-semibold text-primary-foreground transition-all duration-200 hover:bg-primary/90"
-              >
-                Get started &rarr;
-              </Button>
-              <p className="text-xs text-muted-foreground/60">
-                Sign in to save your progress securely
-              </p>
-            </>
-          )}
+          <Button
+            onClick={onContinue}
+            className="glow-teal-md h-12 rounded-full bg-primary px-12 text-base font-semibold text-primary-foreground transition-all duration-200 hover:bg-primary/90"
+          >
+            Let's start &rarr;
+          </Button>
           <p className="text-xs text-muted-foreground">Takes about 2 minutes</p>
         </motion.div>
       </div>

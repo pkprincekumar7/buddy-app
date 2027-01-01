@@ -1,4 +1,4 @@
-"""`transform.plans`: one document per child (docs/auth-users-split.md, 12.1; today's
+"""`transform.plans`: one document per child (docs/backend-design.md, 12.1; today's
 `ninety_day_plans`).
 
 `_id` is the child id, so the unique `{location, _id}` index (the future shard key, 14)
@@ -22,7 +22,7 @@ from common.events.store import Db, ensure_validated_collection
 
 PLANS = "plans"
 SCHEMA_VERSION = 1
-MAX_BYTES = 64 * 1024  # the body and the whole document, as today
+MAX_BYTES = 64 * 1024  # the body and the whole document
 MAP_KEY_PATTERN = r"^[a-zA-Z0-9:_-]{1,100}$"
 ASK_MAX = 2000
 EVENT_NAME_MAX = 200

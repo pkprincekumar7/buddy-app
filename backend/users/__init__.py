@@ -1,6 +1,7 @@
-"""The users service: each account's profile (names and address) and app preferences.
+"""The users service: each account's record, its profile (names and address) and app
+preferences, and the account's lifecycle in Amazon Cognito (docs/cognito-auth-plan.md).
 
-docs/auth-users-split.md 5.3; endpoints in docs/auth-users-split-api.md. Auth creates the
-profile in the registration saga (`PUT /internal/users/{id}`), and the worker deletes it
-on `user.deletion_requested`, confirming with `user.data_deleted` (10.3).
+Endpoints in docs/api.md. `users.invite` makes the account and its Cognito user; the
+first-run step (`PUT /api/v1/users/me/onboarding`) makes the profile; account deletion
+(4.9) runs from here, and deletes the profile last.
 """

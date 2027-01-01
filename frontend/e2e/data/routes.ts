@@ -4,7 +4,6 @@
 // must be that route's success response, so a schema change in a service fails the e2e
 // typecheck instead of a test at run time.
 
-import type { paths as AuthPaths } from '../../src/api/generated/auth';
 import type { paths as ChildrenPaths } from '../../src/api/generated/children';
 import type { paths as DiscoverPaths } from '../../src/api/generated/discover';
 import type { paths as GrowPaths } from '../../src/api/generated/grow';
@@ -14,7 +13,6 @@ import type { paths as SharedPaths } from '../../src/api/generated/shared';
 import type { paths as TransformPaths } from '../../src/api/generated/transform';
 import type { paths as UsersPaths } from '../../src/api/generated/users';
 
-export type { components as AuthSchemas } from '../../src/api/generated/auth';
 export type { components as ChildrenSchemas } from '../../src/api/generated/children';
 export type { components as DiscoverSchemas } from '../../src/api/generated/discover';
 export type { components as GrowSchemas } from '../../src/api/generated/grow';
@@ -24,8 +22,7 @@ export type { components as SharedSchemas } from '../../src/api/generated/shared
 export type { components as TransformSchemas } from '../../src/api/generated/transform';
 export type { components as UsersSchemas } from '../../src/api/generated/users';
 
-type AllPaths = AuthPaths &
-  ChildrenPaths &
+type AllPaths = ChildrenPaths &
   DiscoverPaths &
   GrowPaths &
   OnboardingPaths &

@@ -44,7 +44,7 @@ Status legend: ✅ in place · ⚠️ partial · ❌ missing
 | Frontend lint / types / build | ESLint, Prettier check, `tsc`, build, bundle-size budget (≤ 1.4 MB), both apps' generated API clients in sync | `check.yml` → `frontend-lint` |
 | Frontend (web) tests | Vitest component tests; Playwright against a stubbed API, sharded, with a line-coverage floor (92%, a ratchet) | `check.yml` → `frontend-test`, `frontend-e2e-shard`, `frontend-e2e` |
 | React Native app | ESLint, Prettier check, `tsc`, Jest unit tests with a coverage floor (a ratchet), Maestro flows on a device | `check.yml` → `frontend-app-lint`, `frontend-app-test`, `maestro` (smoke sets, one call to `maestro.yml`, each platform behind `MAESTRO_ANDROID_SMOKE` / `MAESTRO_IOS_SMOKE`); every flow in `maestro.yml` by hand or weekly, the weekly full run taking the smoke set's place where `MAESTRO_ANDROID_FULL_WEEKLY` / `MAESTRO_IOS_FULL_WEEKLY` is `true` |
-| Edge, scripts, scheduler | edge function tests, every `scripts/*.test.sh`, the scheduler dispatcher's tests, ShellCheck, actionlint, the `shared/routing.json` and `shared/service-routes.json` sync checks | `check.yml` → `lambda-edge-test` |
+| Edge, scripts, scheduler | edge function tests, every `scripts/*.test.sh`, the scheduler dispatcher's tests, ShellCheck, actionlint, the `shared/routing.json` and `shared/service-routes.json` sync checks, the Claude skills' paths | `check.yml` → `lambda-edge-test` |
 | Terraform | `terraform fmt -check`, `terraform validate`, tflint with `.tflint.hcl` (AWS ruleset) on all 4 stacks and each shared module, `terraform test` (mock providers, and each stack once per environment) | `check.yml` → `terraform-lint`, `terraform-test` |
 | End to end | `scripts/e2e/` journeys (every public route but Google sign-in) against the compose stack in test mode | `check.yml` → `e2e` |
 | SAST | Bandit, Semgrep (`p/security-audit`), CodeQL | `check.yml` → `security-scan`, `codeql` |
@@ -54,9 +54,10 @@ Status legend: ✅ in place · ⚠️ partial · ❌ missing
 | Containers | Hadolint (the backend and frontend Dockerfiles; not `local/moto`'s), Trivy image scan, Dockle and an SBOM for every service image; base images pinned by digest | `check.yml` → `security-scan`, `image-scan` |
 | DAST / API contract | committed `backend/openapi/<service>.json` drift check per service, Spectral lint, Nuclei against the compose stack's gateway | `check.yml` → `backend-service`, `dast` |
 | Pre-commit | Husky: lint-staged (`frontend/src`) + ruff on staged backend files; `pre-commit` framework: file hygiene + ruff | `frontend/.husky/`, `.pre-commit-config.yaml` |
-| Auth | RS256 JWT (`kid`; only auth holds the private key, the other services verify with `JWT_PUBLIC_KEYS`), refresh tokens rotated within a `family_id` (reuse revokes the family), token revocation, Valkey-backed rate limits, signed service-to-service calls | `backend/auth/app/` (`tokens.py`, `sessions.py`), `backend/common/authz.py`, `backend/common/limiter.py`, `backend/common/internal_client.py` |
+| Auth | Amazon Cognito user pools, one per location: Cognito signs and rotates the tokens, 5-minute access tokens, refresh-token rotation, revocation; every service checks the access token against the pools' JWKS; deny-by-default access policies; Valkey-backed rate limits, signed service-to-service calls | `infra-live-identity/`, `modules/cognito/`, `backend/common/cognito.py`, `backend/common/authz.py`, `backend/common/limiter.py`, `backend/common/internal_client.py` |
 | Transport | CloudFront `redirect-to-https`, HTTPS-only origin, ALB HTTPS-only (443), HSTS 2 years + `includeSubDomains` (no `preload`: it takes only an apex domain) | `infra-live-edge`, `infra-live-backend` |
 | Deploy safety | ECS circuit breaker with automatic rollback; deploy waits for steady state, then smoke-tests the public path through CloudFront | `modules/ecs-service`, `deploy-live-*`, `promote-live-*`, `restart-live-backend`, `rollback-live-frontend`, `scripts/smoke.sh` |
+| prod gates | prod gets backend and frontend releases only by promote from stg; a prod apply needs a successful stg apply of the same commit; a prod `destroy` runs only with `confirm: destroy prod` | `scripts/workflow-inputs.sh` (`check_deploy_environment`, `check_stg_first`, `check_destroy_confirmation`), called by the `terraform-live-*` and deploy workflows |
 | Drift | Daily `terraform plan -refresh-only` of every deployed stack (a stack with no state counts as not deployed) | `terraform-drift.yml`, `scripts/drift.sh` |
 
 ### Open gaps (priority order)
@@ -89,8 +90,9 @@ Create `.github/CODEOWNERS`:
 
 ```
 # Auth is security-sensitive
-/backend/auth/                        @prince-els
 /backend/common/authz.py              @prince-els
+/backend/common/cognito.py            @prince-els
+/modules/cognito/                     @prince-els
 /backend/common/internal_client.py    @prince-els
 /infra-live-edge/functions/           @prince-els
 
@@ -120,7 +122,7 @@ Configure on GitHub → Settings → Branches (or a ruleset) for `main`:
 
 `.github/dependabot.yml` opens one minor/patch pull request per ecosystem and each major on its
 own, every update waiting out a 7-day cooldown (security updates don't wait):
-- **Weekly:** GitHub Actions (their SHA pins and version comments), pip (every backend requirements file together, since `requirements-dev.txt` must stay their exact union; a major is one PR per package across all ten folders), npm for `frontend/` and `frontend-app/`, the Dockerfiles' base images and `docker-compose.yml`'s images.
+- **Weekly:** GitHub Actions (their SHA pins and version comments), pip (every backend requirements file together, since `requirements-dev.txt` must stay their exact union; a major is one PR per package across all nine folders), npm for `frontend/` and `frontend-app/`, the Dockerfiles' base images and `docker-compose.yml`'s images.
 - **Monthly:** the Terraform providers (the committed `.terraform.lock.hcl` files), for every stack and module.
 
 `frontend-app/`'s React Native and Expo packages move as one platform: their patches come in
@@ -167,7 +169,7 @@ Types: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `revert
 - Release → main: merge commit
 
 Keep PRs under **400 lines** of non-generated code (generated: `backend/openapi/*.json`, the
-apps' `src/api/generated/`, `backend/common/regions_data.py`, `backend/auth/countries_data.py`,
+apps' `src/api/generated/`, `backend/common/regions_data.py`, `backend/users/app/countries_data.py`,
 the frontends' `countries.ts` / `locationHint.ts`, `local/gateway/nginx.conf`, lock files).
 
 ### Release tagging ❌
@@ -190,8 +192,11 @@ Approval requirements (depend on branch protection + CODEOWNERS — Section 2):
 
 Open as **Draft** when work is in progress; convert to "Ready for review" when complete.
 
-The project-specific checklists live in `backend/CLAUDE.md`, `frontend/CLAUDE.md` and
-`frontend-app/CLAUDE.md`; `/standards-review` audits code against them. The list below is the
+The project-specific checklists live in `backend/CLAUDE.md`, `frontend/CLAUDE.md`,
+`frontend-app/CLAUDE.md`, `modules/CLAUDE.md` (the Terraform rules, imported by each
+`infra-live-*/CLAUDE.md`) and `.github/CLAUDE.md` (the workflow rules). `/standards-review`
+audits code against them, with an `infra` scope for Terraform and workflows
+(`.claude/skills/standards-review/references/infra-checklist.md`). The list below is the
 cross-cutting reviewer checklist.
 
 **Correctness**
@@ -234,6 +239,9 @@ cross-cutting reviewer checklist.
 - [ ] Terraform changes include `terraform plan` output in the PR description
 - [ ] No new public-facing AWS resources without explicit justification
 - [ ] Region data changed only in `shared/routing.json` + `node scripts/sync-routing.mjs`
+- [ ] A renamed doc section, workflow, script or file that a skill in `.claude/skills/` names is
+      updated there too (`grep -rn '<old name>' .claude/skills/`). The skill path check
+      (Section 12) fails on paths and workflows; check quoted section titles by hand
 
 Reviewers should NOT block on: style issues that Ruff/Prettier enforce, or subjective naming
 preferences without real ambiguity.
@@ -249,7 +257,7 @@ union, kept exact by `tools/tests/test_dev_requirements.py`), `requirements-lint
 `requirements-test.txt` and `requirements-security.txt` are the single source of truth, installed
 with pip in CI, `check.sh` and the Dockerfile. The security tools go in a venv of their own
 (`backend/.venv-security`; a job of their own in CI): checkov pins a `boto3` and semgrep an
-OpenTelemetry that conflict with the services' pins. The orphaned `uv.lock` was removed. If you later move to uv, add a `[project]` table + `[dependency-groups]`, `uv lock`,
+OpenTelemetry that conflict with the services' pins. If you later move to uv, add a `[project]` table + `[dependency-groups]`, `uv lock`,
 switch every install site in one change, then delete the requirements files.
 
 ### Python version pin ⚠️
@@ -328,16 +336,15 @@ Valkey, if one is configured. Return 200 only when both respond, or 503 otherwis
 target-group health check at it, keep `/health` for liveness, and use it for the post-deploy smoke
 test (Section 15).
 
-### JWT ✅ / ⚠️
+### Tokens ✅
 
-Already in place: RS256 signing with a `kid` (only auth holds `JWT_PRIVATE_KEY`; every other
-service verifies with `JWT_PUBLIC_KEYS`), refresh tokens rotated within a `family_id` (a rotated
-token reused after the 30 s grace revokes the whole family), `tokens_revoked_at` revocation via the
-account's authz entry, and location-scoped sessions (`backend/auth/app/sessions.py`, `tokens.py`).
-
-Remaining (optional): defaults are `jwt_access_expire_minutes = 30` and
-`jwt_refresh_expire_hours = 24`. Consider a 15-minute access token. Lengthening the refresh window
-is a product decision, since it trades re-login frequency against session lifetime.
+Amazon Cognito signs the tokens and rotates its keys; buddy-app holds no signing keys
+(`docs/cognito-auth-plan.md` 5). Access tokens last 5 minutes, refresh tokens 30 days with
+rotation (`modules/cognito/main.tf`). Every service checks the access token's pool, signature,
+`token_use`, `client_id` and the `uid` claim (`backend/common/cognito.py`), and nothing caches
+account state: a locked or deleted user loses access when their access token expires. The old
+`auth` service's refresh-token family revocation has no Cognito equivalent; the plan records
+that risk (section 10).
 
 ### MongoDB-specific standards ✅
 
@@ -346,8 +353,8 @@ The current code follows these; enforce them in review:
 - **No raw string interpolation in queries.** Use dict literals only.
 - Every query is scoped by `location` (multi-region data residency).
 - Every query has a supporting index. Each service creates its collections, validators and
-  indexes in `ensure_*()` functions in its `app/` modules (`ensure_collections()` in auth's
-  `store.py`, `ensure_users()`, `ensure_children()` and so on elsewhere; one database per service),
+  indexes in `ensure_*()` functions in its `app/` modules (`ensure_accounts()` and
+  `ensure_users()` in users' `store.py`, `ensure_children()` and so on elsewhere; one database per service),
   never inline in route handlers.
 - Every DB call is `await`ed — PyMongo's async client (`AsyncMongoClient`), no synchronous calls in
   async routes.
@@ -647,8 +654,8 @@ Every binary CI downloads (gitleaks, actionlint, Dockle, Nuclei and its template
 ### Gitleaks configuration ✅
 
 `.gitleaks.toml` extends the default ruleset and has a narrow allowlist: `frontend-app/ios/Podfile.lock`
-(library names that trigger the generic-key rule) and the PEM-placeholder shape in
-`docs/jwt-keys-alternate.md`, plus one known false-positive commit by fingerprint (`commits`). Keep allowlist entries narrow, each with a comment explaining why.
+(library names that trigger the generic-key rule), the PEM-placeholder shape that the deleted
+`docs/jwt-keys-alternate.md` left in git history, plus one known false-positive commit by fingerprint (`commits`). Keep allowlist entries narrow, each with a comment explaining why.
 
 If a real secret is ever committed: **rotate it immediately**, then remediate history with
 `git filter-repo` and enable GitHub push protection.
@@ -718,6 +725,74 @@ Missing: `backend/`, `infra-live-backend/`, `infra-live-edge/`, `infra-live-fron
 `infra-live-scheduler/`, `scripts/`. Each should cover how to run locally, required environment
 variables (pointing to `.env.example`), and how to test or plan. Linking to the relevant `docs/`
 page is enough when the detail already lives there.
+
+### Claude Code guidance and skills ✅
+
+Each part of the repo has a `CLAUDE.md` with the conventions that aren't enforced by tooling,
+loaded when work touches that folder: the root, `backend/`, `frontend/`, `frontend-app/`,
+`modules/` (imported by each `infra-live-*/CLAUDE.md`) and `.github/`. They point to the
+docs here rather than copy them. A `CLAUDE.md` is not a README: the missing READMEs above are
+still missing.
+
+Skills in `.claude/skills/` are guided runbooks for the tasks that span several docs and
+workflows, started with `/<name>` or when a request matches their description. The same list is
+in the root `README.md` ("Working with Claude Code") and the root `CLAUDE.md` ("Skills"); this
+one adds the docs each skill wraps, which a change to those docs has to keep in step.
+
+Operating an environment:
+
+| Skill | For | Wraps |
+|---|---|---|
+| `/new-environment` | Add an environment name, or set one up in a new AWS account | `docs/environments.md`, `docs/stg-first-deploy.md`, `docs/cognito-auth-plan.md` 6.5 (the identity stack) |
+| `/restart-environment` | Restart a running environment's services, or bring back one the schedule or a destroy stopped | `docs/infra-operations.md` ("Which workflow to run", "After every apply") |
+| `/destroy-environment` | Tear an environment down for now or for good, or drop one backend region | `docs/infra-operations.md` (SSM hand-off, secrets, destroy order) |
+| `/scale-service` | Change a service's task range, CPU or memory | `docs/infra-operations.md` ("Scaling"), `docs/environments.md` §3.3 and §5 |
+| `/rotate-secret` | Rotate a secret or key in one environment, without handling its value | `docs/infra-operations.md` (secrets, origin-verify, service tokens), `docs/cognito-auth-plan.md` (the Cognito app clients) |
+| `/diagnose-incident` | Go from a symptom or alarm to its cause, then to the skill that fixes it | the alarm definitions, `docs/infra-operations.md` (logs, kill switch) |
+| `/rollback-release` | Undo a bad frontend or backend release, prod via stg | `docs/infra-operations.md` (deploy, frontend rollback) |
+
+Development:
+
+| Skill | For | Wraps |
+|---|---|---|
+| `/add-backend-service` | Add a FastAPI service, with every list, test and rollout step it needs | `backend/CLAUDE.md`, `docs/backend-design.md`, `docs/infra-operations.md` ("Adding a backend service") |
+| `/standards-review` | Audit backend, frontend, frontend-app or infra code (report only) | the `CLAUDE.md` checklists and `references/*-checklist.md` (backend, frontend, frontend-app, infra) |
+
+Rules for them:
+- **They don't act on live systems.** A skill edits the repo and runs local checks. Workflow runs,
+  applies, AWS, Atlas and GitHub writes, and commits are left to the person.
+- **They never handle secret values or personal data.**
+- **They stay in step with what they name.** A change that renames a doc section, workflow,
+  script or file a skill points to updates the skill in the same change. The skill path check
+  below catches the paths and workflows; section titles are the reviewer's (Section 3).
+- **Adding one:** `.claude/skills/<name>/SKILL.md` with `name` and `description` front matter,
+  and a row in the right table here, in the root `README.md` ("Working with Claude Code") and in
+  the root `CLAUDE.md` ("Skills"). Then `./check.sh scripts`.
+
+#### Skill path check ✅
+
+`scripts/check-skill-paths.py` (standard library only) fails, naming each `file:line`, when a
+skill under `.claude/skills/` names something in inline code that doesn't exist:
+
+| Checked | Must exist |
+|---|---|
+| A path starting with a top-level entry of the repo (`docs/…`, `scripts/…`, `infra-live-backend/…`, `.github/…`), with or without a location after it: a line (`:12`), a range (`:12-20`), a list (`:12,30`) or an anchor (`#section`) | at the repo root |
+| A path starting with an entry next to the skill (`references/…`) | next to the skill file |
+| A workflow file (`deploy-live-backend.yml`) or name (`terraform-live-all`) | in `.github/workflows/` |
+
+Names must match exactly, case included: `docs/GUIDE.md` fails for `docs/guide.md` on a Mac too,
+whose disk ignores case, so the check fails locally where it would fail in CI. One difference
+is left: the check looks at the disk, not at git, so a skill naming an untracked or gitignored
+file passes locally and fails in CI's fresh checkout.
+
+Skipped: placeholders and patterns (`<env>`, `*`, `{app}`, `$VAR`), anything with a space (a
+command), SSM paths (a leading `/`), relative paths that aren't anchored either way
+(`app/main.py`), fenced code blocks, and doc section titles. So write paths in a skill in full from
+the repo root (`frontend/src/components/shared/…`, not `shared/…`), or they're not checked.
+
+Where it runs: `./check.sh scripts` and `check.yml` → `lambda-edge-test`, together with its
+tests, `scripts/check-skill-paths.test.sh` (21 cases against a throwaway repo tree). Run it alone
+with `python3 scripts/check-skill-paths.py`.
 
 ### CHANGELOG ❌
 
@@ -825,7 +900,9 @@ deploy and promote workflows use `node-version: "22"` (jsdom needs `^22.22.2`), 
 and Maestro workflows pin `22.13.0` (the app's `engines` floor; no jsdom there). Python 3.13.
 
 Deployment is manual (`workflow_dispatch`):
-- `terraform-live-*` — plan, apply, plan-destroy or destroy, per environment and region set.
+- `terraform-live-*` — plan, apply, plan-destroy or destroy, per environment and region set. A
+  prod `destroy` needs the `confirm` input set to `destroy prod` (`check_destroy_confirmation`);
+  `terraform-live-all` checks it before anything is removed.
 - `deploy-live-backend` — builds one image per selected service (`--build-arg SERVICE=<service>`;
   a worker runs its service's image), pushes each to that service's ECR repository in every
   selected region, then rolls the selected runtimes out in each region in parallel.

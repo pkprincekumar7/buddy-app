@@ -1,4 +1,4 @@
-"""`grow.growth_areas`: one document per child per area (docs/auth-users-split.md, 12.1, 14).
+"""`grow.growth_areas`: one document per child per area (docs/backend-design.md, 12.1, 14).
 
 `_id` is `{child_id}:{area_id}`, so the unique `{location, _id}` index (the future shard
 key) allows one per area. `status` is the parent's wizard (`in_progress` / `completed`);
@@ -28,7 +28,7 @@ from common.events.store import Db, ensure_validated_collection
 
 GROWTH_AREAS = "growth_areas"
 SCHEMA_VERSION = 1
-MAX_AREA_BYTES = 64 * 1024  # the whole area, as today's request cap
+MAX_AREA_BYTES = 64 * 1024  # the whole area's size cap
 
 # area_id: today's ids, and never one of the circles' path words, which the ALB's
 # mid-path patterns would send to the wrong service (13.1).

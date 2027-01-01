@@ -1,4 +1,4 @@
-"""grow's worker (build plan 5.3): the generation jobs, the copies and the deletions. The plan's
+"""grow's worker: the generation jobs, the copies and the deletions. The plan's
 check here: `grow.area_updated` is published when AI recommendations arrive for a completed
 area. Plus the worker end to end on Moto (transform's queue gets the completed area)."""
 
@@ -587,10 +587,10 @@ def _child_deleted(r: Running, child: str, version: int) -> str:
 
 def _deletion(r: Running, user_id: str = PARENT, version: int = 2) -> str:
     event = Event.new(
-        "user.deletion_requested", producer="auth", aggregate_id=user_id,
+        "user.deletion_requested", producer="users", aggregate_id=user_id,
         location=LOCATION, version=version, region="ap-south-1",
     )  # fmt: skip
-    return sns_envelope(event, r.layout["topics"]["auth"])
+    return sns_envelope(event, r.layout["topics"]["users"])
 
 
 @pytest.mark.live_service

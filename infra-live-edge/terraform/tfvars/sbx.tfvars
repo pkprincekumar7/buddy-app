@@ -16,3 +16,10 @@ enable_waf_logging = false
 
 # Edge alarms (OBS-01): off here, as the backend's are.
 enable_alarms = false
+
+# Retention for the Lambda@Edge and API canary log groups AWS creates with none
+# (log_retention.tf, OBS-01 fix 7): the same as the backend's log_retention_days.
+log_retention_days = 7
+
+# CloudFront access logs (OBS-01 fix 2): prod only.
+enable_cloudfront_logging = false

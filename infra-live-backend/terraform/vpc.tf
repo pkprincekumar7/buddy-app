@@ -10,6 +10,11 @@
 # two AZs in stg (2), three in prod (3). See the module for the details.
 # ---------------------------------------------------------------------------
 
+locals {
+  # Key prefix of the VPC flow logs in the regional logging bucket (s3.tf grants it).
+  vpc_flow_logs_prefix = "vpc-flow-logs"
+}
+
 module "network" {
   source = "../../modules/network"
 
@@ -19,9 +24,14 @@ module "network" {
   vpc_cidr          = var.vpc_cidrs[var.aws_region]
   nat_gateway_count = var.nat_gateway_count
 
+  # L10: prod's flow logs, into the regional logging bucket (its policy, s3.tf).
+  flow_logs_s3_arn = var.enable_vpc_flow_logs ? "arn:aws:s3:::${var.regional_logging_bucket_name}/${local.vpc_flow_logs_prefix}" : null
+
   # Every service's tasks reach ECR, Secrets Manager, CloudWatch Logs and
-  # X-Ray through the interface endpoints (stg/prod).
-  endpoint_client_security_groups = {
-    for k, s in local.services : k => { id = aws_security_group.service[k].id, description = "HTTPS from ${s.display_name} task SG" }
-  }
+  # metrics, and X-Ray through the interface endpoints (stg/prod).
+  # The API canary (canary.tf) publishes its metrics and logs through them too.
+  endpoint_client_security_groups = merge(
+    { for k, s in local.services : k => { id = aws_security_group.service[k].id, description = "HTTPS from ${s.display_name} task SG" } },
+    var.enable_api_canary ? { api_canary = { id = aws_security_group.api_canary[0].id, description = "HTTPS from the API health canary SG" } } : {},
+  )
 }

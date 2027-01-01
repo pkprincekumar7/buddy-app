@@ -31,7 +31,7 @@ export interface paths {
         };
         /**
          * Get Observations
-         * @description The child's observation patterns (at most six, validated by the server) and what the parent watches. An admin with `children:read:any` passes the owner's `?location=` (audited).
+         * @description The child's observation patterns (at most six, validated by the server) and what the parent watches.
          */
         get: operations["get_observations_api_v1_children__id__observations_get"];
         put?: never;
@@ -219,10 +219,7 @@ export interface operations {
     };
     get_observations_api_v1_children__id__observations_get: {
         parameters: {
-            query?: {
-                /** @description The owner's location (admins only) */
-                location?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The child's id */

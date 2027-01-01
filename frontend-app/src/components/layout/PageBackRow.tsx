@@ -29,9 +29,9 @@ export default function PageBackRow({ className }: { className?: string }) {
   const hidden = useAppBarHidden();
   const reduced = useReducedMotion();
   const { childId } = useParams();
-  const { user, isAuthenticated } = useAuth();
+  const { isAuthenticated } = useAuth();
   const { view } = useViewMode();
-  const isParent = isAuthenticated && user?.role === 'parent';
+  const isParent = isAuthenticated;
   const kids = useChildren(isParent);
   const child =
     view.mode === 'child' ? undefined : kids.list.find(c => c.id === childId);

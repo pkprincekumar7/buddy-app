@@ -40,9 +40,12 @@ def test_build_servers_puts_each_app_on_its_port(monkeypatch):
     monkeypatch.setenv("PUBLIC_ORIGINS", "https://app.example.com")
     _fake_service(monkeypatch, "svc_demo", app=_asgi, internal_app=_internal)
     public, internal = serve_mod.build_servers("svc_demo")
-    # Each app behind the request-id middleware, so every request (and log line) has one,
-    # then the body cap: 1 MiB unless the service sets MAX_BODY_BYTES.
-    wrapped = [server.config.app for server in (public, internal)]
+    # Each app behind no-store (outermost, so every response has it), then the request-id
+    # middleware, so every request (and log line) has one, then the body cap: 1 MiB unless
+    # the service sets MAX_BODY_BYTES.
+    outer = [server.config.app for server in (public, internal)]
+    assert all(isinstance(app, serve_mod.NoStoreMiddleware) for app in outer)
+    wrapped = [cast(Any, app).app for app in outer]
     assert all(isinstance(app, serve_mod.RequestIdMiddleware) for app in wrapped)
     capped = [cast(Any, app).app for app in wrapped]
     assert all(isinstance(app, serve_mod.BodyLimitMiddleware) for app in capped)
@@ -54,7 +57,7 @@ def test_build_servers_puts_each_app_on_its_port(monkeypatch):
     assert {app.max_bytes for app in capped} == {serve_mod.DEFAULT_MAX_BODY_BYTES}
     _fake_service(monkeypatch, "svc_big", app=_asgi, internal_app=_internal, MAX_BODY_BYTES=5)
     big = serve_mod.build_servers("svc_big")
-    assert {cast(Any, s.config.app).app.max_bytes for s in big} == {5}
+    assert {cast(Any, s.config.app).app.app.max_bytes for s in big} == {5}
     assert (public.config.port, internal.config.port) == (
         serve_mod.PUBLIC_PORT,
         serve_mod.INTERNAL_PORT,
@@ -243,18 +246,22 @@ def test_main_refuses_an_unsafe_http_runtime_in_stg_and_prod(monkeypatch, capsys
 
 
 def test_a_service_without_a_database_needs_its_own_variable_instead(monkeypatch, capsys):
-    # shared has no database: JWT_PUBLIC_KEYS is what configures it (its CONFIGURED_BY).
+    # shared has no database: COGNITO_POOLS is what configures it (its CONFIGURED_BY).
     _fake_service(
-        monkeypatch, "svc_nodb", app=_asgi, internal_app=_internal, CONFIGURED_BY="JWT_PUBLIC_KEYS"
+        monkeypatch, "svc_nodb", app=_asgi, internal_app=_internal, CONFIGURED_BY="COGNITO_POOLS"
     )
     _fake_service(monkeypatch, "svc_db", app=_asgi, internal_app=_internal)
-    assert serve_mod.configured_by("svc_nodb") == "JWT_PUBLIC_KEYS"
+    assert serve_mod.configured_by("svc_nodb") == "COGNITO_POOLS"
     assert serve_mod.configured_by("svc_db") == "MONGODB_URI"
-    no_db = {"APP_ENV": "prod", "BEHIND_PROXY": "true", "JWT_PUBLIC_KEYS": '{"k": "pem"}'}
-    assert serve_mod.unsafe_http_environment(no_db, "JWT_PUBLIC_KEYS") == []
+    no_db = {
+        "APP_ENV": "prod",
+        "BEHIND_PROXY": "true",
+        "COGNITO_POOLS": '{"in": "https://example.invalid"}',
+    }
+    assert serve_mod.unsafe_http_environment(no_db, "COGNITO_POOLS") == []
     monkeypatch.setattr(serve_mod, "build_servers", lambda service: pytest.fail("served"))
-    assert serve_mod.main(["svc_nodb"], environ={**no_db, "JWT_PUBLIC_KEYS": ""}) == 1
-    assert "JWT_PUBLIC_KEYS is unset" in capsys.readouterr().err
+    assert serve_mod.main(["svc_nodb"], environ={**no_db, "COGNITO_POOLS": ""}) == 1
+    assert "COGNITO_POOLS is unset" in capsys.readouterr().err
 
 
 def test_only_stg_and_prod_need_the_http_settings():

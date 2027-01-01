@@ -23,7 +23,7 @@ module.exports = {
 
   // Transform RN packages that ship ESM / modern JS
   transformIgnorePatterns: [
-    'node_modules/(?!(react-native|@react-native|@react-navigation|nativewind|react-native-css-interop|react-native-reanimated|react-native-worklets|react-native-toast-message|@shopify/react-native-skia|victory-native|@notifee|lucide-react-native|react-native-svg|react-native-safe-area-context|@react-native-async-storage|react-native-config|react-native-gesture-handler|expo|expo-.*|@expo|@mhpdev|@react-native-google-signin)/)',
+    'node_modules/(?!(react-native|@react-native|@react-navigation|nativewind|react-native-css-interop|react-native-reanimated|react-native-worklets|react-native-toast-message|@shopify/react-native-skia|victory-native|@notifee|lucide-react-native|react-native-svg|react-native-safe-area-context|@react-native-async-storage|react-native-config|react-native-gesture-handler|expo|expo-.*|@expo|@mhpdev)/)',
   ],
 
   // The coverage ratchet (`yarn test:coverage`; CI and check.sh run it). Every source file
@@ -45,7 +45,9 @@ module.exports = {
   // (2026-12-10: 56.3, 55.1, 48.2, 38.3; earlier on 2026-12-11: 76.9, 75.4, 67.7, 61.1; then
   // tests for AppHeader, the router, observations, TTS and ambient audio, voice recognition,
   // the connect modals, life-pathway fields and 90-day section, profile sections and splash).
+  // 2026-12-29, after the move to Cognito (the session, the account sections): lines 87.5%,
+  // statements 86.4%, functions 81.1%, branches 73.2%.
   coverageThreshold: {
-    global: { lines: 87, statements: 85, functions: 79, branches: 72 },
+    global: { lines: 87, statements: 86, functions: 81, branches: 73 },
   },
 };

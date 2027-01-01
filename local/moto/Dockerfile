@@ -1,4 +1,4 @@
-# Moto (local SNS, SQS and S3) for docker compose: built here rather than pulled, because
+# Moto (local SNS, SQS, S3, SES and Cognito) for docker compose: built here rather than pulled, because
 # Docker Desktop's org policy blocks the motoserver/moto image on the team's machines, while
 # the Python base image every service builds on is allowed.
 #
@@ -23,10 +23,19 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     rm /tmp/requirements-test.txt /tmp/moto.txt; \
     adduser --disabled-password --no-create-home moto
 
+# Moto with the Pre token generation trigger's claims on its access tokens (6.3 in
+# docs/cognito-auth-plan.md); tested in backend/tools/tests/test_moto_server.py.
+COPY tools/moto_server.py /opt/moto_server.py
+
+# Stable pool and app client ids (a hash of how each is created), so a Moto restart and the
+# next `moto-setup` give the services the same ids they started with.
+ENV MOTO_COGNITO_IDP_USER_POOL_ID_STRATEGY=HASH \
+    MOTO_COGNITO_IDP_USER_POOL_CLIENT_ID_STRATEGY=HASH
+
 USER moto
 EXPOSE 5000
 
 HEALTHCHECK --interval=5s --timeout=5s --start-period=5s --retries=10 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/moto-api/')" || exit 1
 
-CMD ["moto_server", "-H", "0.0.0.0", "-p", "5000"]
+CMD ["python", "/opt/moto_server.py", "-H", "0.0.0.0", "-p", "5000"]

@@ -1,4 +1,4 @@
-"""The transform endpoints (build plan 5.4). The plan's checks:
+"""The transform endpoints. The plan's checks:
 - completion only with a plan **and** the event set;
 - Life Pathway cleared on an `age` or `gender` change and on `grow.area_updated`
   (test_transform_worker.py);
@@ -19,7 +19,6 @@ import pytest
 from pymongo import MongoClient
 from pymongo.errors import OperationFailure
 from transform_testkit import (
-    ADMIN,
     BUCKET,
     LOCATION,
     OTHER,
@@ -107,7 +106,11 @@ def test_every_route_declares_a_policy_and_stays_on_its_app():
         f"{base}/quests/log",
     }  # fmt: skip
     internal = {r.path for r in api_routes(main.internal_app)}
-    assert internal == {"/internal/ping", "/internal/transform/children/{id}/status"}
+    assert internal == {
+        "/internal/ping",
+        "/internal/export/{location}/{user_id}",
+        "/internal/transform/children/{id}/status",
+    }
 
 
 def _public(method: str, path: str, **kwargs: Any) -> httpx.Response:
@@ -539,7 +542,7 @@ def test_a_locked_copy_is_confirmed_with_grow_before_refusing(mongo_uri):
 
 
 @pytest.mark.live_service
-def test_someone_elses_child_is_not_found_and_admins_only_read(mongo_uri):
+def test_someone_elses_child_is_not_found_and_onboarding_comes_first(mongo_uri):
     async def test(r: Running) -> None:
         theirs = r.owners.add_child(user_id=OTHER)
         await r.copy(theirs, user_id=OTHER)
@@ -554,21 +557,16 @@ def test_someone_elses_child_is_not_found_and_admins_only_read(mongo_uri):
             assert response.status_code == 404 and _code(response) == "child_not_found"
         unknown = await r.http.get(_path(str(uuid.uuid4())), headers=auth_header())
         assert unknown.status_code == 404
-        child = await r.ready_child(progress=progress(profile=True))  # no unlock check for admins
-        admin = auth_header(ADMIN)
-        no_location = await r.http.get(_path(child), headers=admin)
-        assert no_location.status_code == 422 and _code(no_location) == "location_required"
-        read = await r.http.get(_path(child), params={"location": LOCATION}, headers=admin)
-        assert read.status_code == 200 and read.json()["areas"][0]["area_id"] == "self_care"
-        unknown = _path(str(uuid.uuid4()))
-        missing = await r.http.get(unknown, params={"location": LOCATION}, headers=admin)
-        assert missing.status_code == 404
-        # Refused reads are audited too: a probe for ids or locations leaves a trace.
-        audited = [(e.subject_id, e.outcome, e.status) for e in r.audit if e.privileged]
-        assert audited == [(None, "denied", 422), (PARENT, "allowed", 200), (None, "denied", 404)]
-        assert (
-            await r.http.patch(_path(child), json={"ask": "x", "version": 0}, headers=admin)
-        ).status_code == 404
+        # A parent who hasn't done the first-run step (4.8) is refused before any lookup,
+        # even for their own child; a token without a uid isn't linked to an account.
+        child = await r.ready_child()
+        early = auth_header(onboarded=False)
+        for method, body in (("GET", None), ("PATCH", {"ask": "x", "version": 0})):
+            response = await r.http.request(method, _path(child), json=body, headers=early)
+            assert response.status_code == 403 and _code(response) == "onboarding_required"
+        unlinked = await r.http.get(_path(child), headers=auth_header(None))
+        assert unlinked.status_code == 403 and _code(unlinked) == "account_not_linked"
+        assert (await r.http.get(_path(child), headers=auth_header())).status_code == 200
 
     live(mongo_uri, test)
 
@@ -895,12 +893,13 @@ def test_no_cloudwatch_means_no_job_metrics():
 
 
 def _env(**extra: str) -> dict[str, str]:
-    from transform_testkit import JWT_PUBLIC, KID
-
     return {
         "APP_ENV": "local",  # pinned: from_env also reads the process environment
         "MONGODB_DB_NAME": "x",
-        "JWT_PUBLIC_KEYS": json.dumps({KID: JWT_PUBLIC}),
+        "COGNITO_POOLS": json.dumps(
+            {"in": "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Test"}
+        ),
+        "COGNITO_CLIENT_IDS": json.dumps(["test-client"]),
         "INTERNAL_SIGNING_KID": "t1",
         "INTERNAL_SIGNING_KEY": TRANSFORM_PRIVATE,
         "INTERNAL_PUBLIC_KEYS": "{}",

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run import-linter with the service-boundary contracts for the services in the tree.
 
-The contracts (docs/auth-users-split.md, section 2) are generated from tools/services.py,
+The contracts (docs/backend-design.md, section 2) are generated from tools/services.py,
 so a new service is covered without editing any list:
 - common never imports service code;
 - services are independent: they share only common, and anything else crosses through

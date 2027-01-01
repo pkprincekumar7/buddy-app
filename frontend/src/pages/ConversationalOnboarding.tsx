@@ -11,7 +11,7 @@ import { httpErrorMessage } from '@/lib/apiError';
 import { ApiError } from '@/api/errors';
 import { Button } from '@/components/ui/button';
 
-// The conversational onboarding (build plan 7.5): the chat keeps the answers until the
+// The conversational onboarding: the chat keeps the answers until the
 // end, then this page saves all seven in one PUT and goes on to the Personality Journey.
 // Discover starts the personality by itself; the chat's thank-you screen stays up until it
 // is ready, so the hub opens on the result instead of a second loading screen.

@@ -31,13 +31,13 @@ export interface paths {
         };
         /**
          * List Children
-         * @description Your children with their progress, for Home: one query. An admin with `children:read:any` passes the parent's `?user_id=` and `?location=` (audited).
+         * @description Your children with their progress, for Home: one query.
          */
         get: operations["list_children_api_v1_children_get"];
         put?: never;
         /**
          * Create Child
-         * @description Add a child (parents only; at most 10). Unknown fields are refused: answers, personality and progress belong to other services.
+         * @description Add a child (at most 10). Unknown fields are refused: answers, personality and progress belong to other services.
          */
         post: operations["create_child_api_v1_children_post"];
         delete?: never;
@@ -55,21 +55,21 @@ export interface paths {
         };
         /**
          * Get Child
-         * @description One child. An admin with `children:read:any` passes the owner's `?location=` (audited).
+         * @description One child.
          */
         get: operations["get_child_api_v1_children__id__get"];
         put?: never;
         post?: never;
         /**
          * Delete Child
-         * @description Delete a child (parents only): hidden everywhere at once, purged after 30 days.
+         * @description Delete a child: hidden everywhere at once, purged after 30 days.
          */
         delete: operations["delete_child_api_v1_children__id__delete"];
         options?: never;
         head?: never;
         /**
          * Update Child
-         * @description Change a child's profile (parents only). `null` clears an optional field; an `avatar_key` from avatar/presign must be this child's uploaded photo, ≤ 5 MB.
+         * @description Change a child's profile. `null` clears an optional field; an `avatar_key` from avatar/presign must be this child's uploaded photo, ≤ 5 MB.
          */
         patch: operations["update_child_api_v1_children__id__patch"];
         trace?: never;
@@ -85,7 +85,7 @@ export interface paths {
         put?: never;
         /**
          * Presign Avatar
-         * @description A 5-minute form upload of the child's photo straight to S3 (parents only): POST `upload_fields`, then the file as `file`, to `upload_url`; S3 refuses another key or type, or over 5 MB. Then PATCH the child with the returned `avatar_key`.
+         * @description A 5-minute form upload of the child's photo straight to S3: POST `upload_fields`, then the file as `file`, to `upload_url`; S3 refuses another key or type, or over 5 MB. Then PATCH the child with the returned `avatar_key`.
          */
         post: operations["presign_avatar_api_v1_children__id__avatar_presign_post"];
         delete?: never;
@@ -105,7 +105,7 @@ export interface paths {
         put?: never;
         /**
          * Connect Visit
-         * @description Record that the parent opened Connect (parents only): sets `progress.connect` once. Locked until Release is done (release is asked first).
+         * @description Record that the parent opened Connect: sets `progress.connect` once. Locked until Release is done (release is asked first).
          */
         post: operations["connect_visit_api_v1_children__id__connect_visit_post"];
         delete?: never;
@@ -123,7 +123,7 @@ export interface paths {
         };
         /**
          * Kid Activity
-         * @description What the child has done in child view (parents only): stars, Discover's flipped powers and best times, and the last 62 days' moods. `?date=` is the child's day.
+         * @description What the child has done in child view: stars, Discover's flipped powers and best times, and the last 62 days' moods. `?date=` is the child's day.
          */
         get: operations["kid_activity_api_v1_children__id__kids_get"];
         put?: never;
@@ -145,7 +145,7 @@ export interface paths {
         put?: never;
         /**
          * Kid Event
-         * @description One thing the child did in child view (parents only; the child uses the parent's session). The server gives the stars, each once. Refused with `circle_locked` while the action's circle isn't open in child view: Discover once the chat is done, each other once the one before is done there (`circles_done`). Grow's worlds and Transform's quests aren't sent here: grow and transform publish them (`grow.world_played`, `transform.quest_logged`) with the run or the log, and children records them.
+         * @description One thing the child did in child view (the child uses the parent's session). The server gives the stars, each once. Refused with `circle_locked` while the action's circle isn't open in child view: Discover once the chat is done, each other once the one before is done there (`circles_done`). Grow's worlds and Transform's quests aren't sent here: grow and transform publish them (`grow.world_played`, `transform.quest_logged`) with the run or the log, and children records them.
          */
         post: operations["kid_event_api_v1_children__id__kids_events_post"];
         delete?: never;
@@ -163,7 +163,7 @@ export interface paths {
         };
         /**
          * Child Intros
-         * @description Which of the child's intros have played (parents only; child view uses the parent's session): each plays once per child, on any device.
+         * @description Which of the child's intros have played (child view uses the parent's session): each plays once per child, on any device.
          */
         get: operations["child_intros_api_v1_children__id__intros_get"];
         put?: never;
@@ -185,9 +185,29 @@ export interface paths {
         put?: never;
         /**
          * Mark Intro
-         * @description Record that one of the child's intros is done: played to the end, or skipped (parents only). Marking one already done changes nothing.
+         * @description Record that one of the child's intros is done: played to the end, or skipped. Marking one already done changes nothing.
          */
         post: operations["mark_intro_api_v1_children__id__intros__key__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/children/{id}/ai-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Ai Content
+         * @description Report AI-generated content about the child as offensive, harmful or wrong (Google Play's AI-generated content policy): the operator reviews reports to change the prompts and filters. Stored with the child and deleted with them.
+         */
+        post: operations["report_ai_content_api_v1_children__id__ai_reports_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -198,6 +218,39 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AiReportIn
+         * @description `POST /children/{id}/ai-reports`: AI content the parent flags (docs/compliance.md C-22).
+         *     Where it was and why, never a copy of the text (children/app/reports.py).
+         */
+        AiReportIn: {
+            /**
+             * Section
+             * @description Where the content was shown
+             * @enum {string}
+             */
+            section: "personality_profile" | "growth_questions" | "growth_recommendations" | "ninety_day_moves" | "life_pathway" | "ninety_day_plan" | "event_tracker" | "observations";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "offensive" | "harmful" | "inaccurate" | "other";
+            /**
+             * Area Id
+             * @description The growth area, if any
+             */
+            area_id?: string | null;
+            /**
+             * Item
+             * @description Which item in the section (an observation's id, a milestone's number)
+             */
+            item?: string | null;
+        };
+        /** AiReportOut */
+        AiReportOut: {
+            /** Id */
+            id: string;
+        };
         /** Child */
         Child: {
             /** Id */
@@ -505,9 +558,6 @@ export interface operations {
             query?: {
                 sort?: "created_at" | "-created_at" | "name" | "-name";
                 limit?: number;
-                user_id?: string | null;
-                /** @description The owner's location (admins only) */
-                location?: string | null;
             };
             header?: never;
             path?: never;
@@ -570,10 +620,7 @@ export interface operations {
     };
     get_child_api_v1_children__id__get: {
         parameters: {
-            query?: {
-                /** @description The owner's location (admins only) */
-                location?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The child's id */
@@ -864,6 +911,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Intros"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_ai_content_api_v1_children__id__ai_reports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The child's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiReportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiReportOut"];
                 };
             };
             /** @description Validation Error */

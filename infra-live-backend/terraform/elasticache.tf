@@ -1,9 +1,8 @@
 # ---------------------------------------------------------------------------
 # ElastiCache — Valkey 8 (Redis-protocol compatible), encrypted at rest and
 # in transit (../../modules/redis, TF-01). Each service signs in as its own RBAC
-# user with IAM authentication (9.3): it reads authz:*, only auth writes it, and
-# each uses only its own rate-limit and leader keys (the generating services also
-# the shared hourly LLM limit). A service's worker uses the service's user.
+# user with IAM authentication (9.3): each uses only its own rate-limit and leader
+# keys (the generating services also the shared hourly LLM limit). A service's worker uses the service's user.
 #
 # Node type, count and multi-AZ are controlled per environment via variables:
 #   dev/sbx  — cache.t4g.micro, 1 node, no replica, no multi-AZ
@@ -11,7 +10,7 @@
 #   prod     — cache.t4g.medium, primary + 1 replica, multi-AZ
 #
 # Lives in the backend VPC's private subnets and only accepts the service
-# runtimes (not the collector). Holds only ephemeral data: the authz cache,
+# runtimes (not the collector). Holds only ephemeral data:
 # rate-limit counters, the hourly LLM limit and leader locks.
 # ---------------------------------------------------------------------------
 
@@ -33,8 +32,7 @@ module "redis" {
   preferred_azs = lookup(var.elasticache_preferred_azs, var.aws_region, [])
   rbac_services = {
     for s in local.split_services : s => {
-      writes_authz = s == "auth"
-      llm_limit    = contains(local.generating_services, s)
+      llm_limit = contains(local.generating_services, s)
     }
   }
 }

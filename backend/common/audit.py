@@ -1,11 +1,12 @@
-"""The audit trail written by the permission check (docs/auth-users-split.md, 11.3).
+"""The audit trail written by the access policies (common.authz).
 
-Every privileged access (allowed only because of the role) and every denial is an audit
-event. Each goes to the sinks of the service's AuditLog: by default a JSON line on the
-`buddy.audit` logger, which goes to the service's own log group (no dedicated audit log
-group is built). auth adds a sink for its `audit` collection.
+Every denial is an audit event: a caller refused because the first-run step isn't done
+(403), or asking for someone else's data (404). There are no roles (docs/cognito-auth-plan.md
+4.10), so no access is privileged and an allowed request isn't recorded. Each event goes to
+the sinks of the service's AuditLog: by default a JSON line on the `buddy.audit` logger, which
+goes to the service's own log group (no dedicated audit log group is built).
 
-Only field **names** are ever recorded, never values.
+Only ids are ever recorded, never values.
 """
 
 from __future__ import annotations
@@ -13,8 +14,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass, field
-from typing import Literal
+from dataclasses import asdict, dataclass
 
 from starlette.requests import Request
 
@@ -26,23 +26,20 @@ _errors = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class AuditEvent:
+    """A denied check: who asked, which check refused them (`signed_in`, `self`), for whose
+    data, and the status they got."""
+
     actor_id: str
-    actor_role: str
-    permission: str
+    check: str
     subject_id: str | None
-    privileged: bool
-    outcome: Literal["allowed", "denied"]
     status: int
     method: str
     route: str
     request_id: str | None
     source_ip: str | None
-    changed_fields: tuple[str, ...] = field(default=())
 
     def to_dict(self) -> dict[str, object]:
-        data = asdict(self)
-        data["changed_fields"] = list(self.changed_fields)
-        return data
+        return asdict(self)
 
 
 AuditSink = Callable[[AuditEvent], None]
@@ -52,21 +49,14 @@ def log_sink(event: AuditEvent) -> None:
     _logger.info(json.dumps({"audit": event.to_dict()}, sort_keys=True))
 
 
-def should_record(event: AuditEvent) -> bool:
-    """Privileged accesses and denials are recorded; a parent reading their own data isn't."""
-    return event.privileged or event.outcome == "denied"
-
-
 class AuditLog:
     def __init__(self, sinks: Iterable[AuditSink] = (log_sink,)) -> None:
         self.sinks: list[AuditSink] = list(sinks)
 
     def record(self, event: AuditEvent) -> None:
-        if not should_record(event):
-            return
         for sink in self.sinks:
-            # A broken sink must not turn an allowed request into an error, nor stop the
-            # other sinks; the failure itself is logged.
+            # A broken sink must not turn a refusal into an error, nor stop the other
+            # sinks; the failure itself is logged.
             try:
                 sink(event)
             except Exception:

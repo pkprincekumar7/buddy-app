@@ -483,7 +483,7 @@ export default function ConversationalOnboarding({
 
     void (async () => {
       try {
-        // The child's own fields, plus the answers once the chat was saved (build plan 7.5).
+        // The child's own fields, plus the answers once the chat was saved.
         const saved = childId ? await onboarding.draft(childId) : {};
         const slim = pickSavedQuestionnaireForChatbot(saved);
         if (cancelled) return;

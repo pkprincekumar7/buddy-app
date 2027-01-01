@@ -11,6 +11,12 @@ All resources are provisioned by four Terraform modules:
 
 Legend: ✅ Created &nbsp; ❌ Skipped
 
+The `destroy-environment` Claude skill (`.claude/skills/`) tells people what a destroy deletes and
+what stays (service secrets, ECR, queues, Valkey, the hand-made buckets, …). When you add a
+resource here, remove one, or change whether it survives a destroy, update that skill's table in
+the same change. `scripts/check-skill-paths.py` checks only that the files a skill names exist, not
+what it says.
+
 ---
 
 ## Backend Module — one region's application (dev/sbx: `ap-south-1` / `eu-west-1` / `us-east-1`; stg/prod: `ap-south-1`)
@@ -45,7 +51,7 @@ Legend: ✅ Created &nbsp; ❌ Skipped
 
 ### Runtimes
 
-The stack runs **18 runtimes** (`services.tf`): 9 HTTP services (auth, users, children, onboarding, discover, grow, transform, release, shared), 8 workers (`<service>-worker`, none for shared) and the OpenTelemetry collector. Rows marked *per runtime* repeat for each of the 18; rows marked *per service* for each of the 9. Task sizes and counts per environment are in `runtime_sizes` (the tfvars).
+The stack runs **16 runtimes** (`services.tf`): 8 HTTP services (users, children, onboarding, discover, grow, transform, release, shared), 7 workers (`<service>-worker`, none for shared) and the OpenTelemetry collector. Rows marked *per runtime* repeat for each of the 16; rows marked *per service* for each of the 8. Task sizes and counts per environment are in `runtime_sizes` (the tfvars).
 
 ### ECS
 
@@ -171,8 +177,8 @@ From `backend/common/events/catalogue.json`, for the 9 services only (`modules/e
 | Alarms: pending jobs high, processing stuck, pending jobs missing, jobs waiting, failed jobs (per generating service) — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
 | Alarms: outbox stale, outbox set aside (per worker) — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
 | Alarms: Redis connections, Valkey CPU / memory / evictions, Valkey degraded — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
-| Alarms (one each): deletion stuck, authz change skipped, security events, index problems, LLM tokens — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
-| Log metric filters for those alarms: failed jobs (per generating worker), outbox set aside (per worker), deletion stuck and authz change skipped (auth worker) | `aws_cloudwatch_log_metric_filter` | ❌ | ❌ | ✅ | ✅ |
+| Alarms (one each): deletion stuck, deletion not started, authz change skipped, security events, index problems, LLM tokens — `enable_all_alarms` | `aws_cloudwatch_metric_alarm` | ❌ | ❌ | ✅ | ✅ |
+| Log metric filters for those alarms: failed jobs (per generating worker), outbox set aside (per worker), deletion stuck and authz change skipped (auth worker), deletion not started (users) | `aws_cloudwatch_log_metric_filter` | ❌ | ❌ | ✅ | ✅ |
 | Log metric filters in every environment: LLM tokens (input and output, per generating worker), Valkey degraded and index problems (every runtime but the collector), security events (auth) | `aws_cloudwatch_log_metric_filter` | ✅ | ✅ | ✅ | ✅ |
 | Scaling alarms: queue depth and queue low (per worker), pending jobs (per generating worker) | `aws_cloudwatch_metric_alarm` | ✅ | ✅ | ✅ | ✅ |
 

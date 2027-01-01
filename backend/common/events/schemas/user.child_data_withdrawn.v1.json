@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://buddy.local/events/user.child_data_withdrawn.v1.json",
+  "title": "user.child_data_withdrawn v1",
+  "description": "A parent withdrew child_data consent (cognito-auth-plan.md 4.8); the account stays. children purges every one of the user's children at once (each child.deleted then reaches the circles, which delete that child's data), and refuses a new child from an access token issued before withdrawn_at_ms: one issued since carries onboarded=false until the parent consents again. aggregate_id is the user id; version is the account record's version. Schema of the event's payload; the envelope (ids, location, version) is checked by common.events. Changes are additive only: new fields are optional (7.8).",
+  "type": "object",
+  "properties": {
+    "withdrawn_at_ms": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "withdrawn_at_ms"
+  ],
+  "additionalProperties": true,
+  "examples": [
+    {
+      "withdrawn_at_ms": 1798416000000
+    }
+  ]
+}

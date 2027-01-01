@@ -1,4 +1,4 @@
-"""children's worker (build plan 4.2). The plan's checks:
+"""children's worker. The plan's checks:
 - completion events arriving out of order all set their flags;
 - the purge publishes `child.deleted` with the final version.
 Plus account deletion, the contracts, and the worker end to end on Moto."""
@@ -263,10 +263,10 @@ def test_a_child_whose_photos_wont_delete_doesnt_hold_up_the_others(mongo_uri, m
 
 def _deletion(r: Running, user_id: str = PARENT, version: int = 2) -> str:
     event = Event.new(
-        "user.deletion_requested", producer="auth", aggregate_id=user_id,
+        "user.deletion_requested", producer="users", aggregate_id=user_id,
         location=LOCATION, version=version, region="ap-south-1",
     )  # fmt: skip
-    return sns_envelope(event, r.layout["topics"]["auth"])
+    return sns_envelope(event, r.layout["topics"]["users"])
 
 
 @pytest.mark.live_service

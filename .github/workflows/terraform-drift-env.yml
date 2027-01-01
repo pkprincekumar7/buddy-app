@@ -22,6 +22,10 @@ jobs:
     name: Validate Inputs
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      # Every supported region, for the identity stack: it's never destroyed, and a region
+      # never applied is skipped by its own drift step.
+      all_regions: ${{ steps.check.outputs.all_regions }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,12 +33,14 @@ jobs:
           persist-credentials: false
 
       - name: Check inputs
+        id: check
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
           source scripts/workflow-inputs.sh
           check_environment "$ENVIRONMENT"
+          echo "all_regions=$(allowed_regions | paste -sd, -)" >> "$GITHUB_OUTPUT"
 
   # Which regions run a backend here: shared/routing.json's regions that have the SSM
   # parameter the backend stack writes (and the edge reads). The backend checks run once
@@ -145,3 +151,35 @@ jobs:
       environment: ${{ inputs.environment }}
       schedule_enabled: true
       target_aws_regions: ${{ needs.discover.outputs.regions != '[]' && needs.discover.outputs.regions || 'ap-south-1' }}
+
+  # The long-lived identity stack (infra-live-identity), in every region: the nightly
+  # destroy never takes it down. dev also checks `local`, the local stack's pools in dev's
+  # account (ap-south-1).
+  identity:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    name: Identity
+    needs: validate
+    uses: ./.github/workflows/terraform-live-identity.yml
+    secrets: inherit
+    with:
+      action: drift
+      environment: ${{ inputs.environment }}
+      aws_regions: ${{ needs.validate.outputs.all_regions }}
+
+  identity-local:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    name: Identity (local)
+    needs: validate
+    if: inputs.environment == 'dev'
+    uses: ./.github/workflows/terraform-live-identity.yml
+    secrets: inherit
+    with:
+      action: drift
+      environment: local
+      aws_regions: ap-south-1

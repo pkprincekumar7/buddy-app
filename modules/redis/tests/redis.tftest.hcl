@@ -95,7 +95,7 @@ run "engine_version_must_be_major_minor" {
   expect_failures = [var.engine_version]
 }
 
-# ── RBAC: one IAM user per service (docs/auth-users-split.md, 9.3, 15.1) ──────
+# ── RBAC: one IAM user per service (docs/backend-design.md, 9.3, 15.1) ──────
 
 run "rbac_users_per_service" {
   command = apply
@@ -103,7 +103,6 @@ run "rbac_users_per_service" {
   variables {
     auth_token = null
     rbac_services = {
-      auth  = { writes_authz = true }
       users = {}
       grow  = { llm_limit = true }
     }
@@ -120,25 +119,21 @@ run "rbac_users_per_service" {
     error_message = "IAM authentication needs user ID = user name: <app>-<env>-<service>."
   }
   assert {
-    condition     = aws_elasticache_user.service["users"].access_string == "on ~LIMITS:LIMITER/users/* ~leader:users:* %R~authz:* resetchannels -@all +@read +@write +@scripting +@connection -@dangerous"
-    error_message = "A service reads authz:* only, and uses its own rate-limit and leader keys."
+    condition     = aws_elasticache_user.service["users"].access_string == "on ~LIMITS:LIMITER/users/* ~leader:users:* resetchannels -@all +@read +@write +@scripting +@connection -@dangerous"
+    error_message = "A service uses only its own rate-limit and leader keys."
   }
   assert {
-    condition     = aws_elasticache_user.service["auth"].access_string == "on ~LIMITS:LIMITER/auth/* ~leader:auth:* ~authz:* resetchannels -@all +@read +@write +@scripting +@connection -@dangerous"
-    error_message = "Only auth writes authz:* (9.3)."
-  }
-  assert {
-    condition     = aws_elasticache_user.service["grow"].access_string == "on ~LIMITS:LIMITER/grow/* ~leader:grow:* %R~authz:* ~llm:hourly:* resetchannels -@all +@read +@write +@scripting +@connection -@dangerous"
+    condition     = aws_elasticache_user.service["grow"].access_string == "on ~LIMITS:LIMITER/grow/* ~leader:grow:* ~llm:hourly:* resetchannels -@all +@read +@write +@scripting +@connection -@dangerous"
     error_message = "A generating service also shares the hourly LLM limit."
   }
   assert {
     condition = toset(aws_elasticache_user_group.this[0].user_ids) == toset([
-      "superpower-prod-auth", "superpower-prod-users", "superpower-prod-grow",
+      "superpower-prod-users", "superpower-prod-grow",
     ]) && aws_elasticache_user_group.this[0].engine == "valkey"
     error_message = "The user group holds every service's user, and no \"default\" user."
   }
   assert {
-    condition     = keys(output.rbac_user_names) == ["auth", "grow", "users"] && output.rbac_user_names["grow"] == "superpower-prod-grow" && length(output.rbac_access_strings) == 3
+    condition     = keys(output.rbac_user_names) == ["grow", "users"] && output.rbac_user_names["grow"] == "superpower-prod-grow" && length(output.rbac_access_strings) == 2
     error_message = "The user names and access strings are exposed for the task roles and the services' settings."
   }
 }
@@ -205,17 +200,6 @@ run "neither_token_nor_rbac_is_refused" {
   }
 
   expect_failures = [aws_elasticache_replication_group.this]
-}
-
-run "only_auth_writes_authz" {
-  command = plan
-
-  variables {
-    auth_token    = null
-    rbac_services = { grow = { writes_authz = true } }
-  }
-
-  expect_failures = [var.rbac_services]
 }
 
 run "rbac_service_names_are_checked" {

@@ -1,4 +1,4 @@
-"""discover's worker (build plan 5.2): the generation jobs, the automatic start, the copies and
+"""discover's worker: the generation jobs, the automatic start, the copies and
 the deletions. The plan's check here: the automatic start and the endpoint racing create
 one job. Plus the worker end to end on Moto (grow's queue gets the finalised personality)."""
 
@@ -86,10 +86,10 @@ def _child_deleted(r: Running, child_id: str, version: int) -> str:
 
 def _deletion(r: Running, user_id: str = PARENT, version: int = 2) -> str:
     event = Event.new(
-        "user.deletion_requested", producer="auth", aggregate_id=user_id,
+        "user.deletion_requested", producer="users", aggregate_id=user_id,
         location=LOCATION, version=version, region="ap-south-1",
     )  # fmt: skip
-    return sns_envelope(event, r.layout["topics"]["auth"])
+    return sns_envelope(event, r.layout["topics"]["users"])
 
 
 async def _start(r: Running, child_id: str, user_id: str = PARENT) -> dict[str, Any]:

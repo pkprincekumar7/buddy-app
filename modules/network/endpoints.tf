@@ -5,14 +5,14 @@
 # backbone, eliminating NAT data-processing charges for image pulls.
 # Provisioned in all environments (no cost).
 #
-# Interface endpoints (5 services): each endpoint costs $0.013/AZ/hr.
+# Interface endpoints (6 services): each endpoint costs $0.013/AZ/hr.
 # Skipped in dev/sbx (nat_gateway_count = 1) — cost too high relative to
 # the environment budget. Enabled for stg (2 AZs) and prod (3 AZs).
 #
 # nat_gateway_count drives both the create/skip decision and the AZ count:
 #   1 (dev/sbx) → no interface endpoints
-#   2 (stg)     → 2-AZ interface endpoints (~$94/mo)
-#   3 (prod)    → 3-AZ interface endpoints (~$140/mo)
+#   2 (stg)     → 2-AZ interface endpoints (~$114/mo)
+#   3 (prod)    → 3-AZ interface endpoints (~$171/mo)
 # ---------------------------------------------------------------------------
 
 locals {
@@ -28,6 +28,9 @@ locals {
     secretsmanager  = "secretsmanager"
     cloudwatch_logs = "logs"
     xray            = "xray"
+    # CloudWatch metrics (PutMetricData: the services' Superpower/<service> metrics and
+    # the collector's), kept off the NAT (L17).
+    cloudwatch_metrics = "monitoring"
   }
 }
 
@@ -80,7 +83,7 @@ resource "aws_vpc_endpoint" "s3" {
 
 # ---------------------------------------------------------------------------
 # Interface Endpoints — ECR API, ECR DKR, Secrets Manager, CloudWatch Logs,
-# X-Ray. Skipped for dev/sbx (nat_gateway_count = 1). For stg/prod, placed
+# CloudWatch metrics, X-Ray. Skipped for dev/sbx (nat_gateway_count = 1). For stg/prod, placed
 # in local.endpoint_subnet_ids (2 AZs for stg, 3 AZs for prod).
 # ---------------------------------------------------------------------------
 

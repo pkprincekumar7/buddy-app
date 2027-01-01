@@ -9,15 +9,18 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useLocation } from 'react-router';
-import { toast } from 'sonner';
 import { account, type CurrentUser } from '@/api/account';
-import { api, dispatchAuthExpired, resolveAuthExpiry } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import { queryClientInstance } from '@/lib/query-client';
 import { createPageUrl } from '@/utils';
 import { pagesConfig } from '@/pages.config';
-import { afterSignIn, isPublicAuthPath } from '@/lib/authPaths';
-type UserData = CurrentUser;
+import { afterSignIn, isPublicAuthPath, returnPathOf, SIGN_IN_PATH } from '@/lib/authPaths';
+import { submitSignOut, takeReturnPath } from '@/lib/signIn';
+import { authErrorMessage } from '@/lib/apiError';
+
+// Who is signed in, from `GET /api/v1/users/me` (docs/cognito-auth-plan.md 4.3): the page holds
+// no token, so a 401 there (after the one refresh serviceFetch makes) means signed out. An
+// account whose first-run step isn't done sees only that step (App.tsx, `needsFirstRun`).
 
 interface AuthErrorValue {
   type: 'unknown';
@@ -25,11 +28,17 @@ interface AuthErrorValue {
 }
 
 interface AuthContextValue {
-  user: UserData | null;
+  user: CurrentUser | null;
   isAuthenticated: boolean;
   isLoadingAuth: boolean;
   authError: AuthErrorValue | null;
-  logout: (shouldRedirect?: boolean) => Promise<void>;
+  /** The first-run step is due: `onboarded` is false, or the services keep refusing the
+   *  token's missing `onboarded` claim after a refresh (the step's save then sets it again). */
+  needsFirstRun: boolean;
+  /** The first-run step was saved and the tokens refreshed: read the account again. */
+  finishFirstRun: () => Promise<void>;
+  /** Sign out on the edge: the page leaves for managed login's logout and comes back. */
+  logout: () => void;
   checkAppState: (options?: { withLoading?: boolean }) => Promise<void>;
 }
 
@@ -38,27 +47,30 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const [user, setUser] = useState<UserData | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [user, setUser] = useState<CurrentUser | null>(null);
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [authError, setAuthError] = useState<AuthErrorValue | null>(null);
-  const silentRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The account the query cache was filled for: keys like ['children'] aren't per-user,
   // so the cache is cleared whenever that account changes or signs out.
   const cachedUserIdRef = useRef<string | null>(null);
+  // A fresh token without the `onboarded` claim, though the account may say onboarded (the
+  // step's save set the record but not the claim): the step, safe to repeat, sets it again.
+  const [claimMissing, setClaimMissing] = useState(false);
+  const claimBusyRef = useRef(false);
 
-  const clearUserCache = useCallback(() => {
+  const signedOut = useCallback(() => {
     cachedUserIdRef.current = null;
     queryClientInstance.clear();
+    setUser(null);
+    setAuthError(null);
+    setClaimMissing(false);
   }, []);
 
   const checkAppState = useCallback(
     async (options: { withLoading?: boolean } = {}) => {
       const withLoading = options.withLoading !== false;
       setAuthError(null);
-      if (withLoading) {
-        setIsLoadingAuth(true);
-      }
+      if (withLoading) setIsLoadingAuth(true);
       try {
         const currentUser = await account.current();
         if (cachedUserIdRef.current !== null && cachedUserIdRef.current !== currentUser.id) {
@@ -66,29 +78,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
         cachedUserIdRef.current = currentUser.id;
         setUser(currentUser);
-        setIsAuthenticated(true);
       } catch (error) {
-        console.error('Auth check failed:', error);
         if (error instanceof ApiError && error.status === 401) {
-          void account.logout();
-          clearUserCache();
-          setUser(null);
-          setIsAuthenticated(false);
-          setAuthError(null);
+          signedOut();
         } else {
+          console.error('Auth check failed:', error);
           setUser(null);
-          setIsAuthenticated(false);
-          const msg =
-            (error as Error)?.message ?? 'Service temporarily unavailable. Please try again later.';
-          setAuthError({ type: 'unknown', message: msg });
+          setAuthError({ type: 'unknown', message: authErrorMessage(error) });
         }
       } finally {
-        if (withLoading) {
-          setIsLoadingAuth(false);
-        }
+        if (withLoading) setIsLoadingAuth(false);
       }
     },
-    [clearUserCache],
+    [signedOut],
   );
 
   useEffect(() => {
@@ -96,104 +98,70 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [checkAppState]);
 
   useEffect(() => {
-    const onExpired = (event: Event) => {
-      // Session expiry is silent (expected/routine); a locked account carries
-      // a specific reason (see client.ts's request()) worth surfacing.
-      const detail: unknown = event instanceof CustomEvent ? event.detail : undefined;
-      const rawMessage =
-        detail && typeof detail === 'object'
-          ? (detail as { message?: unknown }).message
-          : undefined;
-      const message = typeof rawMessage === 'string' ? rawMessage : null;
-      if (message && message !== 'Session expired') {
-        toast.error(message);
-      }
-      void account.logout();
-      clearUserCache();
-      setUser(null);
-      setIsAuthenticated(false);
-      setAuthError(null);
-      // On the sign-in pages already (signed out, opening /Register): stay. Elsewhere, sign in
-      // and come back here.
+    if (typeof window === 'undefined') return undefined;
+    // The refresh was refused: the session ended (signed out elsewhere, or deleted).
+    const onExpired = () => {
+      signedOut();
+      // On the sign-in screen already: stay. Elsewhere, sign in and come back here.
+      // The query string goes along: the edge reports a failed sign-in as `/?auth_error=…`.
       const here = window.location.pathname;
-      if (!isPublicAuthPath(here))
-        void navigate('/Login', { replace: true, state: { from: here } });
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('superpower:auth-expired', onExpired);
-      return () => window.removeEventListener('superpower:auth-expired', onExpired);
-    }
-    return undefined;
-  }, [navigate, clearUserCache]);
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-
-    const ACCESS_LIFETIME_MS = 30 * 60 * 1000;
-    const BUFFER_MS = 60 * 1000;
-
-    const schedule = () => {
-      silentRefreshTimerRef.current = setTimeout(() => {
-        void (async () => {
-          try {
-            await api.auth.silentRefresh();
-            schedule();
-          } catch (err) {
-            if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-              const { status, message } = resolveAuthExpiry(err);
-              dispatchAuthExpired(status, message);
-            } else {
-              silentRefreshTimerRef.current = setTimeout(schedule, 30_000);
-            }
-          }
-        })();
-      }, ACCESS_LIFETIME_MS - BUFFER_MS);
-    };
-
-    schedule();
-
-    return () => {
-      if (silentRefreshTimerRef.current) clearTimeout(silentRefreshTimerRef.current);
-    };
-  }, [isAuthenticated]);
-
-  const logout = useCallback(
-    async (shouldRedirect = true) => {
-      await account.logout();
-      clearUserCache();
-      setUser(null);
-      setIsAuthenticated(false);
-      setAuthError(null);
-      if (shouldRedirect) {
-        void navigate('/Login', { replace: true });
+      if (!isPublicAuthPath(here)) {
+        void navigate(
+          { pathname: SIGN_IN_PATH, search: window.location.search },
+          { replace: true, state: { from: returnPathOf(window.location) } },
+        );
       }
-    },
-    [navigate, clearUserCache],
-  );
+    };
+    // A service refused a freshly refreshed token as not onboarded (serviceFetch): a consent
+    // withdrawn, or the claim never set. The first-run step shows either way, with the
+    // account read again (the requests of a busy page are coalesced into one read).
+    const onOnboardingRequired = () => {
+      setClaimMissing(true);
+      if (claimBusyRef.current) return;
+      claimBusyRef.current = true;
+      void checkAppState({ withLoading: false }).finally(() => {
+        claimBusyRef.current = false;
+      });
+    };
+    window.addEventListener('superpower:auth-expired', onExpired);
+    window.addEventListener('superpower:onboarding-required', onOnboardingRequired);
+    return () => {
+      window.removeEventListener('superpower:auth-expired', onExpired);
+      window.removeEventListener('superpower:onboarding-required', onOnboardingRequired);
+    };
+  }, [navigate, signedOut, checkAppState]);
 
+  // Nothing is cleared here: the page leaves at once, and the app starts afresh when it's back
+  // (clearing first would re-render the sign-in screen before the form is sent).
+  const logout = useCallback(() => {
+    submitSignOut();
+  }, []);
+
+  const finishFirstRun = useCallback(async () => {
+    setClaimMissing(false);
+    await checkAppState({ withLoading: false });
+  }, [checkAppState]);
+
+  const isAuthenticated = user !== null;
+  const needsFirstRun = user !== null && (!user.onboarded || claimMissing);
   const mainPath = createPageUrl(pagesConfig.mainPage ?? 'Home');
 
+  // Back from managed login (the edge returns to `/`): open the page sign-in was started from.
+  const returnChecked = useRef(false);
   useEffect(() => {
-    if (isLoadingAuth) return;
-    const publicPaths = ['/Login', '/Register'];
-    if (!publicPaths.includes(location.pathname)) return;
-    if (isAuthenticated) {
-      if (user?.role === 'admin') {
-        void navigate('/Admin', { replace: true });
-        return;
-      }
-      // Back to the page that sent the person to sign in, or Home.
-      void navigate(afterSignIn(location.state, mainPath), { replace: true });
+    if (isLoadingAuth || !isAuthenticated || returnChecked.current) return;
+    returnChecked.current = true;
+    const back = takeReturnPath();
+    if (back && location.pathname === '/') {
+      void navigate(afterSignIn({ from: back }, mainPath), { replace: true });
     }
-  }, [
-    isLoadingAuth,
-    isAuthenticated,
-    user?.role,
-    location.pathname,
-    location.state,
-    navigate,
-    mainPath,
-  ]);
+  }, [isLoadingAuth, isAuthenticated, location.pathname, navigate, mainPath]);
+
+  useEffect(() => {
+    if (isLoadingAuth || !isAuthenticated || !isPublicAuthPath(location.pathname)) return;
+    // Signed in on the sign-in screen: back to the page that sent the person there, or Home.
+    void navigate(afterSignIn(location.state, mainPath), { replace: true });
+  }, [isLoadingAuth, isAuthenticated, location.pathname, location.state, navigate, mainPath]);
 
   const contextValue = useMemo(
     () => ({
@@ -201,10 +169,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       isAuthenticated,
       isLoadingAuth,
       authError,
+      needsFirstRun,
+      finishFirstRun,
       logout,
       checkAppState,
     }),
-    [user, isAuthenticated, isLoadingAuth, authError, logout, checkAppState],
+    [
+      user,
+      isAuthenticated,
+      isLoadingAuth,
+      authError,
+      needsFirstRun,
+      finishFirstRun,
+      logout,
+      checkAppState,
+    ],
   );
 
   return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;

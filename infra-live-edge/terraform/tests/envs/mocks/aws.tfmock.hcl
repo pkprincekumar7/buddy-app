@@ -31,3 +31,15 @@ mock_resource "aws_kinesis_firehose_delivery_stream" {
 mock_resource "aws_sns_topic" {
   defaults = { arn = "arn:aws:sns:us-east-1:111111111111:edge-alerts" }
 }
+mock_resource "aws_cloudwatch_event_rule" {
+  defaults = { arn = "arn:aws:events:us-east-1:111111111111:rule/log-retention" }
+}
+mock_resource "aws_cloudwatch_log_group" {
+  defaults = { arn = "arn:aws:logs:us-east-1:111111111111:log-group:/superpower/test/edge/log-retention" }
+}
+mock_resource "aws_cloudwatch_log_delivery_destination" {
+  defaults = { arn = "arn:aws:logs:us-east-1:111111111111:delivery-destination:cloudfront-s3" }
+}
+mock_resource "aws_notifications_notification_configuration" {
+  defaults = { arn = "arn:aws:notifications::111111111111:configuration/a01jtest" }
+}

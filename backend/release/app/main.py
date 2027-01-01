@@ -1,16 +1,16 @@
 """The release service's two apps, run by `python -m common.serve release`.
 
 `app` is public (port 8000, ALB rule 50: `/api/v1/children/*/observations*`); `internal_app`
-is internal (port 8001, Cloud Map only). Each endpoint is in docs/auth-users-split-api.md:
+is internal (port 8001, Cloud Map only). Each endpoint is in docs/api.md:
 
 - `GET /api/v1/children/{id}/observations`: the patterns and what the parent watches;
 - `PATCH …/observations`: "Start tracking" (`watching`, `span`);
 - `POST …/observations/generation` and `GET …/generation/{job_id}`;
 - `GET /internal/release/children/{id}/status`: the Connect visit's confirm-before-deny.
 
-**Access** follows the circle rules (release.app.access): the child's parent, or an admin
-with `children:read:any` reading with the owner's `?location=` (audited); unlocked once
-Transform is done. **Completion:** the first time `watching` is non-empty, `completed_at` is
+**Access** follows the circle rules (release.app.access): the child's parent only (a
+signed-in, onboarded parent's Cognito token, common.cognito); unlocked once Transform is
+done. **Completion:** the first time `watching` is non-empty, `completed_at` is
 set and `release.completed` published in the same transaction. The HTTP runtime also
 publishes the job metrics from one leader per region.
 """
@@ -34,6 +34,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from common.audit import route_template
 from common.authz import Caller, current_caller, signed_in
 from common.events import Event, add_to_outbox, is_tombstoned, tombstone_key, write_guards
+from common.export import add_export_route
 from common.generation.jobs import JobRefused
 from common.internal_client import allow_callers
 from common.metrics import MetricsPublisher
@@ -60,7 +61,6 @@ from release.app.store import (
 )
 
 LOCATION_PATTERN = r"^[a-z0-9_-]{1,16}$"
-READ_ANY = "children:read:any"
 # The Connect visit, served by children until a connect service exists (12.4).
 STATUS_CALLERS = ("children",)
 SAVE_ATTEMPTS = 3
@@ -183,14 +183,10 @@ def per_user(limit: str) -> Callable[..., Awaitable[None]]:
 
 
 ChildId = Annotated[str, Path(pattern=CHILD_ID_PATTERN, description="The child's id")]
-LocationQuery = Annotated[
-    str | None,
-    Query(pattern=LOCATION_PATTERN, description="The owner's location (admins only)"),
-]
 
 
 async def _parents_child(runtime: Runtime, caller: Caller, child_id: str) -> dict[str, Any]:
-    """The caller's own child, unlocked (the circle rules for a write)."""
+    """The caller's own child, unlocked (the circle rules)."""
     child = await child_for(runtime, child_id, location=caller.location, owner=caller.user_id)
     await require_unlocked(runtime, child)
     return child
@@ -295,37 +291,14 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": SERVICE}
 
 
-async def _admin_child(
-    request: Request, runtime: Runtime, caller: Caller, child_id: str, location: str | None
-) -> dict[str, Any]:
-    """An admin's read (`children:read:any`): audited whether it's allowed or refused."""
-    try:
-        if location is None:
-            raise error(422, "location_required", "Pass ?location= (the owner's location)")
-        child = await child_for(runtime, child_id, location=location, owner=None)
-    except HTTPException as exc:
-        runtime.authorizer.record(
-            request, caller, READ_ANY, None, privileged=True, status=exc.status_code
-        )
-        raise
-    runtime.authorizer.record(request, caller, READ_ANY, child["user_id"], privileged=True)
-    return child
-
-
 @router.get(
     "",
     dependencies=[Depends(per_user("60/minute"))],
     description="The child's observation patterns (at most six, validated by the server) "
-    "and what the parent watches. An admin with `children:read:any` passes the owner's "
-    "`?location=` (audited).",
+    "and what the parent watches.",
 )
-async def get_observations(
-    request: Request, id: ChildId, runtime: Ready, caller: SignedIn, location: LocationQuery = None
-) -> Observations:
-    if caller.has(READ_ANY):
-        child = await _admin_child(request, runtime, caller, id, location)
-    else:
-        child = await _parents_child(runtime, caller, id)
+async def get_observations(id: ChildId, runtime: Ready, caller: SignedIn) -> Observations:
+    child = await _parents_child(runtime, caller, id)
     return _view(await runtime.db[OBSERVATIONS].find_one(_selector(child)))
 
 
@@ -513,6 +486,9 @@ async def internal_status(
         {"_id": id, "location": location, "completed_at": {"$exists": True}}, {"_id": 1}
     )
     return Completed(completed=found is not None)
+
+
+add_export_route(internal_router, service=SERVICE, collections=(OBSERVATIONS,), ready=runtime_ready)
 
 
 internal_app.include_router(internal_router)

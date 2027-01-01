@@ -53,7 +53,13 @@ resource "aws_iam_role_policy" "lambda_exec" {
         Sid      = "PublishFailures"
         Effect   = "Allow"
         Action   = "sns:Publish"
-        Resource = aws_sns_topic.scheduler_alerts[0].arn
+        Resource = module.scheduler_alerts[0].topic_arn
+        }] : [], var.enable_alarms ? [{
+        # The topic is KMS-encrypted (L11): publishing encrypts with its key.
+        Sid      = "EncryptFailures"
+        Effect   = "Allow"
+        Action   = ["kms:GenerateDataKey*", "kms:Decrypt"]
+        Resource = module.scheduler_alerts[0].key_arn
     }] : [])
   })
 }
@@ -138,7 +144,7 @@ resource "aws_lambda_function_event_invoke_config" "dispatcher" {
     for_each = var.enable_alarms ? [1] : []
     content {
       on_failure {
-        destination = aws_sns_topic.scheduler_alerts[0].arn
+        destination = module.scheduler_alerts[0].topic_arn
       }
     }
   }

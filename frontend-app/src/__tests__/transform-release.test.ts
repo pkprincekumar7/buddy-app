@@ -48,7 +48,7 @@ beforeEach(async () => {
   await SecureStore.setItemAsync('superpower.access_token', 'parent-token');
 });
 
-describe('transform (build plan 7.7)', () => {
+describe('transform', () => {
   it('patches only the fields sent, and photos by key, on the version read', async () => {
     const sent = network({ [`PATCH ${T}`]: json(200, {}) });
     await transform.patch(ID, 4, {
@@ -127,7 +127,7 @@ describe('transform (build plan 7.7)', () => {
   });
 });
 
-describe('release and connect (build plan 7.7)', () => {
+describe('release and connect', () => {
   it('saves only what is watched and for how long', async () => {
     const sent = network({ [`PATCH ${O}`]: json(200, {}) });
     await release.watch(ID, ['obs-1', 'obs-2'], '2 weeks');

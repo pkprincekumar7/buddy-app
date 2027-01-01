@@ -1,19 +1,23 @@
-import * as SecureStore from 'expo-secure-store';
 import { DeviceEventEmitter } from 'react-native';
 import {
   AUTH_EXPIRED_EVENT,
+  ONBOARDING_REQUIRED_EVENT,
   isSessionEnded,
-  resolveAuthExpiry,
 } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import { services, unwrap } from '@/api/services';
 
 jest.mock('@/lib/env', () => ({ env: { API_URL: 'https://api.test' } }));
 
-const ACCESS = 'superpower.access_token';
-const REFRESH = 'superpower.refresh_token';
+// The session, as serviceFetch sees it: the token it hands out and the refresh.
+let mockToken: string | null = 'access-1';
+const mockRefresh = jest.fn<Promise<void>, []>();
+jest.mock('@/api/session', () => ({
+  session: { accessToken: () => Promise.resolve(mockToken) },
+  ensureRefreshed: () => mockRefresh(),
+}));
 
-type Seen = { url: string; auth: string | null };
+type Seen = { path: string; auth: string | null };
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -22,240 +26,167 @@ function json(status: number, body: unknown): Response {
   });
 }
 
+const ONBOARDING_REQUIRED = {
+  detail: { code: 'onboarding_required', msg: 'Finish first' },
+};
+
 /** A fake network: each call answered by the next handler, and what was sent kept. */
-function network(...answers: ((seen: Seen) => Response)[]): Seen[] {
+function network(...answers: (() => Response)[]): Seen[] {
   const seen: Seen[] = [];
   globalThis.fetch = jest.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input as RequestInfo, init);
-      const call = {
-        url: request.url,
+      seen.push({
+        path: new URL(request.url).pathname,
         auth: request.headers.get('authorization'),
-      };
-      seen.push(call);
+      });
       const answer = answers.shift();
-      if (!answer) throw new Error(`unexpected call to ${call.url}`);
-      return answer(call);
+      if (!answer) throw new Error(`unexpected call to ${request.url}`);
+      return answer();
     },
   ) as typeof fetch;
   return seen;
 }
 
-beforeEach(async () => {
-  await SecureStore.setItemAsync(ACCESS, 'access-1');
-  await SecureStore.setItemAsync(REFRESH, 'refresh-1');
-});
+const getMe = () => unwrap(services.users.GET('/api/v1/users/me'));
 
-describe('the generated service clients (build plan 7.1)', () => {
-  it('send the stored access token and return the typed data', async () => {
+let expired: jest.Mock;
+let onboarding: jest.Mock;
+let subs: { remove(): void }[];
+beforeEach(() => {
+  mockToken = 'access-1';
+  mockRefresh.mockReset().mockImplementation(async () => {
+    mockToken = 'access-2';
+  });
+  expired = jest.fn();
+  onboarding = jest.fn();
+  subs = [
+    DeviceEventEmitter.addListener(AUTH_EXPIRED_EVENT, expired),
+    DeviceEventEmitter.addListener(ONBOARDING_REQUIRED_EVENT, onboarding),
+  ];
+});
+afterEach(() => subs.forEach(s => s.remove()));
+
+describe('the generated service clients', () => {
+  it('send the access token as a Bearer header and return the typed data', async () => {
     const seen = network(() =>
       json(200, {
         url: 'https://s3.test/apk',
-        filename: 'superpower-android.apk',
+        filename: 'a.apk',
         expires_in: 300,
       }),
     );
     const link = await unwrap(services.shared.GET('/api/v1/downloads/apk'));
     expect(link.expires_in).toBe(300);
     expect(seen).toEqual([
-      { url: 'https://api.test/api/v1/downloads/apk', auth: 'Bearer access-1' },
+      { path: '/api/v1/downloads/apk', auth: 'Bearer access-1' },
     ]);
+  });
+
+  it('send no header when signed out', async () => {
+    mockToken = null;
+    const seen = network(() => json(200, { id: 'u1' }));
+    await getMe();
+    expect(seen[0]?.auth).toBeNull();
   });
 
   it('refresh once on a 401 and retry with the new token', async () => {
     const seen = network(
       () => json(401, { detail: 'Not authenticated' }),
-      () => json(200, { access_token: 'access-2', refresh_token: 'refresh-2' }),
-      () => json(200, { tts_enabled: true }),
-    );
-    await unwrap(
-      services.users.GET('/api/v1/users/{user_id}/preferences', {
-        params: { path: { user_id: 'me' } },
-      }),
-    );
-    expect(seen.map(s => [new URL(s.url).pathname, s.auth])).toEqual([
-      ['/api/v1/users/me/preferences', 'Bearer access-1'],
-      ['/api/v1/auth/refresh', 'Bearer refresh-1'],
-      ['/api/v1/users/me/preferences', 'Bearer access-2'],
-    ]);
-  });
-
-  it('refresh for auth routes that need a session, such as /auth/me', async () => {
-    // The app opening with an expired access token must not sign the parent out.
-    const seen = network(
-      () => json(401, { detail: 'Not authenticated' }),
-      () => json(200, { access_token: 'access-2', refresh_token: 'refresh-2' }),
       () => json(200, { id: 'u1' }),
     );
-    await unwrap(services.auth.GET('/api/v1/auth/me'));
-    expect(seen.map(s => new URL(s.url).pathname)).toEqual([
-      '/api/v1/auth/me',
-      '/api/v1/auth/refresh',
-      '/api/v1/auth/me',
+    await getMe();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(seen.map(s => s.auth)).toEqual([
+      'Bearer access-1',
+      'Bearer access-2',
     ]);
   });
 
-  it("don't refresh on auth's own 401s, and keep a token pair a response carries", async () => {
-    network(() =>
-      json(401, { detail: { code: 'invalid_credentials', msg: 'No.' } }),
+  it('end the session when the refresh is refused', async () => {
+    mockRefresh.mockRejectedValueOnce(
+      new ApiError(401, { code: 'session_ended' }),
     );
-    const refused = unwrap(
-      services.auth.POST('/api/v1/auth/login', {
-        body: { email: 'a@b.c', password: 'x' },
-      }),
-    );
-    await expect(refused).rejects.toMatchObject({
-      status: 401,
-      code: 'invalid_credentials',
-    });
-    network(() =>
-      json(200, {
-        status: 'ok',
-        access_token: 'access-9',
-        refresh_token: 'refresh-9',
-      }),
-    );
-    await unwrap(
-      services.auth.POST('/api/v1/auth/login', {
-        body: { email: 'a@b.c', password: 'y' },
-      }),
-    );
-    expect(await SecureStore.getItemAsync(ACCESS)).toBe('access-9');
-    expect(await SecureStore.getItemAsync(REFRESH)).toBe('refresh-9');
-  });
-
-  it('turn every error into an ApiError matched on detail.code', async () => {
-    network(() =>
-      json(403, {
-        detail: { code: 'circle_locked', msg: 'Finish Release first.' },
-      }),
-    );
-    const locked = await unwrap(
-      services.children.POST('/api/v1/children/{id}/connect/visit', {
-        params: { path: { id: '6f1c2c1e-1b2a-4c3d-8e4f-5a6b7c8d9e0f' } },
-      }),
-    ).catch((err: unknown) => err);
-    expect(locked).toBeInstanceOf(ApiError);
-    expect((locked as ApiError).code).toBe('circle_locked');
-
-    // FastAPI's 422 is a list: given a code like every other refusal.
-    network(() =>
-      json(422, { detail: [{ loc: ['body', 'name'], msg: 'Field required' }] }),
-    );
-    const invalid = await unwrap(
-      services.children.POST('/api/v1/children', { body: {} as never }),
-    ).catch((err: unknown) => err as ApiError);
-    expect(invalid).toMatchObject({ status: 422, code: 'invalid_request' });
-
-    // A plain string detail, or none at all, has no code.
-    network(
-      () => json(500, { detail: 'boom' }),
-      () => new Response('', { status: 502 }),
-    );
-    const plain = await unwrap(services.shared.GET('/api/health')).catch(
-      e => e as ApiError,
-    );
-    expect(plain).toMatchObject({
-      status: 500,
-      detail: 'boom',
-      code: undefined,
-    });
-    const empty = await unwrap(services.shared.GET('/api/health')).catch(
-      e => e as ApiError,
-    );
-    expect(empty.status).toBe(502);
-  });
-});
-
-describe('a failed refresh', () => {
-  const prefs = () =>
-    unwrap(
-      services.users.GET('/api/v1/users/{user_id}/preferences', {
-        params: { path: { user_id: 'me' } },
-      }),
-    );
-
-  let expired: jest.Mock;
-  let sub: { remove(): void };
-  beforeEach(() => {
-    expired = jest.fn();
-    sub = DeviceEventEmitter.addListener(AUTH_EXPIRED_EVENT, expired);
-  });
-  afterEach(() => sub.remove());
-
-  it("that merely failed (503) keeps the tokens and doesn't end the session", async () => {
-    network(
-      () => json(401, { detail: 'Not authenticated' }),
-      () => json(503, { detail: 'Service unavailable' }),
-    );
-    await expect(prefs()).rejects.toMatchObject({ status: 503 });
-    expect(expired).not.toHaveBeenCalled();
-    expect(await SecureStore.getItemAsync(ACCESS)).toBe('access-1');
-    expect(await SecureStore.getItemAsync(REFRESH)).toBe('refresh-1');
-  });
-
-  it('that hit the network keeps the tokens too', async () => {
-    network(
-      () => json(401, { detail: 'Not authenticated' }),
-      () => {
-        throw new TypeError('Network request failed');
-      },
-    );
-    await expect(prefs()).rejects.toThrow('Network request failed');
-    expect(expired).not.toHaveBeenCalled();
-    expect(await SecureStore.getItemAsync(REFRESH)).toBe('refresh-1');
-  });
-
-  it('that was refused (401) clears the tokens and ends the session', async () => {
-    network(
-      () => json(401, { detail: 'Not authenticated' }),
-      () => json(401, { detail: 'Invalid refresh token' }),
-    );
-    await expect(prefs()).rejects.toMatchObject({ status: 401 });
+    network(() => json(401, { detail: 'Not authenticated' }));
+    await expect(getMe()).rejects.toMatchObject({ status: 401 });
     expect(expired).toHaveBeenCalledTimes(1);
-    expect(expired).toHaveBeenCalledWith(undefined);
-    expect(await SecureStore.getItemAsync(ACCESS)).toBeNull();
-    expect(await SecureStore.getItemAsync(REFRESH)).toBeNull();
   });
 
-  it("for a locked account surfaces the backend's message", async () => {
-    network(
-      () => json(401, { detail: 'Not authenticated' }),
-      () =>
-        json(403, {
-          detail: { code: 'account_locked', msg: 'Your account is locked.' },
-        }),
-    );
-    await expect(prefs()).rejects.toMatchObject({ status: 401 });
-    expect(expired).toHaveBeenCalledWith({
-      message: 'Your account is locked.',
-    });
-    expect(await SecureStore.getItemAsync(REFRESH)).toBeNull();
+  it('keep the session when the refresh merely failed: the caller gets that error', async () => {
+    const offline = new Error('Network request failed');
+    mockRefresh.mockRejectedValueOnce(offline);
+    network(() => json(401, { detail: 'Not authenticated' }));
+    await expect(getMe()).rejects.toBe(offline);
+    expect(expired).not.toHaveBeenCalled();
   });
 });
 
-describe('resolveAuthExpiry / isSessionEnded', () => {
-  it('read the account_locked msg, a string 403, or fall back', () => {
-    expect(
-      resolveAuthExpiry(
-        new ApiError(403, { code: 'account_locked', msg: 'Locked.' }),
-      ),
-    ).toEqual({ status: 403, message: 'Locked.' });
-    expect(resolveAuthExpiry(new ApiError(403, 'Nope.'))).toEqual({
-      status: 403,
-      message: 'Nope.',
-    });
-    expect(resolveAuthExpiry(new ApiError(401, 'x'))).toEqual({
-      status: 401,
-      message: 'Session expired',
-    });
+describe('a token without the onboarded claim', () => {
+  it('is refreshed and retried once: a token that was only stale goes through', async () => {
+    const seen = network(
+      () => json(403, ONBOARDING_REQUIRED),
+      () => json(200, { id: 'u1' }),
+    );
+    await getMe();
+    expect(seen.map(s => s.auth)).toEqual([
+      'Bearer access-1',
+      'Bearer access-2',
+    ]);
+    expect(onboarding).not.toHaveBeenCalled();
   });
 
-  it('end the session only for a 401/403 ApiError', () => {
+  it('tells the app when the fresh token is refused too', async () => {
+    network(
+      () => json(403, ONBOARDING_REQUIRED),
+      () => json(403, ONBOARDING_REQUIRED),
+    );
+    await expect(getMe()).rejects.toMatchObject({
+      code: 'onboarding_required',
+    });
+    expect(onboarding).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the 403 and tells nothing when the refresh can't be made", async () => {
+    mockRefresh.mockRejectedValueOnce(new ApiError(503, 'down'));
+    network(() => json(403, ONBOARDING_REQUIRED));
+    await expect(getMe()).rejects.toMatchObject({ status: 403 });
+    expect(onboarding).not.toHaveBeenCalled();
+    expect(expired).not.toHaveBeenCalled();
+  });
+
+  it('leaves any other 403 alone', async () => {
+    network(
+      () => json(403, { detail: { code: 'circle_locked' } }),
+      () => new Response('Forbidden', { status: 403 }),
+    );
+    await expect(getMe()).rejects.toMatchObject({ code: 'circle_locked' });
+    await expect(getMe()).rejects.toMatchObject({ status: 403 });
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it('tells the app when the retry after an expired token is refused for the claim', async () => {
+    network(
+      () => json(401, { detail: 'expired' }),
+      () => json(403, ONBOARDING_REQUIRED),
+    );
+    await expect(getMe()).rejects.toMatchObject({ status: 403 });
+    expect(onboarding).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('errors', () => {
+  it("carry the service's code; FastAPI's 422 list becomes invalid_request", async () => {
+    network(
+      () => json(422, { detail: [{ loc: ['body'], msg: 'bad' }] }),
+      () => new Response('nope', { status: 500, statusText: 'Server Error' }),
+    );
+    await expect(getMe()).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(getMe()).rejects.toMatchObject({ status: 500 });
+  });
+
+  it('only a 401 ends the session', () => {
     expect(isSessionEnded(new ApiError(401, 'x'))).toBe(true);
-    expect(isSessionEnded(new ApiError(403, 'x'))).toBe(true);
-    expect(isSessionEnded(new ApiError(503, 'x'))).toBe(false);
-    expect(isSessionEnded(new ApiError(429, 'x'))).toBe(false);
-    expect(isSessionEnded(new TypeError('offline'))).toBe(false);
+    expect(isSessionEnded(new ApiError(403, 'x'))).toBe(false);
+    expect(isSessionEnded(new Error('x'))).toBe(false);
   });
 });

@@ -1,0 +1,50 @@
+# AUTH-01: after signing out, Login remembers the country ("Signing in from India."), and
+# "Signed up in another region?" shows the picker again.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow:
+    file: ../../subflows/sign-in-form.yaml
+    env:
+      COUNTRY: India
+      PASSWORD: test-password
+# As sign-in.yaml: the form gone, then iOS's offer to save the password, which can cover Home.
+- extendedWaitUntil:
+    notVisible:
+      id: login-email
+    timeout: 30000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: Not Now
+          optional: true
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- tapOn: Sign out
+- extendedWaitUntil:
+    visible:
+      id: login-submit
+    timeout: 30000
+- assertVisible: Signing in from India\..*
+- assertNotVisible:
+    id: signin-country
+- tapOn: Signed up in another region\?
+- extendedWaitUntil:
+    visible:
+      id: signin-country
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /auth/signout
+      FIELD: path
+      EXPECTED: '["/auth/signout"]'
+- runFlow: ../../subflows/finish.yaml

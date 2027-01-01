@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# events — SNS + SQS for events between services (docs/auth-users-split.md, 7.2, 15.5)
+# events — SNS + SQS for events between services (docs/backend-design.md, 7.2, 15.5)
 #
 # Everything comes from the event catalogue (backend/common/events/catalogue.json),
 # the same file every service checks each message against, and the same plan as
@@ -241,7 +241,7 @@ resource "aws_cloudwatch_metric_alarm" "dlq_depth" {
   for_each = var.enable_alarms ? local.consumers : toset([])
 
   alarm_name          = "${local.prefix}-${each.key}-events-dlq-depth"
-  alarm_description   = "Messages in ${each.key}'s events DLQ: failed or rejected events to investigate (docs/auth-users-split.md 7.2)."
+  alarm_description   = "Messages in ${each.key}'s events DLQ: failed or rejected events to investigate (docs/backend-design.md 7.2)."
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateNumberOfMessagesVisible"
   dimensions          = { QueueName = aws_sqs_queue.dlq[each.key].name }
@@ -268,7 +268,7 @@ resource "aws_cloudwatch_metric_alarm" "oldest_message_age" {
   for_each = var.enable_alarms ? local.consumers : toset([])
 
   alarm_name          = "${local.prefix}-${each.key}-events-oldest-message"
-  alarm_description   = "${each.key}'s events queue has a message older than ${var.oldest_message_age_threshold_seconds} s: its consumer is down or stuck (docs/auth-users-split.md 15.5)."
+  alarm_description   = "${each.key}'s events queue has a message older than ${var.oldest_message_age_threshold_seconds} s: its consumer is down or stuck (docs/backend-design.md 15.5)."
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateAgeOfOldestMessage"
   dimensions          = { QueueName = aws_sqs_queue.consumer[each.key].name }

@@ -1,4 +1,4 @@
-"""The per-user hourly LLM limit, shared by every circle (docs/auth-users-split.md, 8, 9.3).
+"""The per-user hourly LLM limit, shared by every circle (docs/backend-design.md, 8, 9.3).
 
 A sliding window in Valkey keyed by `user_id`, so the limit applies across discover, grow,
 transform and release rather than per service (today's `app/llm_rate_limiter.py`). While

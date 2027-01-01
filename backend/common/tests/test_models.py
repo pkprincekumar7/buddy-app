@@ -1,6 +1,6 @@
 """common.models and common.deletion (design 4.1, 7.7, 10.3, 12.4, 14).
 
-The build plan's 1.5 check: indexes are created on an empty local database, and the
+Indexes are created on an empty local database, and the
 validators reject malformed documents.
 """
 

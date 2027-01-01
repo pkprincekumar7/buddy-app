@@ -19,7 +19,8 @@ import boto3
 from pydantic import Field
 from pymongo import AsyncMongoClient
 
-from common.authz import Authorizer, AuthzConfig
+from common.cognito import CognitoAuthorizer, CognitoConfig
+from common.dependencies import start_dependency_probe, stop_dependency_probe
 from common.events.store import Db, ensure_outbox, ensure_tombstones
 from common.generation.llm_limit import DEFAULT_LIMIT, LlmHourlyLimit
 from common.generation.switch import GenerationSwitch
@@ -27,7 +28,6 @@ from common.index_builds import Outcome, prepare_database, stop_index_build
 from common.internal_client import (
     InternalClient,
     ServiceTokenVerifier,
-    authz_fill,
     public_keys_from_env,
 )
 from common.limiter import RateLimits
@@ -63,7 +63,7 @@ class ReleaseSettings(ServiceSettings):
 class Runtime:
     settings: ReleaseSettings
     client: AsyncMongoClient[dict[str, Any]]
-    authorizer: Authorizer
+    authorizer: CognitoAuthorizer
     verifier: ServiceTokenVerifier
     internal: InternalClient
     limits: RateLimits
@@ -77,6 +77,9 @@ class Runtime:
 
     # The background index build this task started, if any (prepare).
     index_build: asyncio.Task[Outcome] | None = None
+    # The background Mongo and Valkey probe this task started (common.dependencies,
+    # OBS-01): logs each one it can't reach, apart from /health.
+    dependency_probe: asyncio.Task[None] | None = None
 
     @property
     def db(self) -> Db:
@@ -101,15 +104,13 @@ class Runtime:
         return cls(
             settings=settings,
             client=settings.mongo_client(),
-            authorizer=Authorizer(
-                AuthzConfig.from_env(environ), cache=cache, fill=authz_fill(internal)
-            ),
+            authorizer=CognitoAuthorizer(CognitoConfig.from_env(environ)),
             verifier=ServiceTokenVerifier(
                 SERVICE, public_keys_from_env(environ.get("INTERNAL_PUBLIC_KEYS", ""))
             ),
             internal=internal,
             # The limiter's keys are prefixed with the service name: its Valkey user may
-            # write only LIMITS:LIMITER/release/* (build plan 2.3), and llm:hourly:*.
+            # write only LIMITS:LIMITER/release/*, and llm:hourly:*.
             limits=RateLimits(
                 settings.redis_url,
                 prefix=SERVICE,
@@ -143,8 +144,12 @@ class Runtime:
         self.index_build = await prepare_database(
             self.db, ensure, service=SERVICE, release=self.settings.release
         )
+        self.dependency_probe = start_dependency_probe(
+            service=SERVICE, mongo=self.client, valkey=self.cache
+        )
 
     async def aclose(self) -> None:
+        stop_dependency_probe(self.dependency_probe)
         stop_index_build(self.index_build)
         await self.internal.aclose()
         await self.client.close()

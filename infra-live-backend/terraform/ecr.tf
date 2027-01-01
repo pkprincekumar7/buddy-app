@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# ECR — one repository per service (docs/auth-users-split.md, 15.2)
+# ECR — one repository per service (docs/backend-design.md, 15.2)
 #
 # The deploy workflow builds each selected service's image
 # (docker build --build-arg SERVICE=<service>), tags it with the git SHA and
@@ -29,6 +29,41 @@ resource "aws_ecr_repository" "service" {
     Name    = "${var.app_name}-${each.key}-ecr"
     Service = each.key
   }
+}
+
+# ---------------------------------------------------------------------------
+# Enhanced scanning (production-readiness review, L19) — enable_ecr_enhanced_scanning (prod)
+#
+# Basic scan on push (above) scans an image once. Enhanced scanning is Amazon
+# Inspector: an image is scanned on push (a promote's crane copy is a push) and
+# rescanned whenever Inspector learns of a new CVE, with OS and language packages.
+# It's a setting of the whole registry (this account and region), and it takes
+# precedence over the repositories' scan_on_push. Inspector is turned on for ECR only
+# (no EC2 or Lambda scanning). A destroy turns both back off.
+# Findings: the Inspector console, or each image's findings in ECR.
+# ---------------------------------------------------------------------------
+
+resource "aws_inspector2_enabler" "ecr" {
+  count = var.enable_ecr_enhanced_scanning ? 1 : 0
+
+  account_ids    = [data.aws_caller_identity.current.account_id]
+  resource_types = ["ECR"]
+}
+
+resource "aws_ecr_registry_scanning_configuration" "enhanced" {
+  count = var.enable_ecr_enhanced_scanning ? 1 : 0
+
+  scan_type = "ENHANCED"
+
+  rule {
+    scan_frequency = "CONTINUOUS_SCAN"
+    repository_filter {
+      filter      = "${var.app_name}/${var.environment}/*"
+      filter_type = "WILDCARD"
+    }
+  }
+
+  depends_on = [aws_inspector2_enabler.ecr]
 }
 
 # Keep the last 30 tagged images; remove untagged images after 7 days. Signatures and SBOM

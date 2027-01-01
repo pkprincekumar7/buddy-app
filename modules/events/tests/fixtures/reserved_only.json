@@ -3,7 +3,7 @@
   "data_services": ["children"],
   "events": {
     "discover.completed": { "producer": "discover", "consumers": ["children"], "schema": "discover.completed.v1" },
-    "user.role_changed": { "producer": "auth", "consumers": [], "schema": "user.role_changed.v1", "reserved": true },
+    "user.profile_updated": { "producer": "users", "consumers": [], "schema": "user.profile_updated.v1", "reserved": true },
     "connect.visited": { "producer": "connect", "consumers": [], "schema": "connect.visited.v1", "reserved": true }
   }
 }

@@ -1,7 +1,8 @@
 # frontend-app — Coding Standards (React Native)
 
 React Native 0.89 (new architecture) + Expo SDK 59 modules (`expo-video`, `expo-font`,
-`expo-image-picker`, `expo-secure-store`; `expo` and these stay on 59.x together) +
+`expo-image-picker`, `expo-secure-store`, `expo-file-system`, `expo-sharing`; `expo` and these stay
+on 59.x together) +
 `expo-speech-recognition` (a community module on its own version line, 58.x) + NativeWind v4 + React
 Navigation 7 (stack) + Reanimated 4 + `@tanstack/react-query`, on Node 22 (`engines`: `>= 22.13.0`).
 This app is a **phone-width port of the web app in `../frontend`** — same pages, same flows, same
@@ -111,7 +112,7 @@ from the repository root, which writes both apps (CI checks it with `--check`).
   `<Defs><LinearGradient>`.
 - Scrolling: a web page scrolls the document; a screen must scroll itself. Wrap normal pages in
   `<PageScroll>` (`@/components/layout/PageScroll` — it renders the Layout's Back row first).
-  Full-viewport scenes render `<PageBackRow />` themselves. Login/Register/NotFound have no Layout.
+  Full-viewport scenes render `<PageBackRow />` themselves. Login/FirstRun/NotFound have no Layout.
 - Modals: use `@/components/ui/dialog` (RN `Modal` toggled by `visible={open}`: Android back +
   a11y modal for free). For any overlay its parent shows by conditional rendering
   (`{open && <Splash />}`) — splashes, sheets, full-screen scenes — wrap it in `<Portal>`
@@ -147,7 +148,8 @@ calls: `useNavigate()` (`navigate('/GrowthAreas/abc')`, `navigate(-1)`,
 `useParams()` (`{ childId, sub }`), `useLocation()` (`pathname`, `search`, `state`),
 `useSearchParams()`, `<Link to>`, `<Navigate to>`. Routes are the web page names
 (`navigation/index.tsx`). Auth redirects are implicit: the navigator swaps screen sets when
-`isAuthenticated`/`user.role` changes, so `navigate('/Login')` while signed in is a no-op.
+`isAuthenticated`/`needsFirstRun` changes (signed out: Login only; signed in but not onboarded:
+the first-run step only), so `navigate('/Login')` while signed in is a no-op.
 
 Only the top two stack pages stay rendered (`navigation/withStackWindow.tsx`), like the web,
 which keeps a single page mounted. A page two or more levels deep is unmounted; its route stays
@@ -205,9 +207,15 @@ splash ends: keep components whose hooks do work on mount (`StartJourneyModal`,
   (`children.uploadAvatar(id, uri, mimeType)` from `@/api/children`,
   `useNinetyDayPlan().addPhotos(key, assets)`).
 - `localStorage` → `@react-native-async-storage/async-storage`; auth tokens → `expo-secure-store`
-  (`api/client.ts`). Web `sessionStorage` (state for one tab) → module memory for one run of the
-  app, as `lib/intros.ts` does in place of the web's `lib/seenThisSession.ts`.
-- Clipboard / share / open URL → RN `Share` API and `Linking`.
+  (`api/client.ts`'s `secureStorage`). Sign-in is `api/session.ts`: Amplify Auth with managed
+  login (the pools built in as `USER_POOLS`), or with `LOCAL_SIGNIN=1` (the Maestro test build,
+  a local `.env`) the dev-only password form; release builds never set it. Every service call
+  goes through `api/services.ts`, which refreshes once on a 401 or a `403 onboarding_required`.
+  Web `sessionStorage` (state for one tab) → module memory for one run of the app, as `lib/intros.ts` does in place of the web's `lib/seenThisSession.ts`.
+- Clipboard / share / open URL → RN `Share` API and `Linking`. A web download (a file the page
+  saves) → write it with `expo-file-system` to `Paths.cache` and offer it with `expo-sharing`'s
+  `shareAsync`; remove it at the next one or at sign-out, not as the sheet closes (Android's
+  target app may read it after): `lib/exportFile.ts`, the data export.
 
 ## Testing
 
@@ -220,7 +228,7 @@ splash ends: keep components whose hooks do work on mount (`StartJourneyModal`,
   fails it; measure one file with `npx jest <test> --coverage --collectCoverageFrom=<file>`.
   `docs/mobile-ui-test-plan.md` (at the repo root, section 10) is the plan behind them.
 - The device flows are Maestro's, in `.maestro/`: `flows/<area>/` (each file named with the web
-  suite's flow ID, `KID-03-order-game-won.yaml`), `subflows/` (start, sign-in, register,
+  suite's flow ID, `KID-03-order-game-won.yaml`), `subflows/` (start, sign-in, sign-in-form, choose-country,
   hide-keyboard, type-answer…) and `scripts/stand-in.js`. They run against the stand-in API in
   `e2e-stand-in/` (the web suite's scenario data, port 5299; the test build's `.env.e2e`
   points there), all through `bash scripts/maestro.sh android|ios` from the repo root, or
@@ -228,8 +236,8 @@ splash ends: keep components whose hooks do work on mount (`StartJourneyModal`,
   in the same change as the flows. The plan's sections 7, 11 and 12 (conventions, pitfalls,
   commands) and `docs/maestro-runs.md` (running them like CI) are at the repo root.
 - The flows find elements by visible text and accessibility labels first, and by testID only
-  where there's nothing to read (`login-email`, `reg-*`, `circle-<area>`, `chat-input`,
-  `kids-orbit`…): renaming a label, changing copy or removing a testID can break a flow, so
+  where there's nothing to read (`login-email`, `signin-country`, `firstrun-*`,
+  `email-code-switch`, `circle-<area>`, `chat-input`, `kids-orbit`…): renaming a label, changing copy or removing a testID can break a flow, so
   search `.maestro/` for it first.
 - A `jest.mock(...)` factory may only refer to outer variables whose names start with `mock`
   (`let mockRouteState`); babel-jest hoists the call above the imports and rejects any other.
@@ -256,3 +264,17 @@ yarn test:coverage # jest + the coverage floor (coverage/index.html)
 yarn theme:sync    # regenerate src/theme/tokens.generated.js from ../frontend/src/index.css
 yarn ios --simulator="<name>" / yarn android
 ```
+
+## The Claude skills
+
+- **The audit's checklist is `.claude/skills/standards-review/references/frontend-app-checklist.md`**,
+  and `frontend-app` scope also loads `frontend-checklist.md`. A rule changed here changes the
+  checklist too, and so does renaming, moving or removing a file it names.
+  `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) only sees full paths
+  (`frontend-app/src/navigation/index.tsx`); it skips short ones such as `src/theme/`, since they
+  could belong to either app. Write new references in full. The web → mobile file map and the
+  `lib/` and `hooks/` rule stay generic on purpose.
+- **`new-environment` names the mobile build workflows** (`build-android-apk.yml`,
+  `build-ios-ipa.yml`), so the check fails if they're renamed. Fix the skill in the same change.
+- **`rollback-release` diffs `frontend-app/src/api` to judge a rollback's API risk**, inside a
+  code block that the check doesn't read. If the generated clients move, fix that command by hand.

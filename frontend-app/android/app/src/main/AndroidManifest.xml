@@ -25,6 +25,15 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
+        <!-- Managed login comes back here from Custom Tabs (src/api/session.ts): the mobile
+             client's callback, sign-out and add-a-passkey URLs, com.superpowerapp://auth/…
+             (infra-live-identity). -->
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="com.superpowerapp" android:host="auth" />
+        </intent-filter>
       </activity>
     </application>
 </manifest>

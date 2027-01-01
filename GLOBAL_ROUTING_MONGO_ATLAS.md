@@ -1,9 +1,14 @@
-# MongoDB Atlas — Setup & Global Cluster Migration Runbook
+# MongoDB Atlas — One Cluster per Region: Setup & Cutover Runbook
 
-How the database is set up today, and the steps to move it to an **Atlas Global Cluster** so
-each user's data is stored in their own region. For *why* the design looks like this, see
-[`GLOBAL_ROUTING_MONGO.md`](./GLOBAL_ROUTING_MONGO.md). Terraform automation for Atlas is planned
-(`docs/infra-architecture-multi-region.md`, Change 10d); these are the manual steps until then.
+How the database is set up today, and the steps to give each backend region an **Atlas cluster
+of its own**, so each user's data is stored in their own region (decided 2026-12-30:
+[`docs/production-readiness-review.md`](docs/production-readiness-review.md), DB-01, option B;
+[`docs/cognito-auth-plan.md`](docs/cognito-auth-plan.md), phase 5). For *why* the design looks
+like this, see [`GLOBAL_ROUTING_MONGO.md`](./GLOBAL_ROUTING_MONGO.md), section 9.
+
+The clusters are made by hand in the Atlas console, as the ap-south-1 one was: Terraform makes
+only each region's PrivateLink endpoint (`infra-live-backend/terraform/atlas.tf`). Every step
+here is the owner's: the console, the GitHub secret, the workflow runs and the data copy.
 
 ---
 
@@ -11,234 +16,216 @@ each user's data is stored in their own region. For *why* the design looks like 
 
 | | Today | Target |
 |---|---|---|
-| Cluster | stg and prod: one Atlas **M10** each in **ap-south-1**, over PrivateLink (DB-01, DEC-02). dev and sbx: an **M0** (free) each in ap-south-1. Every environment has its own Atlas project and cluster | Atlas **Global Cluster**, M30+, MongoDB **8.0** |
-| Used by | stg and prod: every service in ap-south-1 only (`served_from`, DEC-01). dev and sbx: every service in ap-south-1, eu-west-1 and us-east-1. One database per service (`auth`, `users`, `children`, `onboarding`, `discover`, `grow`, `transform`, `release`), each with its own `MONGODB_URI` | Every region; one cluster; mongos routes by `location` |
-| Data residency | Not enforced — everything is stored in ap-south-1 (India); see [docs/data-residency.md](docs/data-residency.md) | Each document stored only in its location's zone |
-| App readiness | Every user-owned document has `location`; every unique index on a to-be-sharded collection is `{location, _id}`; login avoids scatter-gather | Ready: see Step 0 |
-
-> **Relation to the infra plan.** [`docs/infra-architecture-multi-region.md`](docs/infra-architecture-multi-region.md)
-> Change 10d is the Terraform version of this runbook and sets stricter targets: an **M50** tier,
-> `cluster_type = "GEOSHARDED"`, and Atlas traffic over **PrivateLink only** (no NAT/IP list).
-> The M30+ tier and the IP access-list option below are the manual minimum; if you follow the
-> infra plan, use its numbers.
+| Clusters | stg and prod: one Atlas **M10** each in **ap-south-1**, over PrivateLink (DB-01, DEC-02). dev and sbx: an **M0** (free) each in ap-south-1. Every environment has its own Atlas project | stg and prod: **three M10 replica sets** in their Atlas project, one per backend region. dev and sbx: unchanged (one M0 in ap-south-1; they hold no real users) |
+| Used by | stg and prod: every service in ap-south-1 only (`served_from`, DEC-01). dev and sbx: every service in all three regions, all on the one M0 | Each region's services use **only their own region's cluster** |
+| Data residency | Not enforced — everything is stored in ap-south-1 (India); see [docs/data-residency.md](docs/data-residency.md) | `in`, `apac`, `me` in ap-south-1; `eu` in eu-west-1; `us`, `br` in us-east-1 |
+| Code | Ready (phase 5): a region-keyed `MONGODB_URIS` ([docs/ci-cd.md](docs/ci-cd.md)), each region's own connection budget (`region_capacity`, `infra-live-backend/terraform/capacity.tf`), and `403 location_not_served` for a token from a location the region doesn't serve (`backend/common/cognito.py`) | — |
 
 ```
-Target layout
-┌──────────────────────────────────────────────────────────────────────────┐
-│ Atlas Global Cluster — one database per service                           │
-│                                                                           │
-│  auth: email_index, allowed_emails, deletions, admin_count, worker_state  │
-│        ── UNSHARDED (global lookups, primary shard)                       │
-│                                                                           │
-│  every other collection of every service database                         │
-│        ── ZONE-SHARDED on { location: 1, _id: 1 }                         │
-│                                                                           │
-│  Zone APAC     (ap-south-1 shards)  ◄── location in, apac, me             │
-│  Zone EU       (eu-west-1 shards)   ◄── location eu                       │
-│  Zone AMERICAS (us-east-1 shards)   ◄── location us, br                   │
-└──────────────────────────────────────────────────────────────────────────┘
+Target layout (stg and prod; one Atlas project per environment)
+┌──────────────────────────┐ ┌──────────────────────────┐ ┌──────────────────────────┐
+│ ap-south-1 M10           │ │ eu-west-1 M10            │ │ us-east-1 M10            │
+│ locations in, apac, me   │ │ location eu              │ │ locations us, br         │
+│ one database per service │ │ one database per service │ │ one database per service │
+└────────────▲─────────────┘ └────────────▲─────────────┘ └────────────▲─────────────┘
+             │ PrivateLink               │ PrivateLink               │ PrivateLink
+   ap-south-1 services        eu-west-1 services          us-east-1 services
 ```
 
-The zone ↔ location mapping is **not** maintained by hand: zone names and locations come from
-[`shared/routing.json`](shared/routing.json) — the same file Lambda@Edge routes API calls by and
-the regional workers scope their jobs by (see [`shared/README.md`](shared/README.md)).
+Which locations a region holds is not kept here: it is `regions` in
+[`shared/routing.json`](shared/routing.json), the same file Lambda@Edge routes API calls by and
+the regional workers scope their jobs by (see [`shared/README.md`](shared/README.md)). Nothing is
+sharded, so there are no zones or zone ranges.
 
 ---
 
-## Step 0 — Code readiness
+## Step 0 — Check first
 
-No code changes are needed before sharding. Each service's collections and indexes are created
-by its own code (`ensure_*` in `backend/<service>/app/store.py`, plus the shared helpers in
-`backend/common/models.py`, `backend/common/events/store.py` and
-`backend/common/upload_tracking.py`), and they were designed for the Global Cluster
-(docs/auth-users-split.md, 14):
-
-- every zone-sharded collection has a unique `{location: 1, _id: 1}` index, the shard key;
-- no other unique index exists on them — email uniqueness is enforced by the unsharded
-  `auth.email_index`, and "one per child" through `_id` (the child id, or `{child_id}:{area_id}`);
-- writes filter by `location` as well as `_id` or `user_id`, so they target one zone.
-
-Two things remain an operator's job: run MongoDB **8.0** (Step 2), and scope admin account
-listing by location if that scatter matters (`GLOBAL_ROUTING_MONGO.md`, section 10).
+1. **Regionalized private endpoints.** Atlas has a project setting, *regionalized private
+   endpoints*, that changes the connection strings of clusters reached by private endpoints in
+   more than one region. Check in the current Atlas documentation whether a project with three
+   single-region clusters, each reached by an endpoint in its own region, needs it. If it does,
+   turn it on before Step 5 (it changes the ap-south-1 cluster's private string too, so do it
+   with the environment stopped, Step 3), and take every connection string after turning it on.
+2. **The MongoDB version.** Make the new clusters on the same major version as the ap-south-1
+   one, so a dump restores cleanly.
+3. **Cost.** Two more M10s per environment (stg and prod), plus PrivateLink endpoints in two
+   more regions: [docs/aws-cost-estimate.md](docs/aws-cost-estimate.md).
 
 ---
 
-## Step 1 — Organisation and project
+## Step 1 — Make the eu-west-1 and us-east-1 clusters
 
-1. Sign in at <https://cloud.mongodb.com>.
-2. Use (or create) the **Organisation**, e.g. `superpower`, and a **Project** per environment, e.g.
-   `superpower-prod`.
+For stg first, then prod, in that environment's Atlas project (`superpower-stg`,
+`superpower-prod`):
 
----
+1. **Create → Dedicated → M10**, AWS, region **eu-west-1** (Ireland), named e.g.
+   `superpower-prod-eu-west-1`. Repeat for **us-east-1** (N. Virginia).
+2. Set each one as [docs/infra-operations.md](docs/infra-operations.md) "Atlas clusters (stg and
+   prod)" lists for its environment: backup (continuous restore in prod), storage
+   auto-scaling, compute auto-scaling in prod, termination protection.
+3. **Snapshots stay in the cluster's jurisdiction.** A cluster's snapshots are stored in its own
+   region. If you turn on snapshot copy to a second region, pick one in the same jurisdiction:
+   eu-west-1 → an EU region (e.g. eu-central-1); us-east-1 → a US region (e.g. us-west-2).
+4. **No IP access list.** The services reach each cluster only through PrivateLink, which
+   `atlas.tf` makes in each region on its apply (Step 5). The copy in Step 4 needs a temporary
+   entry for the machine that runs it; nothing else does.
 
-## Step 2 — Create the Global Cluster
-
-1. **Build a Database → Advanced Configuration → Global Cluster.**
-   - Tier **M30 or higher** (Global Clusters are not available on M0/M2/M5 or below M30).
-   - MongoDB version **8.0** (the job workers' claim query needs 7.1+ on a sharded cluster).
-2. **Sharding mode: self-managed sharding** (custom zone ranges). Atlas's default *Atlas-managed*
-   Global Writes expect ISO country codes in the location field; ours holds location *groups*
-   (`eu`, `apac`, …), so the ranges are defined explicitly (Step 4). Confirm the option names
-   against the current Atlas documentation when creating the cluster.
-3. Add exactly three zones, named as below — the names must match each region's `atlas_zone`
-   in [`shared/routing.json`](shared/routing.json):
-
-   | Zone name | Cloud region | Locations it will hold |
-   |---|---|---|
-   | `APAC` | AWS ap-south-1 | `in`, `apac`, `me` |
-   | `EU` | AWS eu-west-1 | `eu` |
-   | `AMERICAS` | AWS us-east-1 | `us`, `br` |
-
-4. Enable **Backup** (continuous cloud backup) and confirm each zone's snapshots are stored in
-   that zone's region.
-5. Create the cluster (provisioning takes a while).
-
-There is no `cn`/`ru` zone. Those countries are blocked at registration (and at the WAF in
+There is no `cn`/`ru` cluster. Those countries are blocked at registration (and at the WAF in
 stg/prod); a few legacy accounts may still carry `location: "cn"/"ru"` and are already refused
 (503) at the edge.
 
 ---
 
-## Step 3 — Database users
+## Step 2 — Database users and `MONGODB_URIS`
 
-1. **Database Access → Add New Database User**, password authentication — **one per service with
-   a database** (auth, users, children, onboarding, discover, grow, transform, release; shared has
-   none), so a service can't read another's data.
-2. Role: a custom role with **readWrite** and the **collMod** action on that service's database only (each service keeps its collections' `$jsonSchema` validators current with `collMod`, which `readWrite` lacks). The database is named after the service:
-   `MONGODB_DB_NAME` is the service name both in deployed environments
-   ([`infra-live-backend/terraform/services.tf`](infra-live-backend/terraform/services.tf)) and in
-   `docker-compose.yml`. Use a separate admin user for the sharding commands in Step 4.
-3. Store each password in that service's Secrets Manager secret only (Step 6).
+1. **Database Access → Add New Database User**, one per service with a database (users,
+   children, onboarding, discover, grow, transform, release; shared has none), **for each new
+   cluster**, named `<APP_NAME>-<env>-<service>-<region>` (e.g. `superpower-prod-users-eu-west-1`),
+   with the same custom role as the ap-south-1 users (**readWrite** plus the **collMod** action
+   on that service's database only) and **"Restrict access to specific clusters"** set to that
+   region's cluster. Restrict the existing `<APP_NAME>-<env>-<service>` users to the ap-south-1
+   cluster the same way: Atlas users are project-wide by default, and a region's credentials
+   should open only its own cluster.
+2. Build each user's connection string from its cluster's **private-endpoint** (`-pl-0`) host
+   (**Connect → Private Endpoint → Drivers**), as for ap-south-1 today.
+3. **Set `MONGODB_URIS` keyed by region** in the environment's GitHub environment secret:
+   `{"ap-south-1": {"users": "…", …}, "eu-west-1": {"users": "…", …}, "us-east-1": {"users":
+   "…", …}}`, each region's object with every service that has a database
+   ([docs/ci-cd.md](docs/ci-cd.md)). The ap-south-1 entry is today's flat object, unchanged. A
+   region's apply fills its services' secrets from its own entry and refuses to run without one
+   (`scripts/fill-service-secrets.sh`); secrets that already hold a value are never overwritten.
+
+Nothing uses the new clusters yet: the environment is still served from ap-south-1.
 
 ---
 
-## Step 4 — Zone-shard the collections
+## Step 3 — Stop the environment
 
-Do this on the **empty** cluster, before loading any data.
+The copy needs nothing writing to the moving locations' documents. Stop the environment as the
+nightly schedule does, by destroying its stacks (`terraform-live-all`, action `destroy`; prod
+needs `confirm: destroy prod`, `/destroy-environment`, "for now"). What the copy needs survives
+a destroy: the Atlas clusters and their data, the uploads buckets, and the identity stack (the
+user pools, the deletion ledger), which no workflow destroys.
 
-1. **Create the services' indexes first.** Start each service (or its worker) once against the new
-   cluster: both run `runtime.prepare()` at startup, which creates the collections and indexes,
-   *before* `zone-setup.js`. `shardCollection` reuses an existing index on the shard key; if none
-   exists it creates a **non-unique** `location_1__id_1`, and the service's later request for a
-   **unique** index under that same name fails with an index-options conflict — the service won't
-   start. Verify this order once on a scratch cluster.
+Before the destroy, let in-flight work finish: no generation job `running` or `queued` (the
+`PendingJobCount` metric at 0) and every outbox empty (`db.outbox.countDocuments({published_at:
+null, set_aside_at: null})` is 0 in each service's database), so nothing is left half-done in the old region.
 
-2. Generate the commands from the code. For each service database it prints
-   `sh.updateZoneKeyRange` for every sharded collection × location (6 locations), then
-   `sh.shardCollection` for each sharded collection; with no arguments it covers every service
-   with a database:
+While no environment holds data to keep (true today: root `CLAUDE.md`, "Operating model"),
+skipping Steps 3, 4 and 7 is also fine; then the moved locations' test users find no account in
+their new region and are best deleted (`python -m users.delete <location> <uid>`, run in their
+new region after Step 5, `docs/infra-operations.md` "Inviting users to an environment").
+
+---
+
+## Step 4 — Copy the eu, us and br data and uploads
+
+Run from a machine with `mongodump`/`mongorestore` (MongoDB Database Tools 100.x), `mongosh` and
+the AWS CLI. Add that machine's IP to the project's IP access list for the copy only, and use
+the clusters' **standard** (not private-endpoint) connection strings with an admin user of the
+project. Remove the IP entry and the admin user's access when Step 7 is done.
+
+For each target region and its locations — eu-west-1: `eu`; us-east-1: `us`, `br`:
+
+1. **Copy each service's documents for those locations.** Every collection the services make
+   carries `location` except two: `index_builds` (each cluster builds its own indexes on the
+   services' first start) and `inbox` (event ids, expiring in 15 days). Skip both:
 
    ```bash
-   python backend/tools/atlas_zone_ranges.py > zone-setup.js            # every service
-   python backend/tools/atlas_zone_ranges.py auth users > zone-setup.js  # only these
+   SRC='mongodb+srv://<admin>:<pass>@<ap-south-1 cluster host>/'
+   DST='mongodb+srv://<admin>:<pass>@<eu-west-1 cluster host>/'
+   QUERY='{"location": {"$in": ["eu"]}}'          # us-east-1: ["us", "br"]
+   for db in users children onboarding discover grow transform release; do
+     for coll in $(mongosh "$SRC$db" --quiet --eval 'db.getCollectionNames().join(" ")'); do
+       case "$coll" in index_builds|inbox|system.*) continue ;; esac
+       mongodump --uri="$SRC" --db="$db" --collection="$coll" --query="$QUERY" --out=dump
+     done
+   done
+   mongorestore --uri="$DST" --noIndexRestore dump
    ```
 
-   An unknown service, or one without a database (`shared`), exits with status 2.
-
-3. Review it, then run it with the admin user:
+   `--noIndexRestore`: the services create their own indexes and validators on their first
+   start (`runtime.prepare()`, `docs/infra-operations.md` "MongoDB indexes: built once per
+   release"), as they do on an empty cluster.
+2. **Check the counts.** For every collection copied, the source's
+   `countDocuments(<QUERY>)` equals the target's `countDocuments({})`.
+3. **Copy the uploads.** Each region has its own uploads bucket (`UPLOADS_BUCKET_NAMES`), and a
+   photo's key is `uploads/<location>/…` (`backend/common/uploads.py`), the same in every
+   bucket, so the stored keys need no change:
 
    ```bash
-   mongosh "<connection string>" --username <admin> zone-setup.js
+   aws s3 sync "s3://<ap-south-1 uploads bucket>/uploads/eu/" "s3://<eu-west-1 uploads bucket>/uploads/eu/"
    ```
 
-   Zone ranges are defined first so each empty collection is pre-split straight onto its zones'
-   shards.
-
-4. Resulting shard keys: every collection in the script's `SHARDED` table is sharded on
-   `{ location: 1, _id: 1 }`. Only auth's `email_index`, `allowed_emails`, `deletions`,
-   `admin_count` and `worker_state` (`UNSHARDED`) are **not sharded**; the script lists them in a
-   comment and leaves them alone.
-
-5. Verify with `sh.status()` and, after data is loaded, `db.<coll>.getShardDistribution()`.
-
-The script's collection tables are checked against the code by
-[`backend/tools/tests/test_atlas_zone_ranges.py`](backend/tools/tests/test_atlas_zone_ranges.py)
-(`cd backend && .venv/bin/pytest tools/tests/test_atlas_zone_ranges.py`): every service with a
-database must be in the table, each service's list must match exactly the collections its code
-creates, and every location of every collection must be assigned to its zone. Adding a collection
-fails the test until it is explicitly placed as zone-sharded or unsharded.
+   (us-east-1: `uploads/us/` and `uploads/br/`.) Check the object counts match.
 
 ---
 
-## Step 5 — Network access
+## Step 5 — Serve every region from its own cluster
 
-The backends reach Atlas from three regions. Either:
-
-- **IP access list:** add **every** NAT gateway public IP in each region (no `0.0.0.0/0`). ECS
-  tasks run in private subnets (`assign_public_ip = false`) and reach Atlas through the NAT
-  gateways, and their count differs per environment (`nat_gateway_count`: 1 per region in
-  dev/sbx, 2 in stg, 3 in prod — so 9 IPs for prod across three regions):
-
-  ```bash
-  aws ec2 describe-nat-gateways --region <region> --filter Name=state,Values=available \
-    --query 'NatGateways[].NatGatewayAddresses[].PublicIp' --output text
-  ```
-
-  Run for every deployed region. A missing IP shows up as that region's **service tasks and
-  workers failing to start** — startup collection and index creation (`runtime.prepare()`) times
-  out after ~30 s of server selection.
-
-- **PrivateLink** per region — planned, see `docs/infra-architecture-multi-region.md` Change 10d.
-
----
-
-## Step 6 — Connection strings
-
-1. **Connect → Drivers → Python**, copy the `mongodb+srv://` URI; build one per service with that
-   service's database user (Step 3).
-2. Put each in the `MONGODB_URI` key of that service's `<APP_NAME>/<env>/<service>-secrets`
-   secret in each region (`APP_NAME` is the GitHub secret, e.g. `superpower`; same value in all
-   three regions — a service and its worker share the secret). Rotating it later:
-   `put-secret-value` replaces the whole JSON, so include every key (see
-   [`infra-live-backend/terraform/secrets.tf`](infra-live-backend/terraform/secrets.tf)).
-3. Redeploy the services in each region so tasks pick it up.
+1. **Drop the environment from `served_from`** in `shared/routing.json`, run
+   `node scripts/sync-routing.mjs`, and commit the result (it regenerates
+   `backend/common/regions_data.py`, so it is a backend release). Without it, Terraform refuses
+   the environment's backend in eu-west-1 and us-east-1 (`infra-live-backend/terraform/variables.tf`).
+2. **Apply the whole environment** with all three regions: `terraform-live-all`, action `apply`,
+   `backend_regions` `ap-south-1,eu-west-1,us-east-1`, as `/restart-environment` brings back a
+   destroyed environment; stg first, then prod on the same commit (prod applies only what stg
+   applied, and its run applies only infrastructure: then `promote-live-backend` and
+   `promote-live-frontend` from stg). The run stops if a region has no identity stack
+   (`terraform-live-identity`). Each region's apply makes its PrivateLink endpoint (`atlas.tf`)
+   and fills its service secrets from its `MONGODB_URIS` entry; the edge then routes each
+   location to its own region (`infra-live-edge/terraform/routing.tf`).
+3. **Each region's budget.** One M10 per region gives each region 1050 connections (70% of 1500),
+   so `mongodb_connection_budget` holds as it is. A region that needs another budget or pool
+   size gets a `region_capacity` entry in the environment's tfvars
+   (`infra-live-backend/terraform/capacity.tf`, `/scale-service`).
+4. **Replay the deletion ledger** for each moved location, in its new region:
+   `python -m users.replay_deletions <location>` (`docs/infra-operations.md`, "Inviting users to
+   an environment"). The copy was taken from a live cluster, so it should find nothing; it makes
+   sure no account erased before the copy is back.
 
 ---
 
-## Step 7 — Indexes (created by the services)
+## Step 6 — Check
 
-Each service creates its own collections and indexes in `runtime.prepare()`, run at startup by
-both its HTTP app and its worker; it is idempotent, and it creates indexes but never drops them.
-The code is the reference — each service's `app/store.py` and the shared helpers named in
-Step 0 — and docs/auth-users-split.md, 14 lists the set. In short:
-
-| Collections | Indexes |
-|---|---|
-| Every zone-sharded collection | `{ location: 1, _id: 1 }` unique (shard key index), plus `{ location: 1, user_id: 1 }` (user deletion) and other location-led indexes |
-| `jobs` (discover, grow, transform, release) | Location-led indexes for the claim, in-flight check and deletion; TTL 7 days on `completed_at` |
-| `outbox` | `{ region: 1, published_at: 1, created_at: 1 }` (relay polling, own region); TTL after `published_at` |
-| `auth.sessions` | TTL on `expires_at` (expired sessions go by themselves) |
-| auth's unsharded collections | Keyed by `_id`; `email_index` also `{ user_id: 1 }` |
-
-TTL indexes are single-field, so they don't lead with `location` (see Key design decisions).
+- The smoke test passes (`scripts/smoke.sh`: the full-stack run's smoke job, or the promotes'
+  in prod).
+- A test account in each moved location (`eu`, `us`, `br`) signs in and sees its children and
+  photos; one in `in` still does.
+- Each new cluster's **Metrics** show connections from its own region's tasks; the ap-south-1
+  cluster's connection count drops.
+- No `location_not_served` warnings in the services' logs beyond a few at the switch (the edge
+  routes by the token's pool, so the 403 is a backstop).
 
 ---
 
-## Step 8 — Migrate the data from M0
+## Step 7 — Delete the moved data from ap-south-1
 
-1. Freeze writes (maintenance window) or use Atlas **Live Migration**, if available for the
-   source tier, into the already-sharded target.
-2. Otherwise `mongodump` from M0 and `mongorestore` into the Global Cluster **after** Step 4, so
-   documents land directly in their zones. Restore with **`--noIndexRestore`** — the dump carries
-   the source's index definitions, and the services have
-   already created the right ones (Step 4.1). Restore **only the collections listed in
-   [`backend/tools/atlas_zone_ranges.py`](backend/tools/atlas_zone_ranges.py)** (`SHARDED` and
-   `UNSHARDED`), each into its service's database: anything else would land unsharded.
-3. Verify counts per collection and per `location`, then switch `MONGODB_URI` (Step 6).
+Only after Step 6. This is permanent: the copies in eu-west-1 and us-east-1 are the only ones
+left. For each service database, delete the moved locations' documents from the ap-south-1
+cluster, and the moved uploads from the ap-south-1 bucket:
 
-Documents keep their `location`; nothing is recomputed. Correcting legacy accounts (e.g. users
-saved as `"us"` from a then-unmapped country — their real `country_code` is on the `auth.auth` document)
-is a separate, deliberate migration: changing `location` moves every one of that user's documents
-to another zone.
+```bash
+for db in users children onboarding discover grow transform release; do
+  mongosh "$SRC$db" --quiet --eval '
+    db.getCollectionNames().filter(c => !c.startsWith("system.")).forEach(c =>
+      print(c, db[c].deleteMany({location: {$in: ["eu", "us", "br"]}}).deletedCount))'
+done
+aws s3 rm --recursive "s3://<ap-south-1 uploads bucket>/uploads/eu/"   # and uploads/us/, uploads/br/
+```
+
+The ap-south-1 cluster's **backups** still hold the moved documents until they expire (and its
+snapshot copy, if on): note it in [docs/data-residency.md](docs/data-residency.md) until the
+retention window has passed. Then remove the copy machine's IP entry (Step 4).
 
 ---
 
-## Step 9 — Local development
+## Local development
 
 Any single MongoDB **replica set** works (the services use transactions and change streams, which
-a standalone server lacks); zones don't apply. The compose stack's `mongo` service is a
-single-node replica set, and every service in compose connects to it with its own database
-(`MONGODB_DB_NAME` = the service):
+a standalone server lacks). The compose stack's `mongo` service is a single-node replica set, and
+every service in compose connects to it with its own database (`MONGODB_DB_NAME` = the service):
 
 ```
 # inside compose (set by docker-compose.yml):
@@ -248,76 +235,71 @@ mongodb://localhost:27017/?directConnection=true
 ```
 
 Local workers process every location: region scoping is off when `APP_ENV=local`, which compose
-sets.
+sets, and so is the `location_not_served` check.
 
 ---
 
-## Step 10 — Adding a country, location or region
+## Adding a country, location or region
 
 Everything starts in [`shared/routing.json`](shared/routing.json) — see
 [`shared/README.md`](shared/README.md) for the rules and per-change steps. In short: edit the file,
 run `node scripts/sync-routing.mjs`, commit the regenerated files, deploy backend + frontends
 together, and apply the edge Terraform (it reads the JSON directly). Atlas-specific extras:
 
-- **New location** on an existing region: once on the Global Cluster, add its zone ranges — the
-  new location's lines from `python backend/tools/atlas_zone_ranges.py [service ...]`, for every
-  service database.
-- **New AWS region:** add it under `regions` with its `atlas_zone`; deploy the backend there; add
-  it to the edge's `backend_regions` (keep `ap-south-1` first — the bootstrap region for login);
-  add the zone in Atlas; allow its NAT IP (Step 5).
+- **New location** on an existing region: nothing in Atlas; its documents go in that region's
+  cluster.
+- **New AWS region:** make its cluster and database users (Steps 1–2) and add its entry to
+  `MONGODB_URIS`; deploy the backend there; add it to the edge's `backend_regions`.
 
 ---
 
-## Step 11 — Production checklist
+## Checklist (per environment, stg then prod)
 
-- [ ] Global Cluster: M30+, MongoDB 8.0, zones `APAC` / `EU` / `AMERICAS` in the right regions
-- [ ] Each service started once on the empty cluster (its indexes created), then `zone-setup.js` (generated from the deployed code) run; `sh.status()` shows 6 ranges per sharded collection
-- [ ] auth's `email_index`, `allowed_emails`, `deletions`, `admin_count`, `worker_state` **not** sharded
-- [ ] One database user per service, `readWrite` plus `collMod` on its own database only
-- [ ] Network access: every NAT gateway IP in every region (9 for prod) or PrivateLink; no `0.0.0.0/0`
-- [ ] Each service's `MONGODB_URI` in its Secrets Manager secret in each region; services redeployed
-- [ ] Backups enabled, each zone's snapshots stored in its own region
-- [ ] Atlas alerts: CPU, replication lag, connections, balancer/chunk-migration errors
-- [ ] Data restored with `--noIndexRestore`, only the collections in the zone tool's tables
-- [ ] Edge `backend_regions` = `["ap-south-1","eu-west-1","us-east-1"]`
+- [ ] Step 0 checked: regionalized private endpoints, the MongoDB version, the cost
+- [ ] eu-west-1 and us-east-1 M10s made, set as `docs/infra-operations.md` lists; snapshots in-jurisdiction
+- [ ] One database user per service per region, restricted to its own cluster; `readWrite` plus `collMod` on its own database only
+- [ ] `MONGODB_URIS` keyed by region, every region with every service
+- [ ] Environment stopped with no job or outbox row pending; data and uploads copied; counts match
+- [ ] `served_from` entry removed, synced, committed; full apply in all three regions (stg first)
+- [ ] `users.replay_deletions` run for `eu`, `us`, `br` in their new regions
+- [ ] Smoke test and sign-ins pass in each location
+- [ ] Moved documents and uploads deleted from ap-south-1; the copy machine's IP entry removed
+- [ ] `docs/data-residency.md` updated (the backups note, then the new state)
 
 ---
 
 ## Key design decisions
 
-### `email_index` stays unsharded
+### One cluster per region, not a Global Cluster
 
-Email is global — one address can't exist in two zones. An unsharded collection is a single
-authoritative uniqueness guard (its `_id` is the email's HMAC key, docs/auth-users-split.md, 6)
-and the login router: one small lookup returns `{user_id, location}`, after which every query is
-shard-key targeted. It holds no email in plaintext — only the key, user id, location and status;
-the one plaintext copy is in `auth.auth`, in the user's own zone.
+Chosen 2026-12-30 (DB-01 option B): three M10 replica sets cost far less than a Global Cluster
+(M30 or larger, sharded), each region can be sized on its own, and nothing needs sharding
+commands or zone ranges. What it gives up: one connection string for every region; each region
+has its own (`MONGODB_URIS` keyed by region).
 
-### Transactions stay in one zone; `email_index` stays outside them
+### No global email index
 
-The services use transactions (for example account-deletion start, logout-all, job creation),
-each within one user's documents in one service's database (one location → one zone). Nothing
-unsharded joins them — `email_index` lives on the primary shard, which would make the
-transaction cross-shard. So registration is a saga instead: it reserves the email in
-`email_index` first, inserts `auth.auth` second, activates the reservation last, and undoes the
-earlier steps if a later one fails; a stale reservation is taken over by the next attempt
-(`backend/auth/app/registration.py`). Account deletion deletes the credentials and the
-`email_index` entry last, once every service has confirmed (`backend/auth/app/deletion.py`).
+An email is unique within a location: its Cognito pool refuses a second account, and
+`users.accounts` has a unique `{ location: 1, email: 1 }` index. The same email in two locations
+is two accounts, each in its own region's cluster
+([docs/cognito-auth-plan.md](docs/cognito-auth-plan.md) 4.1). Sign-in needs no database read: the
+user picks their location before signing in, which picks the pool.
 
-### Login always runs in the bootstrap region
+### Transactions stay in one cluster
 
-Login and Google sign-in carry no token yet, so the edge sends them to `backend_regions[0]`
-(ap-south-1). The email lookup there is cheap; the user's location is then put in the tokens and
-every later call goes to the user's own region.
+The services use transactions (for example account-deletion start, job creation), each within one
+user's documents in one service's database, so in one region's cluster. Account deletion's record
+sits on the user's `users.accounts` document (`backend/users/app/deletion.py`,
+docs/cognito-auth-plan.md 4.9).
 
 ### `location` is immutable
 
-Set at registration from the declared country; never changed when a user moves. Changing it would
-move all of a user's documents across zones with no atomic guarantee, and GDPR allows data to stay
-where it was lawfully collected.
+Set by the invitation, from the user's country, which picks their pool; never changed when a user
+moves. Changing it would move the Cognito user and all of a user's documents to another region
+with no atomic guarantee, and GDPR allows data to stay where it was lawfully collected.
 
 ### TTL indexes can't include `location`
 
-MongoDB TTL indexes must be single-field, so they don't lead with `location`; on a sharded
-cluster each shard expires its own documents. `jobs` uses `completed_at` (7 days), `auth.sessions`
-`expires_at`, and the outbox, tombstones, guards and audit their own timestamps.
+MongoDB TTL indexes must be single-field, so they don't lead with `location`; each region's
+cluster expires its own documents. `jobs` uses `completed_at` (7 days), and the outbox,
+tombstones and guards their own timestamps.

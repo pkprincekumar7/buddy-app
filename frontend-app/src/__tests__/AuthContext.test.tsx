@@ -1,30 +1,23 @@
 import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { DeviceEventEmitter } from 'react-native';
-import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { ApiError } from '@/api/errors';
 
 const mockCurrent = jest.fn();
-const mockLogout = jest.fn();
 jest.mock('@/api/account', () => ({
-  account: {
-    current: (...a: unknown[]) => mockCurrent(...a),
-    logout: (...a: unknown[]) => mockLogout(...a),
-  },
+  account: { current: (...a: unknown[]) => mockCurrent(...a) },
 }));
-const mockSilentRefresh = jest.fn();
-jest.mock('@/api/client', () => {
-  const actual = jest.requireActual<object>('@/api/client');
-  return {
-    ...actual,
-    api: {
-      auth: { silentRefresh: (...a: unknown[]) => mockSilentRefresh(...a) },
-    },
-  };
-});
-const mockToastError = jest.fn();
-jest.mock('@/lib/toast', () => ({
-  toast: { error: (...a: unknown[]) => mockToastError(...a) },
+const mockSession = {
+  restore: jest.fn(),
+  accessToken: jest.fn(),
+  signIn: jest.fn(),
+  signOut: jest.fn(),
+  forget: jest.fn(),
+};
+jest.mock('@/api/session', () => ({
+  get session() {
+    return mockSession;
+  },
 }));
 const mockClear = jest.fn();
 jest.mock('@/lib/query-client', () => ({
@@ -32,16 +25,16 @@ jest.mock('@/lib/query-client', () => ({
 }));
 
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
-import { AUTH_EXPIRED_EVENT } from '@/api/client';
+import { AUTH_EXPIRED_EVENT, ONBOARDING_REQUIRED_EVENT } from '@/api/client';
 
-const alice = { id: 'u1', email: 'a@test' };
-const bob = { id: 'u2', email: 'b@test' };
+const alice = { id: 'u1', email: 'a@test', onboarded: true };
+const bob = { id: 'u2', email: 'b@test', onboarded: true };
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
   <AuthProvider>{children}</AuthProvider>
 );
 
-async function signedIn() {
+async function started() {
   const rendered = renderHook(() => useAuth(), { wrapper });
   await waitFor(() =>
     expect(rendered.result.current.isLoadingAuth).toBe(false),
@@ -49,20 +42,15 @@ async function signedIn() {
   return rendered;
 }
 
-const REFRESH_AT = 29 * 60 * 1000;
-
 beforeEach(() => {
   mockCurrent.mockReset().mockResolvedValue(alice);
-  mockLogout.mockReset().mockResolvedValue(undefined);
-  mockSilentRefresh.mockReset().mockResolvedValue(undefined);
-  mockToastError.mockReset();
+  mockSession.restore.mockReset().mockResolvedValue(undefined);
+  mockSession.accessToken.mockReset().mockResolvedValue('access');
+  mockSession.signIn.mockReset().mockResolvedValue(undefined);
+  mockSession.signOut.mockReset().mockResolvedValue(undefined);
+  mockSession.forget.mockReset().mockResolvedValue(undefined);
   mockClear.mockReset();
-  (GoogleSignin.signOut as jest.Mock).mockClear();
   jest.spyOn(console, 'error').mockImplementation(() => {});
-});
-
-afterEach(() => {
-  jest.useRealTimers();
 });
 
 describe('AuthContext', () => {
@@ -72,184 +60,114 @@ describe('AuthContext', () => {
     );
   });
 
-  it('loads the signed-in user on mount', async () => {
-    const { result } = await signedIn();
+  it('restores the session, then loads the signed-in account', async () => {
+    const { result } = await started();
+    expect(mockSession.restore).toHaveBeenCalled();
     expect(result.current.user).toEqual(alice);
     expect(result.current.isAuthenticated).toBe(true);
-    expect(result.current.authError).toBeNull();
-    expect(mockClear).not.toHaveBeenCalled();
+    expect(result.current.needsFirstRun).toBe(false);
   });
 
-  it('treats a 401 as signed out, ends the server session and clears the cache', async () => {
+  it('is signed out without asking the API when the device has no session', async () => {
+    mockSession.accessToken.mockResolvedValue(null);
+    const { result } = await started();
+    expect(mockCurrent).not.toHaveBeenCalled();
+    expect(result.current.isAuthenticated).toBe(false);
+  });
+
+  it('treats a 401 as signed out and clears the cache', async () => {
     mockCurrent.mockRejectedValue(new ApiError(401, 'Not authenticated'));
-    const { result } = await signedIn();
+    const { result } = await started();
     expect(result.current.isAuthenticated).toBe(false);
-    expect(result.current.user).toBeNull();
     expect(result.current.authError).toBeNull();
-    expect(mockLogout).toHaveBeenCalled();
     expect(mockClear).toHaveBeenCalled();
+    // The tokens refused go from the Keychain, or they'd bring this back on every start.
+    expect(mockSession.forget).toHaveBeenCalled();
   });
 
-  it('reports other failures as an auth error without signing out on the server', async () => {
-    mockCurrent.mockRejectedValue(new Error('Network down'));
-    const { result } = await signedIn();
-    expect(result.current.isAuthenticated).toBe(false);
+  it('reports other failures as an auth error, in plain words', async () => {
+    mockCurrent.mockRejectedValueOnce(new Error('Network error'));
+    const { result } = await started();
     expect(result.current.authError).toEqual({
       type: 'unknown',
-      message: 'Network down',
+      message:
+        "We couldn't reach Superpower. Check your connection and try again.",
     });
-    expect(mockLogout).not.toHaveBeenCalled();
+    mockCurrent.mockRejectedValueOnce(
+      new ApiError(403, { code: 'account_not_linked', msg: 'raw' }),
+    );
+    await act(() => result.current.checkAppState());
+    expect(result.current.authError?.message).toMatch(
+      /isn't set up for Superpower/,
+    );
+    expect(mockSession.forget).not.toHaveBeenCalled();
   });
 
-  it('falls back to a generic message when the error has none', async () => {
-    mockCurrent.mockRejectedValue(null);
-    const { result } = await signedIn();
-    expect(result.current.authError?.message).toBe(
-      'Service temporarily unavailable. Please try again later.',
-    );
+  it('offline with an expired token: the retry screen, not the sign-in screen', async () => {
+    mockSession.accessToken.mockRejectedValueOnce(new Error('Network error'));
+    const { result } = await started();
+    expect(mockCurrent).not.toHaveBeenCalled();
+    expect(result.current.authError?.type).toBe('unknown');
+    expect(mockSession.forget).not.toHaveBeenCalled();
   });
 
   it('clears the cache when a different account signs in, not when the same one re-checks', async () => {
-    const { result } = await signedIn();
-    await act(async () => {
-      await result.current.checkAppState();
-    });
+    const { result } = await started();
+    mockClear.mockClear();
+    await act(() => result.current.checkAppState({ withLoading: false }));
     expect(mockClear).not.toHaveBeenCalled();
-
-    mockCurrent.mockResolvedValue(bob);
-    await act(async () => {
-      await result.current.checkAppState();
-    });
-    expect(mockClear).toHaveBeenCalledTimes(1);
+    mockCurrent.mockResolvedValueOnce(bob);
+    await act(() => result.current.checkAppState());
+    expect(mockClear).toHaveBeenCalled();
     expect(result.current.user).toEqual(bob);
   });
 
-  it('re-checks without the loading flag when asked', async () => {
-    const { result } = await signedIn();
-    let release: (u: unknown) => void = () => {};
-    mockCurrent.mockReturnValue(new Promise(r => (release = r)));
-    let pending: Promise<void> = Promise.resolve();
-    act(() => {
-      pending = result.current.checkAppState({ withLoading: false });
-    });
-    expect(result.current.isLoadingAuth).toBe(false);
-    await act(async () => {
-      release(alice);
-      await pending;
-    });
-    expect(result.current.isAuthenticated).toBe(true);
+  it('signs in to the location, then reads the account', async () => {
+    mockSession.accessToken.mockResolvedValue(null);
+    const { result } = await started();
+    mockSession.accessToken.mockResolvedValue('access');
+    const credentials = { email: 'a@test', password: 'pw' };
+    await act(() => result.current.signIn('in', credentials));
+    expect(mockSession.signIn).toHaveBeenCalledWith('in', credentials);
+    expect(result.current.user).toEqual(alice);
   });
 
-  it('logout ends both sessions and signs out locally, even if Google sign-out fails', async () => {
-    (GoogleSignin.signOut as jest.Mock).mockRejectedValueOnce(new Error('no'));
-    const { result } = await signedIn();
-    await act(async () => {
-      await result.current.logout();
-    });
-    expect(mockLogout).toHaveBeenCalled();
-    expect(GoogleSignin.signOut).toHaveBeenCalled();
-    expect(mockClear).toHaveBeenCalled();
+  it('logout ends the session and signs out here', async () => {
+    const { result } = await started();
+    await act(() => result.current.logout());
+    expect(mockSession.signOut).toHaveBeenCalled();
     expect(result.current.isAuthenticated).toBe(false);
-    expect(result.current.user).toBeNull();
+    expect(mockClear).toHaveBeenCalled();
   });
 
-  describe('auth-expired event', () => {
-    it('signs out silently on a routine expiry', async () => {
-      const { result } = await signedIn();
-      act(() => {
-        DeviceEventEmitter.emit(AUTH_EXPIRED_EVENT, undefined);
-      });
-      expect(result.current.isAuthenticated).toBe(false);
-      expect(mockLogout).toHaveBeenCalled();
-      expect(mockToastError).not.toHaveBeenCalled();
+  it('an ended session is forgotten here, with no sign-out (no browser)', async () => {
+    const { result } = await started();
+    act(() => {
+      DeviceEventEmitter.emit(AUTH_EXPIRED_EVENT);
     });
-
-    it("doesn't toast the plain 'Session expired' message", async () => {
-      await signedIn();
-      act(() => {
-        DeviceEventEmitter.emit(AUTH_EXPIRED_EVENT, {
-          message: 'Session expired',
-        });
-      });
-      expect(mockToastError).not.toHaveBeenCalled();
-    });
-
-    it('toasts a specific reason such as a locked account', async () => {
-      const { result } = await signedIn();
-      act(() => {
-        DeviceEventEmitter.emit(AUTH_EXPIRED_EVENT, {
-          message: 'Account locked',
-        });
-      });
-      expect(mockToastError).toHaveBeenCalledWith('Account locked');
-      expect(result.current.isAuthenticated).toBe(false);
-    });
-
-    it('ignores a message that is not a string', async () => {
-      await signedIn();
-      act(() => {
-        DeviceEventEmitter.emit(AUTH_EXPIRED_EVENT, { message: 42 });
-      });
-      expect(mockToastError).not.toHaveBeenCalled();
-    });
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(false));
+    expect(mockSession.forget).toHaveBeenCalled();
+    expect(mockSession.signOut).not.toHaveBeenCalled();
   });
 
-  describe('silent refresh', () => {
-    beforeEach(() => {
-      jest.useFakeTimers();
+  describe('the first-run step', () => {
+    it('is due while the account is not onboarded', async () => {
+      mockCurrent.mockResolvedValue({ ...alice, onboarded: false });
+      const { result } = await started();
+      expect(result.current.needsFirstRun).toBe(true);
     });
 
-    it('refreshes a minute before the access token expires, and again after that', async () => {
-      await signedIn();
-      expect(mockSilentRefresh).not.toHaveBeenCalled();
-      await act(async () => {
-        jest.advanceTimersByTime(REFRESH_AT);
+    it("is due when a fresh token still lacks the claim, and done after it's sent", async () => {
+      const { result } = await started();
+      act(() => {
+        // A busy screen's requests come together: one read of the account.
+        DeviceEventEmitter.emit(ONBOARDING_REQUIRED_EVENT);
+        DeviceEventEmitter.emit(ONBOARDING_REQUIRED_EVENT);
       });
-      expect(mockSilentRefresh).toHaveBeenCalledTimes(1);
-      await act(async () => {
-        jest.advanceTimersByTime(REFRESH_AT);
-      });
-      expect(mockSilentRefresh).toHaveBeenCalledTimes(2);
-    });
-
-    it('retries after 30 seconds when the refresh fails for another reason', async () => {
-      await signedIn();
-      mockSilentRefresh.mockRejectedValueOnce(new Error('offline'));
-      await act(async () => {
-        jest.advanceTimersByTime(REFRESH_AT);
-      });
-      expect(mockSilentRefresh).toHaveBeenCalledTimes(1);
-      // The retry re-schedules the full wait, which then refreshes.
-      await act(async () => {
-        jest.advanceTimersByTime(30_000 + REFRESH_AT);
-      });
-      expect(mockSilentRefresh).toHaveBeenCalledTimes(2);
-    });
-
-    it.each([401, 403])(
-      'signs out when the refresh is refused with %i',
-      async status => {
-        const { result } = await signedIn();
-        mockSilentRefresh.mockRejectedValueOnce(
-          new ApiError(status, 'Refused'),
-        );
-        await act(async () => {
-          jest.advanceTimersByTime(REFRESH_AT);
-        });
-        expect(result.current.isAuthenticated).toBe(false);
-        expect(mockLogout).toHaveBeenCalled();
-      },
-    );
-
-    it('stops refreshing after sign-out', async () => {
-      const { result } = await signedIn();
-      await act(async () => {
-        await result.current.logout();
-      });
-      await act(async () => {
-        jest.advanceTimersByTime(REFRESH_AT * 2);
-      });
-      expect(mockSilentRefresh).not.toHaveBeenCalled();
+      await waitFor(() => expect(result.current.needsFirstRun).toBe(true));
+      await waitFor(() => expect(mockCurrent).toHaveBeenCalledTimes(2));
+      await act(() => result.current.finishFirstRun());
+      expect(result.current.needsFirstRun).toBe(false);
     });
   });
 });

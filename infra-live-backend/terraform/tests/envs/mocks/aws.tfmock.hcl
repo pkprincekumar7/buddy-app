@@ -21,6 +21,9 @@ mock_data "aws_ssm_parameter" {
 
 # The mock's random ARNs fail the provider's own ARN validation wherever one
 # resource's ARN feeds another.
+mock_resource "aws_eip" {
+  defaults = { public_ip = "203.0.113.10" }
+}
 mock_resource "aws_lb" {
   defaults = { arn = "arn:aws:elasticloadbalancing:ap-south-1:111111111111:loadbalancer/app/superpower-backend-alb-prod/0123456789abcdef" }
 }

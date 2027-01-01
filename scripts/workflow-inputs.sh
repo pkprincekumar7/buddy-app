@@ -16,7 +16,8 @@
 #
 # It also holds two checks that read more than the inputs: prod applies only what stg
 # applied first (check_stg_first), and a single-stack destroy keeps the destroy order
-# (check_destroy_order).
+# (check_destroy_order). A prod destroy also needs a typed confirmation
+# (check_destroy_confirmation).
 #
 # Tests: scripts/workflow-inputs.test.sh
 
@@ -31,6 +32,32 @@ allowed_regions() {
 check_environment() {
   [[ "$1" =~ ^(dev|sbx|stg|prod)$ ]] && return 0
   echo "::error::environment must be dev, sbx, stg or prod, not '$1'."
+  return 1
+}
+
+# check_identity_environment VALUE → check_environment, plus `local`: the identity stack's
+# extra environment, the local stack's user pools in dev's AWS account
+# (infra-live-identity, docs/cognito-auth-plan.md 6.3).
+check_identity_environment() {
+  [[ "$1" =~ ^(local|dev|sbx|stg|prod)$ ]] && return 0
+  echo "::error::environment must be local, dev, sbx, stg or prod, not '$1'."
+  return 1
+}
+
+# check_identity_action VALUE → error unless plan, apply or drift. The identity stack is
+# never destroyed by a workflow: its pools hold every account, and their passwords can't
+# be restored (docs/cognito-auth-plan.md 6.2).
+check_identity_action() {
+  [[ "$1" =~ ^(plan|apply|drift)$ ]] && return 0
+  echo "::error::the identity stack's action must be plan, apply or drift, not '$1': it's never destroyed by a workflow (docs/cognito-auth-plan.md 6.2)."
+  return 1
+}
+
+# check_identity_regions ENVIRONMENT REGIONS_JSON → `local` runs in ap-south-1 only (its
+# pools are the in location's); every other environment takes any checked regions.
+check_identity_regions() {
+  [[ "$1" != "local" || "$2" == '["ap-south-1"]' ]] && return 0
+  echo "::error::local's identity stack is in ap-south-1 only, not $2."
   return 1
 }
 
@@ -56,6 +83,17 @@ check_optional_sha() {
 check_action() {
   [[ "$1" =~ ^(plan|apply|plan-destroy|destroy|drift)$ ]] && return 0
   echo "::error::action must be plan, apply, plan-destroy, destroy or drift, not '$1'."
+  return 1
+}
+
+# check_destroy_confirmation ACTION ENVIRONMENT CONFIRM → a prod destroy runs only when
+# CONFIRM is exactly "destroy prod". Nothing else refuses one, and it takes the live site
+# down and hard-deletes its service secrets. Every other action and environment passes,
+# so the nightly schedule (dev, sbx, stg) and plan-destroy need no confirmation.
+check_destroy_confirmation() {
+  [[ "$1" == "destroy" && "$2" == "prod" ]] || return 0
+  [[ "$3" == "destroy prod" ]] && return 0
+  echo "::error::a prod destroy takes the live site down and deletes its secrets: type 'destroy prod' in the confirm input to run it."
   return 1
 }
 
@@ -96,6 +134,39 @@ regions_json() {
   jq -c . <<<"$json"
 }
 
+# identity_pool_regions → every region that can hold an identity stack (routing.json's
+# regions), as a sorted JSON array: the ones terraform-live-all asks SSM about.
+identity_pool_regions() {
+  jq -c '.regions | keys' "$WORKFLOW_INPUTS_ROUTING"
+}
+
+# live_locations APPLIED → the locations whose pools are live, as a sorted JSON array: those
+# of the regions in APPLIED (a JSON array of the regions whose identity stack is applied).
+# The edge and backend read only these pools (their identity.tf, docs/regions.md).
+live_locations() {
+  jq -c --argjson a "$1" '[.regions as $r | $a[] | $r[.].locations[]?] | sort' "$WORKFLOW_INPUTS_ROUTING"
+}
+
+# check_identity_live ENVIRONMENT BACKEND APPLIED → error unless a full stack can run on the
+# identity stacks applied so far (BACKEND and APPLIED are JSON arrays of regions): at least
+# one region is applied, and, outside the environments routing.json's served_from serves
+# from one region, every backend region is too (it serves its own locations). The same
+# rules as the postconditions in infra-live-{edge,backend}/terraform/identity.tf.
+check_identity_live() {
+  local environment="$1" backend="$2" applied="$3" missing
+  if [ "$(jq 'length' <<<"$applied")" -eq 0 ]; then
+    echo "::error::no region's identity stack is applied in ${environment}: run terraform-live-identity (apply) in at least one region first (docs/regions.md)."
+    return 1
+  fi
+  if jq -e --arg e "$environment" '.served_from // {} | has($e)' "$WORKFLOW_INPUTS_ROUTING" >/dev/null; then
+    return 0
+  fi
+  missing=$(jq -rn --argjson b "$backend" --argjson a "$applied" '$b - $a | join(", ")')
+  [ -z "$missing" ] && return 0
+  echo "::error::the identity stack isn't applied in ${environment} for the backend region(s) ${missing}: run terraform-live-identity (apply) there first (docs/regions.md)."
+  return 1
+}
+
 # check_bootstrap_region VALUE REGIONS_JSON → error unless VALUE is "auto" or
 # one of REGIONS_JSON (which check_regions has already checked).
 check_bootstrap_region() {
@@ -118,6 +189,8 @@ stg_apply_titles() {
     backend)  echo "Terraform Live Backend (apply, stg," ;;
     edge)     echo "Terraform Live Edge (apply, stg," ;;
     frontend) echo "Terraform Live Frontend (apply, stg)" ;;
+    # Only its own workflow applies identity: the full stack never does.
+    identity) echo "Terraform Live Identity (apply, stg,"; return 0 ;;
     *) echo "::error::unknown stack '$1'." >&2; return 1 ;;
   esac
   echo "Full Stack (apply, stg,"
@@ -147,7 +220,9 @@ check_stg_first() {
     return 1
   }
   stg_applied_in "$runs" "$stack" && return 0
-  echo "::error::prod applies only what stg applied first: no successful stg apply of the $stack stack at ${sha:0:12}. Apply this commit to stg (terraform-live-$stack or terraform-live-all), then prod."
+  local how="terraform-live-$stack or terraform-live-all"
+  [[ "$stack" == "identity" ]] && how="terraform-live-identity"
+  echo "::error::prod applies only what stg applied first: no successful stg apply of the $stack stack at ${sha:0:12}. Apply this commit to stg ($how), then prod."
   return 1
 }
 

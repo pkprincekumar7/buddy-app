@@ -113,7 +113,7 @@ export default function Connect() {
     let cancelled = false;
     void (async () => {
       try {
-        // Opening Connect records the visit (build plan 7.7): the last circle, done.
+        // Opening Connect records the visit: the last circle, done.
         // Refused while Release isn't done, so it also gates the page.
         const [child] = await Promise.all([
           children.get(childId),

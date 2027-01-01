@@ -1,184 +1,148 @@
-import React, { useState } from 'react';
-import { Platform, Text, View } from 'react-native';
-import {
-  GoogleSignin,
-  isCancelledResponse,
-  isSuccessResponse,
-  statusCodes,
-} from '@react-native-google-signin/google-signin';
+import React, { useEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
 import { useAuth } from '@/lib/AuthContext';
-import { account } from '@/api/account';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { httpErrorMessage } from '@/lib/apiError';
+import { Pressable } from '@/components/ui/pressable';
+import { COUNTRIES } from '@/lib/countries';
+import { deviceCountryGuess } from '@/lib/countryGuess';
 import { env } from '@/lib/env';
-import { Link } from '@/lib/router';
+import {
+  initialChoice,
+  locationOf,
+  rememberChoice,
+  rememberedChoice,
+  signInErrorMessage,
+} from '@/lib/signIn';
 import AuthScreen from '@/components/auth/AuthScreen';
 import AuthCardHeader from '@/components/auth/AuthCardHeader';
-import AuthLoadingOverlay from '@/components/auth/AuthLoadingOverlay';
 import CountrySelect from '@/components/auth/CountrySelect';
 import FormInput from '@/components/auth/FormInput';
-import GoogleButton from '@/components/auth/GoogleButton';
 
-// The old mobile app hid native Google sign-in on iOS (not yet supported there); keep that.
-const GOOGLE_SUPPORTED = Platform.OS !== 'ios';
-const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
+// The sign-in screen (docs/cognito-auth-plan.md 4.1), as the web's (frontend/src/pages/Login.tsx):
+// the country picks the location, and so the user pool, then managed login opens in the system
+// browser (api/session.ts), which offers password, passkey and Google. Accounts are by
+// invitation (4.2), so there's no sign-up. A build with LOCAL_SIGNIN=1 (the Maestro test build,
+// a local build) asks for the email and password here instead: the local stack has no managed
+// login. The country starts on a guess from the device (lib/countryGuess.ts), for the person to
+// confirm; the invitation email's link opens the web app, so there's no invited location here.
+
+const countryName = (code: string): string =>
+  COUNTRIES.find(c => c.code === code)?.label ?? code;
 
 export default function Login() {
-  const { checkAppState } = useAuth();
+  const { signIn } = useAuth();
+  // The Maestro test build guesses nothing, so its flows don't depend on the machine.
+  const [guess] = useState(() => (env.E2E ? undefined : deviceCountryGuess()));
+  const [country, setCountry] = useState(
+    () => initialChoice(null, undefined, guess).country,
+  );
+  // With a country remembered, the picker opens only on "Signed up in another region?".
+  const [choosing, setChoosing] = useState(true);
+  // Set once the person picks: a remembered country read later doesn't replace their pick.
+  const picked = useRef(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [loadingMessage, setLoadingMessage] = useState('');
-  const googleClientId = env.GOOGLE_CLIENT_ID || '';
 
-  // Google new-user flow: when the backend returns country_code_required,
-  // we hold the id_token and show a country selector before retrying.
-  const [pendingGoogleToken, setPendingGoogleToken] = useState<string | null>(
-    null,
-  );
-  const [googleCountry, setGoogleCountry] = useState('');
-  const [googleCountryBusy, setGoogleCountryBusy] = useState(false);
-
-  const onGoogleCountrySubmit = async () => {
-    if (!googleCountry || !pendingGoogleToken) return;
-    setError('');
-    setLoadingMessage('Completing sign-in…');
-    setGoogleCountryBusy(true);
-    try {
-      await account.google(pendingGoogleToken, googleCountry);
-      await checkAppState({ withLoading: false });
-    } catch (e) {
-      setError(
-        httpErrorMessage(e as Error | undefined, {
-          fallback: 'Google sign-in failed.',
-        }),
-      );
-      setPendingGoogleToken(null);
-      setGoogleCountry('');
-    } finally {
-      setGoogleCountryBusy(false);
-    }
-  };
-
-  // Web: the GIS credential callback. Here the native Google sheet supplies the id_token.
-  const onCredential = async (idToken: string) => {
-    setError('');
-    setPendingGoogleToken(null);
-    setGoogleCountry('');
-    setLoadingMessage('Signing in with Google…');
-    setBusy(true);
-    try {
-      await account.google(idToken);
-      await checkAppState({ withLoading: false });
-    } catch (e) {
-      const apiErr = e as { status?: number; detail?: unknown } | null;
-      const detailCode =
-        apiErr?.detail !== null && typeof apiErr?.detail === 'object'
-          ? (apiErr.detail as Record<string, unknown>)['code']
-          : undefined;
-      if (apiErr?.status === 422 && detailCode === 'country_code_required') {
-        setPendingGoogleToken(idToken);
-      } else {
-        const msg = httpErrorMessage(e as Error | undefined, {
-          fallback: 'Google sign-in failed.',
-        });
-        setError(
-          msg.includes('503')
-            ? 'Google sign-in is not configured on the server.'
-            : msg,
-        );
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onGooglePress = async () => {
-    setError('');
-    let idToken: string | null | undefined;
-    try {
-      await GoogleSignin.hasPlayServices({
-        showPlayServicesUpdateDialog: true,
-      });
-      const response = await GoogleSignin.signIn();
-      if (isCancelledResponse(response)) return;
-      if (!isSuccessResponse(response)) {
-        setError('Google sign-in failed. Please try again.');
-        return;
-      }
-      idToken = response.data.idToken;
-    } catch (e) {
-      const code = (e as { code?: string } | null)?.code;
-      if (
-        code === statusCodes.SIGN_IN_CANCELLED ||
-        code === statusCodes.IN_PROGRESS
-      )
-        return;
-      setError(
-        code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE
-          ? 'Google Play Services is not available on this device.'
-          : 'Google sign-in failed. Please try again.',
-      );
-      return;
-    }
-    if (!idToken) {
-      setError('Google sign-in did not return a token. Please try again.');
-      return;
-    }
-    await onCredential(idToken);
-  };
+  useEffect(() => {
+    let live = true;
+    void rememberedChoice().then(choice => {
+      // Not over a country chosen while this was read.
+      if (!live || !choice || picked.current) return;
+      const start = initialChoice(choice, undefined, guess);
+      setCountry(start.country);
+      setChoosing(start.choosing);
+    });
+    return () => {
+      live = false;
+    };
+  }, [guess]);
 
   const onSubmit = async () => {
-    // Web relies on the `required` attribute to block an empty submit.
-    if (!email.trim() || !password) return;
+    // The password field's Go key can send it again while the first is under way.
+    if (busy) return;
+    const location = country ? locationOf(country) : undefined;
+    if (!location) {
+      setError('Please choose your country.');
+      return;
+    }
+    if (env.LOCAL_SIGNIN && (!email.trim() || !password)) {
+      setError('Give your email and password.');
+      return;
+    }
     setError('');
-    setLoadingMessage('Signing you in…');
     setBusy(true);
+    await rememberChoice(country);
     try {
-      await account.login(email.trim(), password);
-      await checkAppState({ withLoading: false });
-    } catch (e) {
-      setError(
-        httpErrorMessage(e as Error | undefined, {
-          fallback: 'Sign-in failed.',
-          codeMessages: {
-            invalid_credentials: 'Invalid email or password.',
-            too_many_attempts:
-              'Too many sign-in attempts for this email. Wait 15 minutes, then try again.',
-          },
-          statusMessages: { 401: 'Invalid email or password.' },
-        }),
+      await signIn(
+        location,
+        env.LOCAL_SIGNIN ? { email: email.trim(), password } : undefined,
       );
+    } catch (e) {
+      console.warn('[Login] Sign-in failed:', e);
+      setError(signInErrorMessage(e));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <AuthScreen
-      overlay={
-        busy || googleCountryBusy ? (
-          <AuthLoadingOverlay message={loadingMessage} />
-        ) : null
-      }
-    >
+    <AuthScreen>
       <AuthCardHeader
-        title="Sign in"
-        subtitle="Superpower — continue to your pathway"
+        title="Sign in to Superpower"
+        subtitle="Accounts are by invitation. Sign in with the country you were invited from."
       />
+      <View className="gap-4">
+        {choosing ? (
+          <View>
+            <Label nativeID="signin-country" className="mb-1 text-foreground">
+              Country
+            </Label>
+            <CountrySelect
+              testID="signin-country"
+              value={country}
+              onChange={code => {
+                picked.current = true;
+                setCountry(code);
+                setError('');
+              }}
+              disabled={busy}
+            />
+            <Text className="mt-1 text-xs text-muted-foreground">
+              Your country decides where your account is kept, to follow local
+              privacy laws.
+            </Text>
+          </View>
+        ) : (
+          <View className="flex-row flex-wrap items-center justify-center">
+            <Text className="text-center text-sm text-muted-foreground">
+              Signing in from{' '}
+              <Text className="text-foreground">{countryName(country)}</Text>
+              .{' '}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Signed up in another region?"
+              onPress={() => setChoosing(true)}
+            >
+              <Text className="text-sm font-medium text-primary">
+                Signed up in another region?
+              </Text>
+            </Pressable>
+          </View>
+        )}
 
-      {!pendingGoogleToken && (
-        <>
-          <View className="gap-4">
+        {env.LOCAL_SIGNIN ? (
+          <>
             <View>
               <Label nativeID="login-email" className="mb-1 text-foreground">
-                Username (email)
+                Email
               </Label>
               <FormInput
                 testID="login-email"
-                accessibilityLabel="Username (email)"
+                accessibilityLabel="Email"
                 accessibilityLabelledBy="login-email"
                 keyboardType="email-address"
                 autoCapitalize="none"
@@ -211,111 +175,26 @@ export default function Login() {
                 }}
               />
             </View>
-            {error ? (
-              <Text className="text-sm text-error-strong">{error}</Text>
-            ) : null}
-            <Button
-              variant="action"
-              className="w-full"
-              disabled={busy}
-              testID="login-submit"
-              accessibilityLabel="Sign in"
-              onPress={() => {
-                void onSubmit();
-              }}
-            >
-              {busy ? 'Signing in…' : 'Sign in'}
-            </Button>
-          </View>
+          </>
+        ) : null}
 
-          {GOOGLE_SUPPORTED ? (
-            googleClientId ? (
-              <View className="mt-6 items-center gap-2">
-                <Text className="text-xs text-muted-foreground">or</Text>
-                <View className="min-h-[40px] w-full items-center justify-center">
-                  <GoogleButton
-                    disabled={busy}
-                    onPress={() => {
-                      void onGooglePress();
-                    }}
-                  />
-                </View>
-              </View>
-            ) : (
-              <Text className="mt-4 text-center text-xs text-muted-foreground">
-                Google sign-in: set{' '}
-                <Text
-                  className="rounded bg-ghost-strong"
-                  style={{ fontFamily: MONO }}
-                >
-                  {' GOOGLE_CLIENT_ID '}
-                </Text>{' '}
-                in the app env and{' '}
-                <Text
-                  className="rounded bg-ghost-strong"
-                  style={{ fontFamily: MONO }}
-                >
-                  {' GOOGLE_CLIENT_ID '}
-                </Text>{' '}
-                on the API.
-              </Text>
-            )
-          ) : null}
-        </>
-      )}
-
-      {pendingGoogleToken ? (
-        <View className="mt-6 rounded-xl border border-primary/25 bg-primary-medium/10 p-4">
-          <Text className="mb-3 text-sm font-medium text-foreground">
-            One more step
+        {error ? (
+          <Text accessibilityRole="alert" className="text-sm text-error-strong">
+            {error}
           </Text>
-          <Text className="mb-3 text-xs text-muted-foreground">
-            Select your country so we can store your data in the right region.
-          </Text>
-          {error ? (
-            <Text className="mb-3 text-sm text-error">{error}</Text>
-          ) : null}
-          <CountrySelect
-            value={googleCountry}
-            onChange={setGoogleCountry}
-            className="mb-3 text-sm"
-            disabled={googleCountryBusy}
-          />
-          <View className="flex-row gap-2">
-            <Button
-              onPress={() => {
-                void onGoogleCountrySubmit();
-              }}
-              disabled={!googleCountry || googleCountryBusy}
-              accessibilityLabel="Continue"
-              className="flex-1 bg-primary-action text-sm"
-            >
-              {googleCountryBusy ? 'Signing in…' : 'Continue'}
-            </Button>
-            <Button
-              variant="outline"
-              onPress={() => {
-                setPendingGoogleToken(null);
-                setGoogleCountry('');
-                setError('');
-              }}
-              disabled={googleCountryBusy}
-              accessibilityLabel="Cancel"
-              className="text-sm"
-            >
-              Cancel
-            </Button>
-          </View>
-        </View>
-      ) : null}
-
-      <View className="mt-8 flex-row flex-wrap items-center justify-center">
-        <Text className="text-sm text-muted-foreground">New here? </Text>
-        <Link to="/Register" accessibilityLabel="Create an account">
-          <Text className="text-sm font-medium text-primary">
-            Create an account
-          </Text>
-        </Link>
+        ) : null}
+        <Button
+          variant="action"
+          className="w-full"
+          disabled={busy}
+          testID="login-submit"
+          accessibilityLabel="Continue to sign in"
+          onPress={() => {
+            void onSubmit();
+          }}
+        >
+          {busy ? 'Opening sign-in…' : 'Continue to sign in'}
+        </Button>
       </View>
     </AuthScreen>
   );

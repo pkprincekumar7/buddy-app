@@ -114,8 +114,8 @@ export default defineConfig({
     url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: !CI,
     timeout: 120_000,
-    // Shell variables win over .env.local: same-origin API calls (stubbed by page.route)
-    // and a Google button to click (stubGoogle answers its script).
-    env: { VITE_API_URL: '', VITE_GOOGLE_CLIENT_ID: 'test-client-id.apps.example.test' },
+    // Shell variables win over .env.local: same-origin API and /auth/* calls (stubbed by
+    // page.route).
+    env: { VITE_API_URL: '' },
   },
 });

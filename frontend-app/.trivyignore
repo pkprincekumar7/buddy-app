@@ -11,11 +11,6 @@ CVE-2026-14257
 # jest) — not included in the APK or IPA bundle. Remove once braces publishes a fix.
 CVE-2026-93687
 
-# CVE-2026-85393 / GHSA-86w9-cpqp-85rv: node-forge <=1.4.0 RSA PKCS#1 v1.5 signature
-# verification — no fixed release exists. Only via @expo/cli (developer CLI / code-signing
-# helper) — not bundled into the app. Remove once node-forge publishes a fix.
-CVE-2026-85393
-
 # CVE-2023-54404 / GHSA-mrhx-c7xc-m3w5: zod <4.6.6 DoS via unbounded array validation.
 # Only via @expo/cli (pinned to zod 3, so the 4.x fix can't be forced) and
 # eslint-plugin-react-hooks: developer tooling, not bundled into the APK or IPA.

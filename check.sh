@@ -73,7 +73,7 @@ group_info() {
     app)          echo "frontend-app: eslint, prettier, typecheck, jest and its coverage floor" ;;
     backend-test) echo "pytest + coverage for common, tools and each service (compose mongo and valkey)" ;;
     playwright)   echo "the web app's browser tests and their coverage floor" ;;
-    scripts)      echo "edge functions, deploy/drift/smoke script tests, scheduler, shellcheck, actionlint, sync checks" ;;
+    scripts)      echo "edge functions, deploy/drift/smoke script tests, scheduler, skill paths, shellcheck, actionlint, sync checks" ;;
     security)     echo "bandit, pip-audit, npm/yarn audit, retire.js, gitleaks, semgrep, hadolint, checkov, zizmor, trivy fs/config" ;;
     images)       echo "each service image built, then trivy, SBOM and dockle (Docker)" ;;
     api)          echo "each service's OpenAPI spec up to date, spectral" ;;
@@ -321,7 +321,7 @@ PYTEST="$(_tool pytest)"
 # The services in the tree (backend/tools/services.py): several groups go over each one.
 SERVICES=()
 read -ra SERVICES <<< "$("$VENV_BIN/python" "$BACKEND/tools/services.py" 2>/dev/null | tr '\n' ' ')"
-# For the scanners: "auth/ users/ …" relative to backend/, and the same under $BACKEND.
+# For the scanners: "users/ children/ …" relative to backend/, and the same under $BACKEND.
 SERVICE_DIRS="${SERVICES[*]+${SERVICES[*]/%//}}"
 SERVICE_PATHS="${SERVICES[*]+${SERVICES[*]/#/$BACKEND/}}"
 
@@ -350,7 +350,7 @@ for svc in ${SERVICES[@]+"${SERVICES[@]}"}; do
       bash -c "cd '$BACKEND' && '$MYPY' '$svc/'"
 done
 
-# Service import boundaries (docs/auth-users-split.md, section 2), generated from the
+# Service import boundaries (docs/backend-design.md, section 2), generated from the
 # services in the tree.
 run "import-linter (service boundaries)" \
     bash -c "cd '$BACKEND' && '$VENV_BIN/python' tools/import_contracts.py"
@@ -371,7 +371,7 @@ group_frontend() {
 # ── frontend lint ─────────────────────────────────────────────────────────────
 echo -e "\n${BOLD}════ FRONTEND LINT ════${RESET}"
 
-# Both apps' typed API files, generated from backend/openapi/*.json (build plan 7.1).
+# Both apps' typed API files, generated from backend/openapi/*.json.
 run "API clients in sync (backend/openapi)" \
     node "$ROOT/scripts/sync-api-clients.mjs" --check
 
@@ -555,17 +555,28 @@ group_scripts() {
 # CLIs, the scheduler, and the checks that generated or listed copies are in sync.
 echo -e "\n${BOLD}════ SCRIPTS, EDGE AND SCHEDULER ════${RESET}"
 
-# Renders the .tpl through real `terraform apply` (not a hand-rolled reimplementation
-# of HCL's templatefile() syntax), so this exercises exactly what gets deployed.
-# Uses Node's built-in test runner — no new dependency. Self-skips with a clear
-# message if terraform isn't on PATH, rather than failing the whole run.
+# The two Lambda@Edge functions. Each renders its .tpl through real `terraform apply`
+# (functions/render-template.js, not a hand-rolled reimplementation of HCL's
+# templatefile() syntax), so this exercises exactly what gets deployed. Uses Node's
+# built-in test runner — no new dependency. Without terraform on PATH they skip with a
+# clear message locally, and fail on CI or with REQUIRE_TERRAFORM=1.
 run "jwt-validator-lambda unit tests (infra-live-edge)" \
     node --test "$ROOT/infra-live-edge/functions/jwt-validator-lambda.test.js"
+run "token-handler-lambda unit tests (infra-live-edge)" \
+    node --test "$ROOT/infra-live-edge/functions/token-handler-lambda.test.js"
+# Its stand-in for the local stack's mode 2 (docs/cognito-auth-plan.md 6.3): the same
+# template, filled in by local/token-handler/server.js and checked against Terraform's render.
+run "token handler stand-in unit tests (local/token-handler)" \
+    node --test "$ROOT/local/token-handler/server.test.js"
 
 # The default behaviour's SPA fallback (CloudFront Function, EDGE-03). Plain
 # Node — no terraform needed.
 run "spa-rewrite CloudFront Function unit tests (infra-live-edge)" \
     node --test "$ROOT/infra-live-edge/functions/spa-rewrite.test.js"
+
+# The backend's API health canary (OBS-01 fix 8), with Synthetics and SSM faked.
+run "API health canary unit tests (infra-live-backend)" \
+    node --test "$ROOT/infra-live-backend/canary/api_health.test.js"
 
 # Shared helpers of the deploy / restart / promote backend workflows, against a
 # fake aws CLI (no AWS access needed).
@@ -578,6 +589,9 @@ run "fill-service-secrets.sh tests (scripts)" \
 # The service-token key pairs made outside Terraform (SEC-01), against a fake aws CLI.
 run "service-token-keys.sh tests (scripts)" \
     bash "$ROOT/scripts/service-token-keys.test.sh"
+# The scheduler's GitHub token, written outside Terraform (SEC-01), against a fake aws CLI.
+run "scheduler-pat.sh tests (scripts)" \
+    bash "$ROOT/scripts/scheduler-pat.test.sh"
 # terraform-live-backend's retry when Valkey's zone was full, against a fake aws and terraform.
 run "valkey-capacity.sh tests (scripts)" \
     bash "$ROOT/scripts/valkey-capacity.test.sh"
@@ -585,6 +599,9 @@ run "smoke.sh tests (scripts)" \
     bash "$ROOT/scripts/smoke.test.sh"
 run "drift.sh tests (scripts)" \
     bash "$ROOT/scripts/drift.test.sh"
+# The user pools the mobile build workflows build into the app (Cognito 2d), against a fake aws CLI.
+run "mobile-pools.sh tests (scripts)" \
+    bash "$ROOT/scripts/mobile-pools.test.sh"
 # The frontend deploy's S3 sync, invalidation and asset pruning (CI-07), against a fake aws CLI.
 run "frontend-publish.sh tests (scripts)" \
     bash "$ROOT/scripts/frontend-publish.test.sh"
@@ -594,13 +611,27 @@ run "frontend releases tests (scripts)" \
 # The reusable workflows' input checks (SEC-07): environment, action, regions.
 run "workflow-inputs.sh tests (scripts)" \
     bash "$ROOT/scripts/workflow-inputs.test.sh"
+# The Cognito triggers (docs/cognito-auth-plan.md 4.11, 5.3), standard library only: no AWS.
+run "Cognito Pre sign-up trigger tests (modules/cognito)" \
+    "$VENV_BIN/python" "$ROOT/modules/cognito/functions/test_pre_signup.py"
+run "Cognito Pre token generation trigger tests (modules/cognito)" \
+    "$VENV_BIN/python" "$ROOT/modules/cognito/functions/test_pre_token.py"
 # The scheduler's GitHub dispatcher (SCH-01), standard library only: no AWS or GitHub.
 run "scheduler dispatcher tests (infra-live-scheduler)" \
     "$VENV_BIN/python" "$ROOT/infra-live-scheduler/lambda/test_dispatcher.py"
+# The edge stack's daily log-retention sweeper (OBS-01 fix 7), standard library only: no AWS.
+run "log-retention sweeper tests (infra-live-edge)" \
+    "$VENV_BIN/python" "$ROOT/infra-live-edge/lambda/test_log_retention.py"
 # The service names listed in those workflows' `service` input descriptions
 # must match services.tf (they're the help text people pick names from).
 run "service lists match services.tf (scripts)" \
     bash "$ROOT/scripts/check-service-lists.sh"
+# Every repo path and workflow a Claude skill (.claude/skills/) names still exists, and the
+# checker's own tests (standard library only).
+run "check-skill-paths tests (scripts)" \
+    bash "$ROOT/scripts/check-skill-paths.test.sh"
+run "skill paths exist (.claude/skills)" \
+    "$VENV_BIN/python" "$ROOT/scripts/check-skill-paths.py"
 # Every tracked shell script, this one included, as CI checks them: a new one needs no list.
 SHELLCHECK=""
 if require_tool shellcheck SHELLCHECK "brew install shellcheck"; then
@@ -614,7 +645,8 @@ if require_tool actionlint ACTIONLINT "brew install actionlint"; then
       bash -c "cd '$ROOT' && '$ACTIONLINT'"
 fi
 
-# shared/routing.json → generated backend/common/regions_data.py, backend/auth/countries_data.py
+# shared/routing.json → generated backend/common/regions_data.py,
+# backend/users/app/countries_data.py
 # and the frontends' countries.ts / locationHint.ts. Fails if a generated copy is stale.
 run "routing data in sync (shared/routing.json)" \
     node "$ROOT/scripts/sync-routing.mjs" --check
@@ -668,8 +700,6 @@ sys.exit(1 if bad else 0)
 # Ignored (no fixed release exists; remove once one ships):
 #   1240992 (GHSA-vfj7-8cjw-p6xm) — braces <=3.0.3 DoS; only via build/test tooling
 #     (tailwindcss, @react-native-community/cli, jest), not in the APK/IPA bundle.
-#   1240912 (GHSA-86w9-cpqp-85rv) — node-forge <=1.4.0 RSA signature verification;
-#     only via @expo/cli (dev CLI), not bundled into the app.
 #   1247710 (GHSA-fc5q-39xc-vjpf) — picomatch <=4.0.7 ReDoS; only via build/test
 #     tooling (@expo/cli, metro, jest, tailwindcss), not in the APK/IPA bundle.
 # Ignored (fix needs a major upgrade the dev tools don't support yet):
@@ -691,7 +721,7 @@ sys.exit(1 if bad else 0)
 run "yarn audit (frontend-app)" \
     bash -c "cd '$FRONTEND_APP' && yarn audit --json 2>/dev/null | python3 -c \"
 import json,sys
-IGNORED_IDS={1124334,1240992,1240912,1243066,1247710,1253785,1254456,1254538}
+IGNORED_IDS={1124334,1240992,1243066,1247710,1253785,1254456,1254538}
 high=0
 for line in sys.stdin:
     line=line.strip()
@@ -759,7 +789,7 @@ if require_tool trivy TRIVY "brew install aquasecurity/trivy/trivy"; then
       bash -c "cd '$ROOT' && '$TRIVY' fs --format cyclonedx --output '$ROOT/sbom-frontend.cyclonedx.json' '$FRONTEND/' \
         && echo 'Frontend SBOM → sbom-frontend.cyclonedx.json'"
 
-  # --ignorefile: CVEs with no fix or no forceable one (brace-expansion, braces, node-forge,
+  # --ignorefile: CVEs with no fix or no forceable one (brace-expansion, braces,
   # picomatch, zod via @expo/cli, plist via xcode, domutils via react-native-svg's unused css
   # module), none in the APK or IPA; frontend-app/.trivyignore
   # has the rationale, and the yarn audit IGNORED_IDS list above the same exceptions.
@@ -780,6 +810,8 @@ if require_tool trivy TRIVY "brew install aquasecurity/trivy/trivy"; then
       bash -c "cd '$ROOT' && '$TRIVY' config '$ROOT/infra-live-edge/terraform' --exit-code 1 --severity HIGH,CRITICAL"
   run "trivy config (infra-live-frontend)" \
       bash -c "cd '$ROOT' && '$TRIVY' config '$ROOT/infra-live-frontend/terraform' --exit-code 1 --severity HIGH,CRITICAL"
+  run "trivy config (infra-live-identity)" \
+      bash -c "cd '$ROOT' && '$TRIVY' config '$ROOT/infra-live-identity/terraform' --exit-code 1 --severity HIGH,CRITICAL"
   run "trivy config (infra-live-scheduler)" \
       bash -c "cd '$ROOT' && '$TRIVY' config '$ROOT/infra-live-scheduler/terraform' --exit-code 1 --severity HIGH,CRITICAL"
   run "trivy config (modules)" \
@@ -897,7 +929,7 @@ if require_tool terraform TERRAFORM "brew install terraform"; then
         bash -c "cd '$d' && '$TERRAFORM' init -backend=false -input=false >/dev/null && '$TERRAFORM' validate -no-color"
   done
   # Mock AWS provider — no credentials, nothing created (TF-01).
-  for d in "$ROOT"/modules/*/ "$ROOT/infra-live-backend/terraform/" "$ROOT/infra-live-edge/terraform/" "$ROOT/infra-live-frontend/terraform/" "$ROOT/infra-live-scheduler/terraform/"; do
+  for d in "$ROOT"/modules/*/ "$ROOT/infra-live-backend/terraform/" "$ROOT/infra-live-edge/terraform/" "$ROOT/infra-live-frontend/terraform/" "$ROOT/infra-live-identity/terraform/" "$ROOT/infra-live-scheduler/terraform/"; do
     name="${d#"$ROOT/"}"
     run "terraform test (${name%/})" \
         bash -c "cd '$d' && '$TERRAFORM' init -backend=false -input=false >/dev/null && '$TERRAFORM' test"
@@ -906,7 +938,10 @@ if require_tool terraform TERRAFORM "brew install terraform"; then
   # breaks one environment fails here, not at its next apply.
   for d in "$ROOT"/infra-live-*/terraform/; do
     name="${d#"$ROOT/"}"
-    for env in dev sbx stg prod; do
+    envs="dev sbx stg prod"
+    # The identity stack also has local, the local stack's pools (docs/cognito-auth-plan.md 6.3).
+    [ "$name" = infra-live-identity/terraform/ ] && envs="local $envs"
+    for env in $envs; do
       # The scheduler has no prod (SEC-03): prod is never scheduled.
       [ "$env" = prod ] && [ "$name" = infra-live-scheduler/terraform/ ] && continue
       run "terraform test (${name%/}, $env)" \
@@ -927,6 +962,8 @@ if require_tool tflint TFLINT "brew install terraform-linters/tap/tflint"; then
       bash -c "'$TFLINT' --chdir='$ROOT/infra-live-edge/terraform' --config='$TFLINT_CONFIG'"
   run "tflint (infra-live-frontend)" \
       bash -c "'$TFLINT' --chdir='$ROOT/infra-live-frontend/terraform' --config='$TFLINT_CONFIG'"
+  run "tflint (infra-live-identity)" \
+      bash -c "'$TFLINT' --chdir='$ROOT/infra-live-identity/terraform' --config='$TFLINT_CONFIG'"
   run "tflint (infra-live-scheduler)" \
       bash -c "'$TFLINT' --chdir='$ROOT/infra-live-scheduler/terraform' --config='$TFLINT_CONFIG'"
   for m in "$ROOT"/modules/*/; do
@@ -937,7 +974,7 @@ fi
 }
 
 group_e2e() {
-# ── end to end on the local stack (build plan 6.1, 6.2) ───────────────────────
+# ── end to end on the local stack ───────────────────────
 # Off by default: they need the compose stack in test mode and Moto up
 # (`docker compose --env-file .env --env-file .env.test up -d`; scripts/e2e refuses a stack on
 # Atlas or a real bucket, docs/getting-started.md), make LLM calls with the keys in .env

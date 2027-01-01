@@ -1,4 +1,4 @@
-"""The two growth-area prompts and their schemas (docs/auth-users-split.md, 8).
+"""The two growth-area prompts and their schemas (docs/backend-design.md, 8).
 
 Ported from the web app (`lib/growthQuestionsPrompt.ts` and `buildGrowthAreaRecommendationsPrompt`
 in `lib/prompts.ts`), built by the server from grow's own data and copies:

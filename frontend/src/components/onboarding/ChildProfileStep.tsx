@@ -250,7 +250,7 @@ export default function ChildProfileStep({
     // Reset input so the same file can be re-selected if needed
     e.target.value = '';
     if (!file) return;
-    // Children refuses anything else when the photo is saved (build plan 7.4).
+    // Children refuses anything else when the photo is saved.
     const problem = avatarProblem(file.type, file.size);
     setErrors((current) => ({ ...current, avatarId: problem ?? undefined }));
     if (problem) return;

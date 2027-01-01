@@ -1,4 +1,4 @@
-"""`release.observations`: one document per child (docs/auth-users-split.md, 12.1).
+"""`release.observations`: one document per child (docs/backend-design.md, 12.1).
 
 `_id` is the child id, so the unique `{location, _id}` index (the future shard key, 14)
 allows one per child. No document means `not_started`. `items` are written by release's job

@@ -20,6 +20,7 @@ import {
 import { fillTemplate } from '@/lib/growthAreaData';
 import { useUnmountSignal } from '@/hooks/useUnmountSignal';
 import RecentMoods from '@/components/observations/RecentMoods';
+import AiNotice from '@/components/shared/AiNotice';
 
 /**
  * Multiplies a design-time pixel value by `--obs-type-scale` — 1 on phones, 1.2
@@ -311,7 +312,7 @@ export default function Observations() {
   const [started, setStarted] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   // Release generates the patterns from its own copies of the onboarding answers and
-  // the growth areas, and validates them on the server (build plan 7.7).
+  // the growth areas, and validates them on the server.
   const [isGenerating, setIsGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   // The first read failing is not a failed generation: its retry re-reads, so it
@@ -785,6 +786,9 @@ export default function Observations() {
                         gap: 14,
                       }}
                     >
+                      {childId && (
+                        <AiNotice childId={childId} section="observations" item={obs.id} />
+                      )}
                       <div
                         style={{
                           display: 'flex',

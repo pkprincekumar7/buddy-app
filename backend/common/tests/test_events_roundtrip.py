@@ -1,4 +1,4 @@
-"""The build plan's 1.2 check, end to end: MongoDB outbox → relay → SNS → SQS → consumer.
+"""Events end to end: MongoDB outbox → relay → SNS → SQS → consumer.
 
 Runs against in-process Moto (the same topology scripts/local-aws-setup.py creates) and a
 real MongoDB replica set:
@@ -256,7 +256,7 @@ def test_the_queues_have_a_dlq_and_a_policy(aws):
     assert json.loads(attrs["RedrivePolicy"])["maxReceiveCount"] in (5, "5")
     sources = json.loads(attrs["Policy"])["Statement"][0]["Condition"]["ArnEquals"]["aws:SourceArn"]
     assert sorted(sources) == sorted(
-        layout["topics"][p] for p in ("auth", "children", "discover", "onboarding")
+        layout["topics"][p] for p in ("children", "discover", "onboarding", "users")
     )
     # Safe to re-run, as scripts/local-aws-setup.py does.
     assert topology.apply_local(sns, sqs, PREFIX) == layout

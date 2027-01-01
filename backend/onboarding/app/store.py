@@ -1,4 +1,4 @@
-"""`onboarding.conversations`: one finished conversation per child (docs/auth-users-split.md, 12.1).
+"""`onboarding.conversations`: one finished conversation per child (docs/backend-design.md, 12.1).
 
 `_id` is the child id, so the unique `{location, _id}` index (the future shard key, 14)
 also allows only one conversation per child. The document exists only once the chat is
@@ -23,7 +23,7 @@ from common.models import ANSWER_FIELDS
 CONVERSATIONS = "conversations"
 SCHEMA_VERSION = 1
 
-# The API's limits (docs/auth-users-split-api.md, PUT …/onboarding).
+# The API's limits (docs/api.md, onboarding).
 LIST_FIELDS: tuple[str, ...] = ("strengths", "hobbies")
 TEXT_FIELDS: tuple[str, ...] = tuple(f for f in ANSWER_FIELDS if f not in LIST_FIELDS)
 LIST_MAX_ITEMS = 20

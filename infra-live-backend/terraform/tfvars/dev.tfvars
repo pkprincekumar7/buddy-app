@@ -2,7 +2,7 @@
 
 # app_name, domain_name, hosted_zone_id, acm_certificate_arn,
 # assets_bucket_name, subdomain_internal, cookie_domain,
-# openai_model, anthropic_model, gemini_model
+# openai_model, anthropic_model
 # are supplied via GitHub Actions (TF_VAR_*) — no defaults set for these in variables.tf.
 
 # Networking
@@ -22,12 +22,11 @@ elasticache_node_type     = "cache.t4g.micro"
 elasticache_replica_count = 0
 elasticache_multi_az      = false
 
-# ECS — every runtime (9 services, 8 workers, the collector) at Fargate's
+# ECS — every runtime (8 services, 7 workers, the collector) at Fargate's
 # smallest size (0.25 vCPU / 512 MiB) × 1: a few testers, one process per task
-# (docs/auth-users-split.md, 15.3).
+# (docs/backend-design.md, 15.3).
 runtime_sizes = {
   "http"              = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
-  "auth"              = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
   "worker"            = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
   "generating-worker" = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
   "collector"         = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 1 }
@@ -41,9 +40,11 @@ llm_hourly_limit    = 50
 enable_execute_command = true
 
 # Observability — dev: minimal retention, no alarms, no dashboard, no email alerts
-log_retention_days         = 7
-enable_basic_alarms        = false
-enable_all_alarms          = false
+log_retention_days  = 7
+enable_basic_alarms = false
+enable_all_alarms   = false
+# API health canary per region (OBS-01 fix 8, canary.tf): ~$10.50 a month per region.
+enable_api_canary          = false
 enable_dashboard           = false
 xray_default_sampling_rate = 0.05
 enable_ops_email           = false
@@ -56,9 +57,13 @@ enable_cloudtrail = false
 # enable_cloudtrail above (see enable_alb_access_logs's own description)
 enable_alb_access_logs = false
 
+# VPC flow logs (L10) and ECR enhanced scanning (L19) — prod only.
+enable_vpc_flow_logs         = false
+enable_ecr_enhanced_scanning = false
+
 # Container Insights — off. Only a few testers use this environment, and
 # autoscaling, alarms and the dashboard use the free AWS/ECS metrics, so it
-# would only add ~$34/month of task-level metrics nobody reads.
+# would only add ~$139/month of task-level metrics nobody reads.
 enable_container_insights = false
 
 # Accounts promote-live-backend copies this environment's images to: sbx's and stg's (one AWS

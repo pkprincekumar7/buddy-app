@@ -22,15 +22,17 @@ from pymongo import AsyncMongoClient
 
 from children.app.intros import ensure_child_intros
 from children.app.kids import ensure_kid_activity
+from children.app.reports import ensure_ai_reports
 from children.app.store import ensure_children
+from children.app.withdrawals import ensure_consent_withdrawals
 from common import upload_tracking
-from common.authz import Authorizer, AuthzConfig
+from common.cognito import CognitoAuthorizer, CognitoConfig
+from common.dependencies import start_dependency_probe, stop_dependency_probe
 from common.events.store import Db, ensure_outbox, ensure_tombstones
 from common.index_builds import Outcome, prepare_database, stop_index_build
 from common.internal_client import (
     InternalClient,
     ServiceTokenVerifier,
-    authz_fill,
     public_keys_from_env,
 )
 from common.limiter import RateLimits
@@ -53,7 +55,7 @@ class ChildrenSettings(ServiceSettings):
 class Runtime:
     settings: ChildrenSettings
     client: AsyncMongoClient[dict[str, Any]]
-    authorizer: Authorizer
+    authorizer: CognitoAuthorizer
     verifier: ServiceTokenVerifier
     internal: InternalClient
     limits: RateLimits
@@ -68,6 +70,9 @@ class Runtime:
 
     # The background index build this task started, if any (prepare).
     index_build: asyncio.Task[Outcome] | None = None
+    # The background Mongo and Valkey probe this task started (common.dependencies,
+    # OBS-01): logs each one it can't reach, apart from /health.
+    dependency_probe: asyncio.Task[None] | None = None
 
     @property
     def db(self) -> Db:
@@ -86,15 +91,13 @@ class Runtime:
         return cls(
             settings=settings,
             client=settings.mongo_client(),
-            authorizer=Authorizer(
-                AuthzConfig.from_env(environ), cache=cache, fill=authz_fill(internal)
-            ),
+            authorizer=CognitoAuthorizer(CognitoConfig.from_env(environ)),
             verifier=ServiceTokenVerifier(
                 SERVICE, public_keys_from_env(environ.get("INTERNAL_PUBLIC_KEYS", ""))
             ),
             internal=internal,
             # The limiter's keys are prefixed with the service name: its Valkey user may
-            # write only LIMITS:LIMITER/children/* (build plan 2.3).
+            # write only LIMITS:LIMITER/children/*.
             limits=RateLimits(
                 settings.redis_url,
                 prefix=SERVICE,
@@ -119,6 +122,8 @@ class Runtime:
             await ensure_children(db)
             await ensure_kid_activity(db)
             await ensure_child_intros(db)
+            await ensure_ai_reports(db)
+            await ensure_consent_withdrawals(db)
             await upload_tracking.ensure_pending_uploads(db)
             await ensure_outbox(db)
             await ensure_tombstones(db)
@@ -126,8 +131,12 @@ class Runtime:
         self.index_build = await prepare_database(
             self.db, ensure, service=SERVICE, release=self.settings.release
         )
+        self.dependency_probe = start_dependency_probe(
+            service=SERVICE, mongo=self.client, valkey=self.cache
+        )
 
     async def aclose(self) -> None:
+        stop_dependency_probe(self.dependency_probe)
         stop_index_build(self.index_build)
         await self.internal.aclose()
         await self.client.close()

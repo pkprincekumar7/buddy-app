@@ -1,4 +1,4 @@
-"""Topics, queues and subscriptions, derived from the catalogue (docs/auth-users-split.md, 7.2).
+"""Topics, queues and subscriptions, derived from the catalogue (docs/backend-design.md, 7.2).
 
 - One topic per producing service: `{prefix}-{service}-events`.
 - One queue per consuming service, `{prefix}-{service}-events`, with a DLQ after 5 receives.
@@ -6,7 +6,7 @@
   consumer takes from that topic, raw delivery off; the queue policy accepts messages only
   from those topics.
 
-`plan()` is the shape modules/events (build plan 2.4) builds; `apply_local()` creates it in
+`plan()` is the shape modules/events builds; `apply_local()` creates it in
 local Moto (scripts/local-aws-setup.py).
 
     python -m common.events.topology --prefix superpower-dev    print the plan as JSON

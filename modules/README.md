@@ -6,10 +6,12 @@ declare provider *requirements* only, never `provider` blocks.
 
 | Module | What it creates | Used by |
 |---|---|---|
-| [`network`](network) | VPC, 3 public `/24` + 3 private `/20` subnets (from the region's `/16`, NET-01), IGW, NAT Gateways (`nat_gateway_count`), route tables, S3 gateway endpoint, interface endpoints (stg/prod) and their security group | `infra-live-backend` |
+| [`network`](network) | VPC, 3 public `/24` + 3 private `/20` subnets (from the region's `/16`, NET-01), IGW, NAT Gateways (`nat_gateway_count`), route tables, S3 gateway endpoint, interface endpoints (stg/prod, `monitoring` included) and their security group, and optionally VPC flow logs to S3 as Parquet (`flow_logs_s3_arn`, prod) | `infra-live-backend` |
 | [`ecs-service`](ecs-service) | One Fargate service: task definition (main container + optional ADOT sidecar), service, autoscaling target, target-tracking and step-scaling policies, step alarms, sustained and immediate saturation alarms; optionally a second, internal port and Cloud Map registration (`internal_port`, `service_discovery`) | `infra-live-backend`, in `ecs.tf`, once per runtime listed in `services.tf` (`module.service["<runtime>"]`) |
 | [`alb`](alb) | ALB, one target group per HTTP service, listener rules from `targets` (path-routed rules, at most one catch-all) or from `routes` (several per service, as in `shared/service-routes.json`), with a fixed 404 at priority 50000 when there's no catch-all; every rule requires `X-Origin-Verify`; HTTPS listener (default 403), ALB security group (CloudFront prefix list only) | `infra-live-backend` |
 | [`redis`](redis) | ElastiCache Valkey replication group (engine version is a variable, default `8.0`), subnet group, parameter group (family derived from the version), security group + ingress from the given clients; clients sign in with one shared `auth_token` or as one IAM-authenticated RBAC user per service (`rbac_services`) | `infra-live-backend` |
+| [`alerts-topic`](alerts-topic) | One SNS topic for operational alarms, encrypted with its own customer-managed KMS key (alias `alias/<name>`) whose policy lets this account's CloudWatch alarms use it (L11); other publishers get the key through IAM (`key_arn`) | `infra-live-backend` (`cloudwatch.tf`), `infra-live-edge` (`alarms.tf`, us-east-1), `infra-live-scheduler` (`alarms.tf`) |
+| [`cognito`](cognito) | One location's Amazon Cognito user pool (invite-only, email username, the permanent `custom:uid` attribute, 15+ character passwords), its managed login v2 domain with its Route 53 alias, an optional Google identity provider, the app clients (`web` with a secret, `mobile`, `local`) and their managed login branding. The two triggers' code (`functions/pre_signup.py`, `functions/pre_token.py`, with their tests) is here too; the stack deploys them | `infra-live-identity` (`main.tf`, once per location of the region) |
 | [`events`](events) | Events between services, from `backend/common/events/catalogue.json`: one SNS topic per producing service (customer-managed KMS key), one SQS queue + DLQ per consumer (SSE-SQS), filtered subscriptions with raw delivery off, queue policies allowing only the subscribed topics, DLQ-depth and oldest-message alarms; `services` limits it to the services a stack deploys | `infra-live-backend` (`events.tf`, for `local.split_services`) |
 
 Resource **names** (AWS names and `Name` tags) are the same as before the refactor. Only the
@@ -76,3 +78,9 @@ and `trivy config` on `modules/` in the Security Scan; `./check.sh` runs them al
 - **One-off settings stay in the root.** Things only one caller needs, such as the API's
   environment variables or the worker's queue-depth scaling, are passed in rather than hard-coded
   in a module.
+- **The Claude skills name modules.** `diagnose-incident` sends people to the alarms defined in
+  `modules/events` and `modules/ecs-service` (each with an `alarm_description`), and
+  `add-backend-service` cites this README. Renaming or removing a module, or this file, fails
+  `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI), so fix the skills in the same
+  change. The check doesn't notice alarms moving into another module: when they do, search
+  `.claude/skills/` by hand.

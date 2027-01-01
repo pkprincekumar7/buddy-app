@@ -1,4 +1,5 @@
-# AUTH-06: mid-use, a refresh the auth service refuses ends the session: sign in again.
+# AUTH-06: mid-use, a refresh the sign-in refuses (the refresh token revoked) ends the session:
+# sign in again.
 appId: com.superpowerapp
 ---
 - runFlow:
@@ -20,7 +21,7 @@ appId: com.superpowerapp
       ACTION: fail
       ROUTE: POST /auth/refresh
       STATUS: '401'
-      DETAIL: 'Not authenticated'
+      DETAIL: '{"code":"invalid_credentials","msg":"Wrong email or password"}'
 - tapOn:
     id: circle-release
 - extendedWaitUntil:

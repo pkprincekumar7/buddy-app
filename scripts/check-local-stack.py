@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that the local stack can do what the new services rely on (build plan 0.3).
+"""Check that the local stack can do what the new services rely on.
 
 Run with the backend venv once the stack is up:
 

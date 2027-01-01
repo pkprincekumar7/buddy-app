@@ -37,8 +37,32 @@ jest
 // Mock react-native-config so env vars resolve to empty strings in tests
 jest.mock('react-native-config', () => ({
   default: {},
-  GOOGLE_CLIENT_ID: '',
   API_URL: '',
+  // One location's pool, so the managed-login session can be set up (api/session.ts).
+  USER_POOLS: 'in,ap-south-1_test,test-client,auth-in.example.test',
+}));
+
+// Amplify Auth (api/session.ts): no native browser or Cognito under Jest. Each test sets what
+// the calls answer.
+jest.mock('aws-amplify', () => ({ Amplify: { configure: jest.fn() } }));
+jest.mock('aws-amplify/auth', () => ({
+  fetchAuthSession: jest.fn().mockResolvedValue({}),
+  signInWithRedirect: jest.fn().mockResolvedValue(undefined),
+  signOut: jest.fn().mockResolvedValue(undefined),
+}));
+// The browser session sign-in and the passkey page open in (api/session.ts's openPasskeyPage).
+const mockOpenAuthSessionAsync = jest.fn().mockResolvedValue(null);
+jest.mock('@aws-amplify/react-native', () => ({
+  loadAmplifyWebBrowser: () => ({
+    openAuthSessionAsync: mockOpenAuthSessionAsync,
+  }),
+}));
+jest.mock('aws-amplify/auth/cognito', () => ({
+  cognitoUserPoolsTokenProvider: {
+    setAuthConfig: jest.fn(),
+    setKeyValueStorage: jest.fn(),
+    tokenOrchestrator: { clearTokens: jest.fn().mockResolvedValue(undefined) },
+  },
 }));
 
 // Mock AsyncStorage (no official jest mock shipped in this version)
@@ -180,6 +204,22 @@ jest.mock('expo', () => ({ useEventListener: jest.fn(), useEvent: jest.fn() }));
 
 jest.mock('expo-font', () => ({ useFonts: () => [true, null] }));
 
+// The data export's file and share sheet (components/account/DataSection.tsx): no native
+// module under Jest. exportFile.test.ts replaces the file system with one that records files.
+jest.mock('expo-file-system', () => ({
+  Paths: { cache: { uri: 'file:///cache', list: () => [] } },
+  File: jest.fn().mockImplementation((_dir: string, name: string) => ({
+    uri: `file:///cache/${name}`,
+    exists: false,
+    create: jest.fn(),
+    write: jest.fn(),
+    delete: jest.fn(),
+  })),
+}));
+jest.mock('expo-sharing', () => ({
+  shareAsync: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock('expo-image-picker', () => ({
   UIImagePickerPreferredAssetRepresentationMode: { Compatible: 'compatible' },
   launchImageLibraryAsync: jest
@@ -213,15 +253,4 @@ jest.mock('@mhpdev/react-native-speech', () => ({
     onFinish: jest.fn(() => ({ remove: jest.fn() })),
     onStopped: jest.fn(() => ({ remove: jest.fn() })),
   },
-}));
-
-jest.mock('@react-native-google-signin/google-signin', () => ({
-  GoogleSignin: {
-    configure: jest.fn(),
-    hasPlayServices: jest.fn().mockResolvedValue(true),
-    signIn: jest.fn(),
-    signOut: jest.fn().mockResolvedValue(undefined),
-  },
-  statusCodes: {},
-  isSuccessResponse: jest.fn(() => false),
 }));

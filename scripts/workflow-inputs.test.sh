@@ -28,6 +28,17 @@ refuses "a path in the environment" check_environment "../prod"
 refuses "an environment with a newline" check_environment $'dev\nprod'
 refuses "an empty environment" check_environment ""
 
+for env in local dev sbx stg prod; do accepts "identity environment $env" check_identity_environment "$env"; done
+refuses "an unknown identity environment" check_identity_environment qa
+refuses "a path in the identity environment" check_identity_environment "../local"
+for action in plan apply drift; do accepts "identity action $action" check_identity_action "$action"; done
+refuses "an identity destroy" check_identity_action destroy
+refuses "an identity plan-destroy" check_identity_action plan-destroy
+accepts "local in ap-south-1" check_identity_regions local '["ap-south-1"]'
+refuses "local in another region" check_identity_regions local '["eu-west-1"]'
+refuses "local in more than one region" check_identity_regions local '["ap-south-1","eu-west-1"]'
+accepts "dev in every region" check_identity_regions dev '["ap-south-1","eu-west-1","us-east-1"]'
+
 for env in dev sbx stg; do accepts "deploy to $env" check_deploy_environment "$env"; done
 refuses "a direct deploy to prod" check_deploy_environment prod
 refuses "a deploy to an unknown environment" check_deploy_environment qa
@@ -43,6 +54,18 @@ refuses "shell in a SHA" check_optional_sha '$(id)'
 for action in plan apply plan-destroy destroy drift; do accepts "action $action" check_action "$action"; done
 refuses "an unknown action" check_action import
 refuses "shell in the action" check_action 'plan; id'
+
+accepts "destroy dev without a confirmation" check_destroy_confirmation destroy dev ""
+accepts "destroy stg without a confirmation" check_destroy_confirmation destroy stg ""
+accepts "plan-destroy prod without a confirmation" check_destroy_confirmation plan-destroy prod ""
+accepts "apply prod without a confirmation" check_destroy_confirmation apply prod ""
+accepts "destroy prod, confirmed" check_destroy_confirmation destroy prod "destroy prod"
+refuses "destroy prod, not confirmed" check_destroy_confirmation destroy prod ""
+refuses "destroy prod, confirmed with the name only" check_destroy_confirmation destroy prod prod
+refuses "destroy prod, confirmed in other case" check_destroy_confirmation destroy prod "Destroy prod"
+refuses "destroy prod, confirmed with extra spaces" check_destroy_confirmation destroy prod "destroy prod "
+check "the prod destroy refusal says what to type" "$(check_destroy_confirmation destroy prod "" 2>&1 || true)" \
+  "::error::a prod destroy takes the live site down and deletes its secrets: type 'destroy prod' in the confirm input to run it."
 
 accepts "a supported region" check_region eu-west-1
 refuses "an unsupported region" check_region us-west-2
@@ -70,6 +93,20 @@ refuses "a repeated region in the comma list" regions_json "eu-west-1,eu-west-1"
 refuses "shell in the comma list" regions_json 'eu-west-1,$(id)'
 refuses "a broken JSON array" regions_json '["eu-west-1"'
 
+# -- identity_pool_regions, live_locations, check_identity_live -------------------------
+# A location is live once its region's identity stack is applied. A full stack needs one
+# live location, and each backend region's own identity stack outside served_from.
+check "every region can hold an identity stack" "$(identity_pool_regions)" '["ap-south-1","eu-west-1","us-east-1"]'
+check "ap-south-1's locations" "$(live_locations '["ap-south-1"]')" '["apac","in","me"]'
+check "two regions' locations" "$(live_locations '["ap-south-1","us-east-1"]')" '["apac","br","in","me","us"]'
+check "no region, no location" "$(live_locations '[]')" '[]'
+accepts "dev with its backend region applied" check_identity_live dev '["ap-south-1"]' '["ap-south-1"]'
+accepts "dev with more applied than the backend" check_identity_live dev '["ap-south-1"]' '["ap-south-1","eu-west-1"]'
+refuses "dev without a backend region's identity" check_identity_live dev '["ap-south-1","eu-west-1"]' '["ap-south-1"]'
+refuses "dev with nothing applied" check_identity_live dev '["ap-south-1"]' '[]'
+accepts "stg served from one region, another region applied" check_identity_live stg '["ap-south-1"]' '["eu-west-1"]'
+refuses "prod with nothing applied" check_identity_live prod '["ap-south-1"]' '[]'
+
 accepts "bootstrap auto" check_bootstrap_region auto '["eu-west-1"]'
 accepts "bootstrap in the list" check_bootstrap_region eu-west-1 '["ap-south-1","eu-west-1"]'
 refuses "bootstrap outside the list" check_bootstrap_region us-east-1 '["eu-west-1"]'
@@ -89,6 +126,9 @@ refuses "a dev apply doesn't count" stg_applied_in "$(runs "[$(run 'Full Stack (
 refuses "a failed stg apply doesn't count" stg_applied_in "$(runs "[$(run 'Full Stack (apply, stg, ["ap-south-1"])' failure)]")" backend
 refuses "no runs for the commit" stg_applied_in "$(runs '[]')" backend
 refuses "an unknown stack" stg_applied_in "$(runs "[$STG_FULL]")" scheduler
+accepts "identity applied to stg" stg_applied_in "$(runs "[$(run 'Terraform Live Identity (apply, stg, ap-south-1,eu-west-1,us-east-1)')]")" identity
+refuses "a full-stack stg run doesn't apply identity" stg_applied_in "$(runs "[$STG_FULL]")" identity
+refuses "a local identity apply doesn't count" stg_applied_in "$(runs "[$(run 'Terraform Live Identity (apply, local, ap-south-1)')]")" identity
 SHA="$(printf 'a%.0s' {1..40})"
 accepts "a prod plan isn't checked" check_stg_first backend plan prod "$SHA"
 accepts "a prod destroy isn't checked" check_stg_first backend destroy prod "$SHA"
@@ -99,6 +139,8 @@ gh() { [ "$2" = "repos/o/r/actions/runs?head_sha=${SHA}&status=success&per_page=
 export GITHUB_REPOSITORY=o/r
 GH_RUNS="$(runs "[$STG_FULL]")" accepts "a prod apply stg applied first" check_stg_first backend apply prod "$SHA"
 GH_RUNS="$(runs '[]')" refuses "a prod apply stg never applied" check_stg_first backend apply prod "$SHA"
+check "identity's refusal names its own workflow" "$(GH_RUNS="$(runs '[]')" check_stg_first identity apply prod "$SHA" 2>&1 || true)" \
+  "::error::prod applies only what stg applied first: no successful stg apply of the identity stack at aaaaaaaaaaaa. Apply this commit to stg (terraform-live-identity), then prod."
 # shellcheck disable=SC2317,SC2329 # a stand-in for gh, called by check_stg_first (SC2317 on older shellcheck)
 gh() { return 1; }
 refuses "a prod apply whose runs can't be listed" check_stg_first backend apply prod "$SHA"

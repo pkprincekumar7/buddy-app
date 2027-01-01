@@ -34,7 +34,7 @@ variable "acm_certificate_arn_us_east_1" {
 }
 
 variable "backend_regions" {
-  description = "AWS regions with a deployed backend (ALB) — this is the single source of truth for every region-aware resource in this module: the jwt_validator Lambda@Edge (see lambda_edge.tf) uses it to route each /api/* request by the token's location claim with no default region, and response_headers.tf uses it to allow each region's uploads bucket in the CSP. Each entry must already be applied via infra-live-backend (its SSM alb_internal_fqdn parameter must exist, and its uploads bucket name must be present in uploads_bucket_names below) before being added here. Unless bootstrap_region below names a region, the FIRST entry is the bootstrap region (login, Google sign-in, health, hint-less register). Required — no default, so a run that doesn't pass it (TF_VAR_backend_regions from terraform-live-edge.yml's backend_regions input) fails instead of silently assuming a region."
+  description = "AWS regions with a deployed backend (ALB) — this is the single source of truth for every region-aware resource in this module: the jwt_validator Lambda@Edge (see lambda_edge.tf) uses it to route each /api/* request to the region of the token's pool, with no default region, and response_headers.tf uses it to allow each region's uploads bucket in the CSP. Each entry must already be applied via infra-live-backend (its SSM alb_internal_fqdn parameter must exist, and its uploads bucket name must be present in uploads_bucket_names below) before being added here. Unless bootstrap_region below names a region, the FIRST entry is the alb-backend origin's region, which serves /api/health. Required — no default, so a run that doesn't pass it (TF_VAR_backend_regions from terraform-live-edge.yml's backend_regions input) fails instead of silently assuming a region."
   type        = list(string)
 
   validation {
@@ -57,25 +57,20 @@ variable "backend_regions" {
   }
 }
 
-# The region that serves the jwt_validator Lambda@Edge's PUBLIC_PATHS
-# (register, login, google, health, and refresh/logout when no
-# location-bearing session is found) — every one of those requests genuinely
-# lands on this region's ALB (the alb-backend origin in cloudfront.tf),
-# unlike authenticated /api/* traffic, which is always re-routed by location.
+# The region whose ALB is the alb-backend origin (cloudfront.tf). Since phase 2b of
+# docs/cognito-auth-plan.md only /api/health lands there: every other /api/* request
+# needs a token and is re-routed to the token's region.
 #
-# Chosen at apply time. "auto" (the default) keeps the original behaviour:
-# whichever region is first in backend_regions. Naming a region pins it, so
-# changing the backend_regions selection can't silently move every login
-# worldwide to another region. Any region works — the Atlas cluster is
-# reachable from every backend region via its Mongo URI.
+# Chosen at apply time. "auto" (the default) is the first region in backend_regions;
+# naming a region pins it.
 variable "bootstrap_region" {
-  description = "AWS region whose ALB serves the bootstrap (unauthenticated) API paths: login, Google sign-in, health, and hint-less register/refresh/logout. \"auto\" (default) uses the first entry of backend_regions; otherwise it must be one of backend_regions. Set via terraform-live-edge.yml's bootstrap_region input (TF_VAR_bootstrap_region)."
+  description = "AWS region whose ALB is the alb-backend origin, which serves /api/health (every other /api/* request is routed by its token). \"auto\" (default) uses the first entry of backend_regions; otherwise it must be one of backend_regions. Set via terraform-live-edge.yml's bootstrap_region input (TF_VAR_bootstrap_region)."
   type        = string
   default     = "auto"
 
   validation {
     condition     = var.bootstrap_region == "auto" || contains(var.backend_regions, var.bootstrap_region)
-    error_message = "bootstrap_region must be \"auto\" or one of backend_regions — its ALB is the origin for login, Google sign-in and health."
+    error_message = "bootstrap_region must be \"auto\" or one of backend_regions — its ALB is the alb-backend origin."
   }
 }
 
@@ -101,22 +96,6 @@ variable "uploads_bucket_names" {
 }
 
 # -- CloudFront ---------------------------------------------------------------
-# -- JWT ----------------------------------------------------------------------
-variable "jwt_public_keys" {
-  description = "Map of JWT key ID → RSA public key PEM (SubjectPublicKeyInfo / PKCS#8). Normally one entry. During key rotation, include both the outgoing and incoming key so CloudFront accepts tokens signed by either. A token whose kid isn't a key here is rejected (no default key). The backend reads the same JWT_PUBLIC_KEYS variable. See docs/jwt-keys.md."
-  type        = map(string)
-
-  validation {
-    condition     = length(var.jwt_public_keys) > 0
-    error_message = "jwt_public_keys must contain at least one kid → PEM entry."
-  }
-
-  validation {
-    condition     = alltrue([for pem in values(var.jwt_public_keys) : can(regex("-----BEGIN PUBLIC KEY-----[A-Za-z0-9+/=\\s]+-----END PUBLIC KEY-----", pem))])
-    error_message = "Every jwt_public_keys value must be a PEM public key (-----BEGIN PUBLIC KEY----- ... -----END PUBLIC KEY-----). See docs/jwt-keys.md."
-  }
-}
-
 # -- Origin verify --------------------------------------------------------------
 
 variable "origin_verify_secret" {
@@ -190,13 +169,40 @@ variable "waf_log_retention_days" {
 }
 
 variable "global_logging_bucket_name" {
-  description = "Pre-existing S3 bucket in us-east-1 for CloudTrail and WAF logs. Set from the GLOBAL_LOGGING_BUCKET_NAME GitHub environment variable. Must be non-empty when enable_cloudtrail = true or enable_waf_logging = true."
+  description = "Pre-existing S3 bucket in us-east-1 for CloudTrail, WAF and CloudFront access logs. Set from the GLOBAL_LOGGING_BUCKET_NAME GitHub environment variable. Must be non-empty when enable_cloudtrail, enable_waf_logging or enable_cloudfront_logging is true."
   type        = string
   default     = ""
 
   validation {
-    condition     = (!var.enable_cloudtrail && !var.enable_waf_logging) || length(var.global_logging_bucket_name) > 0
-    error_message = "global_logging_bucket_name must be set when enable_cloudtrail = true or enable_waf_logging = true."
+    condition     = (!var.enable_cloudtrail && !var.enable_waf_logging && !var.enable_cloudfront_logging) || length(var.global_logging_bucket_name) > 0
+    error_message = "global_logging_bucket_name must be set when enable_cloudtrail, enable_waf_logging or enable_cloudfront_logging is true."
+  }
+}
+
+variable "enable_cloudfront_logging" {
+  description = "CloudFront standard logging (v2): every viewer request as JSON to global_logging_bucket_name under cloudfront-logs/ (cloudfront_logging.tf, production-readiness review OBS-01 fix 2). No delivery charge; S3 storage only. prod: true; dev/sbx/stg: false."
+  type        = bool
+  default     = false
+}
+
+variable "cloudfront_log_retention_days" {
+  description = "Days CloudFront access log objects (cloudfront-logs/) stay in the global logging bucket before S3 deletes them."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.cloudfront_log_retention_days >= 1 && floor(var.cloudfront_log_retention_days) == var.cloudfront_log_retention_days
+    error_message = "cloudfront_log_retention_days must be a whole number of days, 1 or more."
+  }
+}
+
+variable "log_retention_days" {
+  description = "Retention the daily sweeper (log_retention.tf) gives Lambda@Edge and API canary log groups that have none, and its own log's. The same as the backend's log_retention_days: 7 = dev/sbx, 30 = stg, 365 = prod."
+  type        = number
+
+  validation {
+    condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.log_retention_days)
+    error_message = "log_retention_days must be a retention CloudWatch Logs accepts (1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, …)."
   }
 }
 
@@ -216,6 +222,17 @@ variable "ops_email" {
   validation {
     condition     = !var.enable_alarms || length(var.ops_email) > 0
     error_message = "ops_email must be set when enable_alarms = true (the OPS_EMAIL GitHub environment variable)."
+  }
+}
+
+variable "alarm_push_device_arns" {
+  description = "AWS Console Mobile App devices that get a push for every alarm going into ALARM, in us-east-1 and each backend region (alarms.tf, AWS User Notifications, no charge). Each is the ARN the app's device shows once push notifications are on in it (arn:aws:consolemobileapp:…). From the optional ALARM_PUSH_DEVICE_ARNS GitHub environment variable, a JSON list; empty (the default) creates nothing. Needs enable_alarms."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for a in var.alarm_push_device_arns : can(regex("^arn:aws:consolemobileapp:[a-z0-9-]+:[0-9]{12}:device/.+$", a))])
+    error_message = "alarm_push_device_arns entries must be Console Mobile App device ARNs (arn:aws:consolemobileapp:<region>:<account>:device/<id>)."
   }
 }
 

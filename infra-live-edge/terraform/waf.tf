@@ -31,6 +31,14 @@ locals {
   # back off to one per 5 s), and below what a scraper or flood sends. The services' own
   # per-route limits (common/limiter.py) stay the finer check.
   api_rate_limit_per_5_minutes = 3000
+
+  # AuthRateLimitPerIP counts /auth/ (the edge token handler, docs/cognito-auth-plan.md 5.1).
+  # Each callback and refresh is a call to the pool's token endpoint with the web client's
+  # secret, from AWS's shared edge addresses, which the pools' own WAF doesn't limit per IP
+  # (infra-live-identity/terraform/waf.tf), so this is the only per-address limit on them.
+  # One person refreshes once every 5 minutes per tab and signs in a few times; 300 in 5
+  # minutes leaves room for an office or a carrier's shared address.
+  auth_rate_limit_per_5_minutes = 300
 }
 
 resource "aws_wafv2_web_acl" "frontend" {
@@ -257,6 +265,43 @@ resource "aws_wafv2_web_acl" "frontend" {
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "${var.app_name}-waf-rate-limit-${var.environment}"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  rule {
+    name     = "AuthRateLimitPerIP"
+    priority = 41
+
+    action {
+      block {}
+    }
+
+    statement {
+      rate_based_statement {
+        limit                 = local.auth_rate_limit_per_5_minutes
+        aggregate_key_type    = "IP"
+        evaluation_window_sec = 300
+
+        scope_down_statement {
+          byte_match_statement {
+            search_string         = "/auth/"
+            positional_constraint = "STARTS_WITH"
+            field_to_match {
+              uri_path {}
+            }
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${var.app_name}-waf-auth-rate-limit-${var.environment}"
       sampled_requests_enabled   = true
     }
   }

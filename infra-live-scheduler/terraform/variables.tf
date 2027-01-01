@@ -61,12 +61,6 @@ variable "github_workflow_file" {
   default     = "terraform-live-all.yml"
 }
 
-variable "github_pat" {
-  description = "Fine-grained GitHub token for this repository only, Actions: Read and write (SEC-03), sourced from the GitHub Actions environment secret GIT_ACTIONS_PAT"
-  type        = string
-  sensitive   = true
-}
-
 variable "schedule_enabled" {
   description = "Enable or disable the EventBridge schedules; controlled via workflow input schedule_enabled, not tfvars."
   type        = bool

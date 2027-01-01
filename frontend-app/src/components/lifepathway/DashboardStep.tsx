@@ -35,8 +35,11 @@ import {
 } from './theme';
 import { DateInput, PhotoGrid, TextField, TextAreaField } from './fields';
 import { CHECK_PATH, FLAG_PATH, Glyph, MINUS_PATH, PLUS_PATH } from './icons';
+import AiNotice from '@/components/shared/AiNotice';
 
 interface DashboardStepProps {
+  /** Where an AI report (AiNotice) is filed; no notice without it. */
+  childId?: string;
   childName: string;
   childGender: string | null;
   interest: Interest;
@@ -70,6 +73,7 @@ const EV_INPUT = {
 } as const;
 
 export default function DashboardStep({
+  childId,
   childName,
   childGender,
   interest,
@@ -171,6 +175,13 @@ export default function DashboardStep({
 
   return (
     <View style={{ paddingHorizontal: 36, paddingVertical: 36 }}>
+      {childId ? (
+        <AiNotice
+          childId={childId}
+          section="ninety_day_plan"
+          className="mb-4"
+        />
+      ) : null}
       <View style={{ gap: 24 }}>
         <View style={{ maxWidth: 560 }}>
           <Text

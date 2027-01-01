@@ -49,6 +49,6 @@ appId: com.superpowerapp
     file: ../../scripts/stand-in.js
     env:
       ACTION: sent
-      ROUTE: DELETE /auth/account
+      ROUTE: DELETE /users/me
       EXPECTED: '[{"confirm_email":"Parent@Example.test"}]'
 - runFlow: ../../subflows/finish.yaml

@@ -75,7 +75,7 @@ const ViewModeContext = createContext<ViewModeContextValue>({
 
 export function ViewModeProvider({ children }: { children: ReactNode }) {
   const { user, isLoadingAuth, authError } = useAuth();
-  const isParent = user?.role === 'parent';
+  const isParent = user?.onboarded === true;
   const [stored, setStored] = useState<Stored | null>(null);
   const [ready, setReady] = useState(false);
 

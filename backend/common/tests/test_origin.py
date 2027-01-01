@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 from common.origin import (
     OriginCheckMiddleware,
     cross_site_reason,
-    is_browser_request,
     parse_origins,
 )
 
@@ -35,13 +34,6 @@ def test_origins_are_parsed_and_normalised():
     )
 
 
-def test_a_browser_is_told_apart_by_headers_scripts_cannot_drop():
-    assert is_browser_request({"origin": APP_ORIGIN})
-    assert is_browser_request({"sec-fetch-mode": "cors"})
-    # React Native's networking (the mobile app) sends neither.
-    assert not is_browser_request({"authorization": "Bearer x", "user-agent": "okhttp/4"})
-
-
 @pytest.mark.parametrize(
     ("headers", "allowed"),
     [
@@ -63,7 +55,7 @@ def test_which_cookie_writes_are_refused(headers, allowed):
 
 def test_a_cross_site_post_with_the_refresh_cookie_is_refused():
     client = _client()
-    client.cookies.set("refresh_token", "r")
+    client.cookies.set("refresh", "r")
     refused = client.post("/api/v1/auth/refresh", headers={"Origin": "https://evil.example.com"})
     assert refused.status_code == 403
     assert refused.json()["detail"]["code"] == "cross_site_request"
@@ -88,7 +80,7 @@ def test_only_cookie_carrying_writes_are_checked():
     client.cookies.set("other", "x")
     assert client.post("/api/v1/auth/refresh", headers=evil).status_code == 200
     # Reads aren't checked: they change nothing.
-    client.cookies.set("access_token", "a")
+    client.cookies.set("access", "a")
     assert client.get("/api/v1/auth/refresh", headers=evil).status_code == 200
 
 
@@ -97,7 +89,7 @@ def test_a_malformed_cookie_planted_first_does_not_hide_the_session_cookie():
     # first. A strict parser stops there; the app's (Starlette's) still reads the session.
     client = _client()
     evil = {"Origin": "https://evil.example.com"}
-    for header in ('bad"=x; access_token=a', "a b=c; refresh_token=r", 'access_token=a; bad"=x'):
+    for header in ('bad"=x; access=a', "a b=c; refresh=r", 'access=a; bad"=x'):
         assert (
             client.post("/api/v1/auth/refresh", headers={**evil, "Cookie": header}).status_code
             == 403
@@ -133,7 +125,7 @@ def test_several_cookie_headers_are_read_together():
             "headers": [
                 (b"origin", b"https://evil.example.com"),
                 (b"cookie", b"theme=dark"),
-                (b"cookie", b"access_token=a"),  # HTTP/2 can send each cookie on its own
+                (b"cookie", b"access=a"),  # HTTP/2 can send each cookie on its own
             ],
         }
         await middleware(scope, receive, send)
@@ -144,6 +136,6 @@ def test_several_cookie_headers_are_read_together():
 
 def test_without_public_origins_the_check_is_off():
     client = _client(allowed=None)
-    client.cookies.set("refresh_token", "r")
+    client.cookies.set("refresh", "r")
     evil = {"Origin": "https://evil.example.com"}
     assert client.post("/api/v1/auth/refresh", headers=evil).status_code == 200

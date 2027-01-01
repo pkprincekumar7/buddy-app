@@ -20,12 +20,11 @@ import { ViewModeProvider, useViewMode } from '@/lib/ViewModeContext';
 import { allowedInChildView, childViewHome } from '@/lib/childView';
 import { AmbientAudioProvider } from '@/lib/AmbientAudioContext';
 import { AppThemeProvider } from '@/lib/theme';
-import { PUBLIC_AUTH_PATHS } from '@/lib/authPaths';
+import { PUBLIC_AUTH_PATHS, returnPathOf, SIGN_IN_PATH } from '@/lib/authPaths';
 import Login from './pages/Login';
-import Register from './pages/Register';
+import FirstRun from './pages/FirstRun';
 import { Button } from '@/components/ui/button';
 
-const AdminAllowedEmails = lazy(() => import('./pages/AdminAllowedEmails'));
 // Not in pagesConfig.Pages: that would also serve a bare /Kids, which has no child.
 const KidsMode = lazy(() => import('./pages/KidsMode'));
 
@@ -260,31 +259,10 @@ function ChildViewRoutes() {
   return <ProtectedRoutes />;
 }
 
-const AdminRoutes = () => (
-  <Routes>
-    <Route
-      path="/Admin"
-      element={
-        <LayoutWrapper currentPageName="Admin">
-          <AdminAllowedEmails />
-        </LayoutWrapper>
-      }
-    />
-    <Route
-      path="/AccountSettings"
-      element={
-        <LayoutWrapper currentPageName="AccountSettings">
-          <Pages.AccountSettings />
-        </LayoutWrapper>
-      }
-    />
-    <Route path="*" element={<Navigate to="/Admin" replace />} />
-  </Routes>
-);
-
 function AppShell() {
   const location = useLocation();
-  const { isLoadingAuth, authError, isAuthenticated, checkAppState, user } = useAuth();
+  const { isLoadingAuth, authError, isAuthenticated, checkAppState, needsFirstRun, logout } =
+    useAuth();
 
   if (isLoadingAuth) {
     return (
@@ -307,6 +285,11 @@ function AppShell() {
         >
           Retry
         </Button>
+        {/* An account the services refuse (not linked, the wrong region) may never get past
+            Retry: signing out, and in again, is the way out. */}
+        <Button type="button" variant="outline" onClick={logout}>
+          Sign out
+        </Button>
       </div>
     );
   }
@@ -316,20 +299,26 @@ function AppShell() {
   if (isPublic) {
     return (
       <Routes>
-        <Route path="/Login" element={<Login />} />
-        <Route path="/Register" element={<Register />} />
-        <Route path="*" element={<Navigate to="/Login" replace />} />
+        <Route path={SIGN_IN_PATH} element={<Login />} />
+        <Route path="*" element={<Navigate to={SIGN_IN_PATH} replace />} />
       </Routes>
     );
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/Login" replace state={{ from: location.pathname }} />;
+    // The query string goes along: the edge reports a failed sign-in as `/?auth_error=…`.
+    return (
+      <Navigate
+        to={{ pathname: SIGN_IN_PATH, search: location.search }}
+        replace
+        state={{ from: returnPathOf(location) }}
+      />
+    );
   }
 
-  if (user?.role === 'admin') {
-    return <AdminRoutes />;
-  }
+  // Before the first-run step (docs/cognito-auth-plan.md 4.8) every other service refuses the
+  // account, so nothing else is shown.
+  if (needsFirstRun) return <FirstRun />;
 
   return <ChildViewRoutes />;
 }

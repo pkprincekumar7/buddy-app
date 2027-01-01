@@ -31,7 +31,7 @@ export interface paths {
         };
         /**
          * List Areas
-         * @description Every growth area of the child, in the order they were started, with `generating` naming the kinds with a job running. An admin with `children:read:any` passes the owner's `?location=` (audited).
+         * @description Every growth area of the child, in the order they were started, with `generating` naming the kinds with a job running.
          */
         get: operations["list_areas_api_v1_children__id__growth_areas_get"];
         put?: never;
@@ -420,10 +420,7 @@ export interface operations {
     };
     list_areas_api_v1_children__id__growth_areas_get: {
         parameters: {
-            query?: {
-                /** @description The owner's location (admins only) */
-                location?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The child's id */

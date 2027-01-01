@@ -1,0 +1,59 @@
+# ACC-06: changing the sign-in email sends a code to the new address, then checks it: the new
+# email is shown and each request sent as entered.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: Address line 1
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: settings-new-email
+    direction: DOWN
+    timeout: 60000
+    centerElement: true
+- tapOn:
+    id: settings-new-email
+- inputText: new@example.test
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Sign-in email
+- tapOn: Send a code
+- extendedWaitUntil:
+    visible:
+      id: settings-email-code
+    timeout: 30000
+- tapOn:
+    id: settings-email-code
+- inputText: '123456'
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Sign-in email
+- tapOn: Change email
+- extendedWaitUntil:
+    visible: Your sign-in email is now new-123456@example\.test\.
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /users/me/email
+      EXPECTED: '[{"email":"new@example.test"}]'
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /users/me/email/verify
+      EXPECTED: '[{"code":"123456"}]'
+- runFlow: ../../subflows/finish.yaml

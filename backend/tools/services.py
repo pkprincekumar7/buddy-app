@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The backend services, found from the tree, so CI and check.sh keep no list (build plan 0.5).
+"""The backend services, found from the tree, so CI and check.sh keep no list.
 
 A service is a directory directly under backend/ with an `__init__.py` and a
 `requirements.txt`. One with `app/main.py` also serves HTTP, so it has a committed
@@ -8,8 +8,10 @@ requirements.txt) and `tools` aren't services.
 
     python tools/services.py                  names, one per line
     python tools/services.py --json           a JSON array (CI's matrix)
-    python tools/services.py --paths backend/ each as a path: backend/auth/ backend/users/ …
+    python tools/services.py --paths backend/ each as a path: backend/users/ backend/children/ …
     python tools/services.py --check          exit 1 if a spec has no service, or a name is invalid
+
+A spec in RETIRED_SPECS stays without its service: the apps still compile against it.
 
 Standard library only, so CI can run it before installing anything.
 """
@@ -20,6 +22,7 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -27,6 +30,12 @@ OPENAPI_DIR = "openapi"
 
 # Also the Docker build's check (backend/Dockerfile) and common.serve's.
 NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,30}")
+
+# Specs kept, frozen, after their service was deleted, and until when. Each still generates
+# the apps' typed client (scripts/sync-api-clients.mjs), which their code compiles against.
+# (The auth service's spec was the last: kept until both apps moved to Cognito, phases 2c and
+# 2d of docs/cognito-auth-plan.md, then deleted.)
+RETIRED_SPECS: dict[str, str] = {}
 
 
 def _candidates(root: Path) -> list[Path]:
@@ -48,8 +57,9 @@ def serves_http(name: str, root: Path = BACKEND) -> bool:
     return (root / name / "app" / "main.py").is_file()
 
 
-def problems(root: Path = BACKEND) -> list[str]:
-    """What --check reports: invalid names, packages missing __init__.py, orphaned specs."""
+def problems(root: Path = BACKEND, retired: Mapping[str, str] = RETIRED_SPECS) -> list[str]:
+    """What --check reports: invalid names, packages missing __init__.py, orphaned specs
+    (a retired one isn't, until its service is back)."""
     found: list[str] = []
     for path in _candidates(root):
         if not NAME_RE.fullmatch(path.name):
@@ -59,8 +69,10 @@ def problems(root: Path = BACKEND) -> list[str]:
     if found:
         return found
     http = {name for name in discover(root) if serves_http(name, root)}
+    for name in sorted(http & set(retired)):
+        found.append(f"backend/{name}: in tools/services.py's RETIRED_SPECS, but a service again")
     for spec in sorted((root / OPENAPI_DIR).glob("*.json")):
-        if spec.stem not in http:
+        if spec.stem not in http and spec.stem not in retired:
             found.append(
                 f"backend/{OPENAPI_DIR}/{spec.name}: no service backend/{spec.stem}/app/main.py"
             )

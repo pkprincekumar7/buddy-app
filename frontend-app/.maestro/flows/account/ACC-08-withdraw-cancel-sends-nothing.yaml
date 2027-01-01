@@ -1,0 +1,39 @@
+# ACC-08: withdrawing consent for the children's data asks first, and Cancel sends nothing.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: consentWithdraws
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: Address line 1
+    timeout: 30000
+- scrollUntilVisible:
+    element: Withdraw consent for my children's data
+    direction: DOWN
+    timeout: 60000
+    centerElement: true
+- tapOn: Withdraw consent for my children's data
+- extendedWaitUntil:
+    visible: Withdraw consent\?
+    timeout: 30000
+- tapOn: Cancel
+- extendedWaitUntil:
+    notVisible: Withdraw consent\?
+    timeout: 30000
+- assertVisible: Withdraw consent for my children's data
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: DELETE /users/me/consents/child_data
+      FIELD: path
+      EXPECTED: '[]'
+- runFlow: ../../subflows/finish.yaml

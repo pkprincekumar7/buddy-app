@@ -48,7 +48,7 @@
           "children"
         ],
         "summary": "List Children",
-        "description": "Your children with their progress, for Home: one query. An admin with `children:read:any` passes the parent's `?user_id=` and `?location=` (audited).",
+        "description": "Your children with their progress, for Home: one query.",
         "operationId": "list_children_api_v1_children_get",
         "security": [
           {
@@ -86,42 +86,6 @@
               "default": 50,
               "title": "Limit"
             }
-          },
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "User Id"
-            }
-          },
-          {
-            "name": "location",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "pattern": "^[a-z0-9_-]{1,16}$"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The owner's location (admins only)",
-              "title": "Location"
-            },
-            "description": "The owner's location (admins only)"
           }
         ],
         "responses": {
@@ -156,7 +120,7 @@
           "children"
         ],
         "summary": "Create Child",
-        "description": "Add a child (parents only; at most 10). Unknown fields are refused: answers, personality and progress belong to other services.",
+        "description": "Add a child (at most 10). Unknown fields are refused: answers, personality and progress belong to other services.",
         "operationId": "create_child_api_v1_children_post",
         "security": [
           {
@@ -206,7 +170,7 @@
           "children"
         ],
         "summary": "Get Child",
-        "description": "One child. An admin with `children:read:any` passes the owner's `?location=` (audited).",
+        "description": "One child.",
         "operationId": "get_child_api_v1_children__id__get",
         "security": [
           {
@@ -228,25 +192,6 @@
               "title": "Id"
             },
             "description": "The child's id"
-          },
-          {
-            "name": "location",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "pattern": "^[a-z0-9_-]{1,16}$"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The owner's location (admins only)",
-              "title": "Location"
-            },
-            "description": "The owner's location (admins only)"
           }
         ],
         "responses": {
@@ -277,7 +222,7 @@
           "children"
         ],
         "summary": "Update Child",
-        "description": "Change a child's profile (parents only). `null` clears an optional field; an `avatar_key` from avatar/presign must be this child's uploaded photo, \u2264 5 MB.",
+        "description": "Change a child's profile. `null` clears an optional field; an `avatar_key` from avatar/presign must be this child's uploaded photo, \u2264 5 MB.",
         "operationId": "update_child_api_v1_children__id__patch",
         "security": [
           {
@@ -339,7 +284,7 @@
           "children"
         ],
         "summary": "Delete Child",
-        "description": "Delete a child (parents only): hidden everywhere at once, purged after 30 days.",
+        "description": "Delete a child: hidden everywhere at once, purged after 30 days.",
         "operationId": "delete_child_api_v1_children__id__delete",
         "security": [
           {
@@ -386,7 +331,7 @@
           "children"
         ],
         "summary": "Presign Avatar",
-        "description": "A 5-minute form upload of the child's photo straight to S3 (parents only): POST `upload_fields`, then the file as `file`, to `upload_url`; S3 refuses another key or type, or over 5 MB. Then PATCH the child with the returned `avatar_key`.",
+        "description": "A 5-minute form upload of the child's photo straight to S3: POST `upload_fields`, then the file as `file`, to `upload_url`; S3 refuses another key or type, or over 5 MB. Then PATCH the child with the returned `avatar_key`.",
         "operationId": "presign_avatar_api_v1_children__id__avatar_presign_post",
         "security": [
           {
@@ -450,7 +395,7 @@
           "children"
         ],
         "summary": "Connect Visit",
-        "description": "Record that the parent opened Connect (parents only): sets `progress.connect` once. Locked until Release is done (release is asked first).",
+        "description": "Record that the parent opened Connect: sets `progress.connect` once. Locked until Release is done (release is asked first).",
         "operationId": "connect_visit_api_v1_children__id__connect_visit_post",
         "security": [
           {
@@ -504,7 +449,7 @@
           "children"
         ],
         "summary": "Kid Activity",
-        "description": "What the child has done in child view (parents only): stars, Discover's flipped powers and best times, and the last 62 days' moods. `?date=` is the child's day.",
+        "description": "What the child has done in child view: stars, Discover's flipped powers and best times, and the last 62 days' moods. `?date=` is the child's day.",
         "operationId": "kid_activity_api_v1_children__id__kids_get",
         "security": [
           {
@@ -570,7 +515,7 @@
           "children"
         ],
         "summary": "Kid Event",
-        "description": "One thing the child did in child view (parents only; the child uses the parent's session). The server gives the stars, each once. Refused with `circle_locked` while the action's circle isn't open in child view: Discover once the chat is done, each other once the one before is done there (`circles_done`). Grow's worlds and Transform's quests aren't sent here: grow and transform publish them (`grow.world_played`, `transform.quest_logged`) with the run or the log, and children records them.",
+        "description": "One thing the child did in child view (the child uses the parent's session). The server gives the stars, each once. Refused with `circle_locked` while the action's circle isn't open in child view: Discover once the chat is done, each other once the one before is done there (`circles_done`). Grow's worlds and Transform's quests aren't sent here: grow and transform publish them (`grow.world_played`, `transform.quest_logged`) with the run or the log, and children records them.",
         "operationId": "kid_event_api_v1_children__id__kids_events_post",
         "security": [
           {
@@ -673,7 +618,7 @@
           "children"
         ],
         "summary": "Child Intros",
-        "description": "Which of the child's intros have played (parents only; child view uses the parent's session): each plays once per child, on any device.",
+        "description": "Which of the child's intros have played (child view uses the parent's session): each plays once per child, on any device.",
         "operationId": "child_intros_api_v1_children__id__intros_get",
         "security": [
           {
@@ -727,7 +672,7 @@
           "children"
         ],
         "summary": "Mark Intro",
-        "description": "Record that one of the child's intros is done: played to the end, or skipped (parents only). Marking one already done changes nothing.",
+        "description": "Record that one of the child's intros is done: played to the end, or skipped. Marking one already done changes nothing.",
         "operationId": "mark_intro_api_v1_children__id__intros__key__post",
         "security": [
           {
@@ -794,10 +739,150 @@
           }
         }
       }
+    },
+    "/api/v1/children/{id}/ai-reports": {
+      "post": {
+        "tags": [
+          "children"
+        ],
+        "summary": "Report Ai Content",
+        "description": "Report AI-generated content about the child as offensive, harmful or wrong (Google Play's AI-generated content policy): the operator reviews reports to change the prompts and filters. Stored with the child and deleted with them.",
+        "operationId": "report_ai_content_api_v1_children__id__ai_reports_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "The child's id",
+              "title": "Id"
+            },
+            "description": "The child's id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiReportIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiReportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AiReportIn": {
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": [
+              "personality_profile",
+              "growth_questions",
+              "growth_recommendations",
+              "ninety_day_moves",
+              "life_pathway",
+              "ninety_day_plan",
+              "event_tracker",
+              "observations"
+            ],
+            "title": "Section",
+            "description": "Where the content was shown"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "offensive",
+              "harmful",
+              "inaccurate",
+              "other"
+            ],
+            "title": "Reason"
+          },
+          "area_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area Id",
+            "description": "The growth area, if any"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item",
+            "description": "Which item in the section (an observation's id, a milestone's number)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "section",
+          "reason"
+        ],
+        "title": "AiReportIn",
+        "description": "`POST /children/{id}/ai-reports`: AI content the parent flags (docs/compliance.md C-22).\nWhere it was and why, never a copy of the text (children/app/reports.py)."
+      },
+      "AiReportOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "AiReportOut"
+      },
       "Child": {
         "properties": {
           "id": {
@@ -1519,7 +1604,7 @@
       "APIKeyCookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "__Host-access_token"
+        "name": "__Host-access"
       },
       "HTTPBearer": {
         "type": "http",

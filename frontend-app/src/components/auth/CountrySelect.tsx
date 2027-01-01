@@ -21,6 +21,9 @@ interface CountrySelectProps {
   accessibilityLabel?: string;
   disabled?: boolean;
   testID?: string;
+  /** The countries offered: every served one unless given (the first-run step offers only
+   *  the signed-in location's). */
+  options?: readonly { code: string; label: string }[];
 }
 
 const PLACEHOLDER = 'Select your country…';
@@ -37,10 +40,11 @@ export default function CountrySelect({
   accessibilityLabel = 'Country',
   disabled,
   testID,
+  options = COUNTRIES,
 }: CountrySelectProps) {
   const [open, setOpen] = useState(false);
   const { text, rest } = splitTextClasses(className);
-  const selected = COUNTRIES.find(c => c.code === value);
+  const selected = options.find(c => c.code === value);
 
   return (
     <>
@@ -79,7 +83,7 @@ export default function CountrySelect({
             <DialogTitle className="text-foreground">{PLACEHOLDER}</DialogTitle>
           </DialogHeader>
           <View accessibilityRole="list">
-            {COUNTRIES.map(({ code, label }) => {
+            {options.map(({ code, label }) => {
               const isSelected = code === value;
               return (
                 <Pressable

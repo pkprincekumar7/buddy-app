@@ -41,3 +41,14 @@ variable "endpoint_client_security_groups" {
   }))
   default = {}
 }
+
+variable "flow_logs_s3_arn" {
+  description = "S3 bucket ARN, optionally with a key prefix (arn:aws:s3:::<bucket>/<prefix>), for the VPC's flow logs (L10). null: no flow logs (dev, sbx, stg)."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.flow_logs_s3_arn == null || can(regex("^arn:aws[a-z-]*:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](/.*[^/])?$", var.flow_logs_s3_arn))
+    error_message = "flow_logs_s3_arn must be an S3 bucket ARN, optionally with a key prefix that doesn't end in /."
+  }
+}

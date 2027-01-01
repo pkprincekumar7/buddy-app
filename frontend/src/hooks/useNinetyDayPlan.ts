@@ -101,7 +101,7 @@ function mergePhotos(
 }
 
 /** The inverse: the keys to save, never a local preview that's still mid-upload (or
- * failed and got rolled back). A key sent replaces that key's list (build plan 7.7). */
+ * failed and got rolled back). A key sent replaces that key's list. */
 function toPhotosPayload(files: Record<string, PhotoItem[]>): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const [key, items] of Object.entries(files)) {
@@ -114,7 +114,7 @@ function toPhotosPayload(files: Record<string, PhotoItem[]>): Record<string, str
  * Owns the "Start {name}'s 90 days" flow end to end: fetches/generates/persists
  * the plan + tracker (backed by `GET/PATCH …/transform`, plus transform's `plan` and
  * `event_tracker` generations, whose prompts transform builds from the saved `ask` and
- * event — build plan 7.7), and every mutating callback the Dashboard/Tracker steps use.
+ * event), and every mutating callback the Dashboard/Tracker steps use.
  */
 export function useNinetyDayPlan({ childId }: UseNinetyDayPlanOptions) {
   const [doc, setDoc] = useState<TransformDoc | null>(null);

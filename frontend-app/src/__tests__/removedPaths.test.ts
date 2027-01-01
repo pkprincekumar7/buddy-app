@@ -14,11 +14,12 @@ const path = require('path') as {
   relative(from: string, to: string): string;
 };
 
-// Build plan 7.9: neither app calls a path the split removed. A string literal that
+// Neither app calls a path the split removed. A string literal that
 // starts with one of them (with or without /api/v1) is a call to it; asset paths such
 // as `../../assets/audio/…` don't start with one, so they don't match.
+// The auth service's routes went with Cognito (docs/cognito-auth-plan.md, phases 2c and 2d).
 const REMOVED =
-  /['"`](?:\/api\/v1)?\/(?:user|admin|jobs|llm|audio)(?:[/?'"`]|\$\{)/;
+  /['"`](?:(?:\/api\/v1)?\/(?:user|admin|jobs|llm|audio)|\/api\/v1\/auth)(?:[/?'"`]|\$\{)/;
 
 function sources(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
@@ -32,7 +33,7 @@ function sources(dir: string): string[] {
   });
 }
 
-describe('removed API paths (build plan 7.9)', () => {
+describe('removed API paths', () => {
   const apps = {
     mobile: path.join(__dirname, '..'),
     web: path.join(__dirname, '../../../frontend/src'),

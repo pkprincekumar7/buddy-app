@@ -3,32 +3,31 @@
 // behaviour needs. Every route a page may call has an answer, writes included, so a request
 // no scenario expects (a new endpoint) is what fails a test, not an incidental call.
 
-import type { Stubs } from '../fixtures';
+import type { Reply, Stubs } from '../fixtures';
 import { KidServer } from './kid';
+import type { RequestOf } from './routes';
 import {
+  CONSENT_VERSIONS,
   CHILD_ID,
   aChild,
   aChildPresign,
   aDoneKidActivity,
   aJob,
   aKidActivity,
-  aMe,
   aPersonality,
   aPersonalityNotStarted,
   aPhotoPresign,
   aProfile,
   aProgressOut,
   aStarted,
-  aToken,
   aTranscript,
   aTransform,
+  aUserAccount,
+  aNewUserAccount,
   aWorldRun,
-  anAccount,
-  anAccountPage,
-  anAllowedEmail,
-  anAllowedEmailPage,
   anApkLink,
   anArea,
+  anExport,
   anOnboarding,
   anOnboardingNotStarted,
   progressAll,
@@ -74,18 +73,73 @@ function introStubs(): Stubs {
   };
 }
 
+type OnboardingIn = RequestOf<'PUT /users/me/onboarding'>;
+
+/** `PUT /users/me/onboarding`'s checks, as the users service makes them (its main.py), for the
+ *  stub accounts' location `in`: the country must sign in there, each consent be sent once,
+ *  and at the current version. `null` when the step is accepted. */
+function onboardingRefusal(sent: OnboardingIn): Reply<'PUT /users/me/onboarding'> | null {
+  const refuse = (status: 409 | 422, code: string) => ({ status, body: { detail: { code } } });
+  // India is the only country shared/routing.json signs in to `in`.
+  if (sent.country_code !== 'IN') return refuse(422, 'country_not_in_location');
+  const versions = Object.fromEntries(sent.consents.map((c) => [c.type, c.version]));
+  const types = Object.keys(CONSENT_VERSIONS);
+  if (
+    Object.keys(versions).length !== sent.consents.length ||
+    types.length !== sent.consents.length ||
+    !types.every((t) => t in versions)
+  ) {
+    return refuse(422, 'consents_required');
+  }
+  const current: Record<string, string> = CONSENT_VERSIONS;
+  if (types.some((t) => versions[t] !== current[t])) return refuse(409, 'consent_outdated');
+  return null;
+}
+
+/** The account the step makes: onboarded, with the country and profile sent. */
+function onboardedAccount(sent: OnboardingIn): ReturnType<typeof aUserAccount> {
+  return aUserAccount({
+    country_code: sent.country_code,
+    profile: aProfile({
+      first_name: sent.first_name,
+      middle_name: sent.middle_name ?? null,
+      last_name: sent.last_name ?? null,
+      address_line_one: sent.address_line_one ?? null,
+      address_line_two: sent.address_line_two ?? null,
+      address_line_three: sent.address_line_three ?? null,
+    }),
+  });
+}
+
 /** A signed-in parent whose children are `children` (the first is the one under test). */
 function parent(children: Child[], kid = aKidActivity()): Stubs {
   const first = children[0];
   const byId = (id: string | undefined): Child | undefined => children.find((c) => c.id === id);
+  // The email code at sign-in, as Cognito keeps it (the users service reads it back).
+  let emailMfa = false;
   return {
-    // auth
-    'GET /auth/me': { body: aMe() },
-    'POST /auth/refresh': { body: aToken() },
-    'POST /auth/logout': { status: 204, body: null },
-    'POST /auth/logout-all': { status: 204, body: null },
-    'DELETE /auth/account': { status: 202, body: { status: 'deleting' } },
-    // users
+    // users: the account (sign-in itself is the edge's, e2e/fixtures.ts, or the mobile
+    // stand-in's own /auth/* handlers)
+    'GET /users/me': { body: aUserAccount() },
+    'PUT /users/me/onboarding': ({ body }) => {
+      const sent = body as RequestOf<'PUT /users/me/onboarding'>;
+      return onboardingRefusal(sent) ?? { body: onboardedAccount(sent) };
+    },
+    // The service's 202s have no body (an empty Response).
+    'POST /users/me/email': { status: 202, body: null },
+    'POST /users/me/email/verify': ({ body }) => ({
+      body: { email: `new-${(body as { code: string }).code}@example.test` },
+    }),
+    'POST /users/me/signout-everywhere': { status: 204, body: null },
+    'GET /users/me/mfa': () => ({ body: { email: emailMfa } }),
+    'PUT /users/me/mfa': ({ body }) => {
+      emailMfa = (body as RequestOf<'PUT /users/me/mfa'>).email;
+      return { body: { email: emailMfa } };
+    },
+    'GET /users/me/export': { body: anExport() },
+    'DELETE /users/me': { status: 202, body: null },
+    'DELETE /users/me/consents/child_data': { status: 202, body: null },
+    'DELETE /users/me/consents/ai_processing': { status: 202, body: null },
     'GET /users/{user_id}/profile': { body: aProfile() },
     'PATCH /users/{user_id}/profile': ({ body }) => ({
       body: aProfile(body as Partial<ReturnType<typeof aProfile>>),
@@ -96,6 +150,8 @@ function parent(children: Child[], kid = aKidActivity()): Stubs {
     }),
     // children
     'GET /children': { body: children },
+    // A report of AI content (C-22): kept by the service, nothing comes back but its id.
+    'POST /children/{id}/ai-reports': { status: 201, body: { id: 'r-1' } },
     // Kept, as the children service does: the chat then loads it (without it, a 404 sends
     // the page Home, which a fast test could miss and a slowed one, SLOWMO, sees).
     'POST /children': ({ body }) => {
@@ -252,40 +308,40 @@ export const scenarios = {
       ),
     ),
 
-  /** An admin: only the admin page. */
-  admin: (): Stubs => ({
-    ...parent([]),
-    'GET /auth/me': { body: aMe({ role: 'admin', email: 'admin@example.test' }) },
-    'GET /auth/allowed-emails': { body: anAllowedEmailPage() },
-    'POST /auth/allowed-emails': { status: 201, body: anAllowedEmail({ key: 'k-new' }) },
-    'POST /auth/allowed-emails/search': { body: anAllowedEmail() },
-    'DELETE /auth/allowed-emails/{key}': { status: 204, body: null },
-    'GET /auth/accounts': { body: anAccountPage() },
-    'POST /auth/accounts/search': { body: anAccount() },
-    'POST /auth/accounts/{id}/lock': ({ params }) => ({
-      body: { id: params['id'] ?? '', locked: true },
-    }),
-    'POST /auth/accounts/{id}/unlock': ({ params }) => ({
-      body: { id: params['id'] ?? '', locked: false },
-    }),
-    'PATCH /auth/accounts/{id}/role': ({ params, body }) => ({
-      body: { id: params['id'] ?? '', role: (body as { role: 'admin' | 'parent' }).role },
-    }),
-    'GET /users/profiles': { body: { items: [] } },
-  }),
+  /** Signed in for the first time: only the first-run step (docs/cognito-auth-plan.md 4.8),
+   *  until it's sent; then the account is onboarded, as the users service records it. */
+  firstRun: (): Stubs => {
+    let current = aNewUserAccount();
+    return {
+      ...parent([]),
+      'GET /users/me': () => ({ body: current }),
+      'PUT /users/me/onboarding': ({ body }) => {
+        const sent = body as RequestOf<'PUT /users/me/onboarding'>;
+        const refused = onboardingRefusal(sent);
+        if (refused) return refused;
+        current = onboardedAccount(sent);
+        return { body: current };
+      },
+      // Refused before the step, as require_self refuses it (403 onboarding_required).
+      'GET /users/{user_id}/preferences': () =>
+        current.onboarded
+          ? { body: somePreferences() }
+          : {
+              status: 403,
+              body: {
+                detail: {
+                  code: 'onboarding_required',
+                  msg: 'Finish setting up your account first.',
+                },
+              },
+            },
+    };
+  },
 
-  /** Signed out: /auth/me and the refresh both 401. */
+  /** Signed out: /users/me 401s, and so does the edge's refresh (e2e/fixtures.ts). */
   signedOut: (): Stubs => ({
-    'GET /auth/me': { status: 401, body: { detail: 'Not authenticated' } },
-    'POST /auth/refresh': { status: 401, body: { detail: 'Not authenticated' } },
-    'POST /auth/logout': { status: 204, body: null },
-    'POST /auth/login': { body: aToken() },
-    'POST /auth/register': { status: 201, body: aToken() },
-    'POST /auth/google': { body: aToken() },
+    'GET /users/me': { status: 401, body: { detail: 'Not authenticated' } },
   }),
 } satisfies Record<string, () => Stubs>;
 
 export type ScenarioName = keyof typeof scenarios;
-
-/** An account to use in admin tests. */
-export { anAccount };

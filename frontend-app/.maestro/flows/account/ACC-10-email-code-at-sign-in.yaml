@@ -1,0 +1,38 @@
+# ACC-10: the email code at sign-in turns on and off (PUT /users/me/mfa, each sent once).
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: Address line 1
+    timeout: 30000
+# Down to the next card, so the switch is on screen too, not only the card's heading.
+- scrollUntilVisible:
+    element: Download my data
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: email-code-switch
+- extendedWaitUntil:
+    visible: We'll email you a code each time you sign in with your password\.
+    timeout: 30000
+- tapOn:
+    id: email-code-switch
+- extendedWaitUntil:
+    visible: Sign-in no longer asks for an emailed code\.
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: PUT /users/me/mfa
+      EXPECTED: '[{"email":true},{"email":false}]'
+- runFlow: ../../subflows/finish.yaml

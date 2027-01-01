@@ -1,9 +1,9 @@
-"""The children service (build plan 4.1). The plan's checks:
+"""The children service. The plan's checks:
 - avatar keys only under `…/avatar/`;
 - files over 5 MB rejected;
 - the 10-children limit;
 - unknown fields rejected.
-Plus ownership, one child.changed snapshot per write, progress.profile, and the
+Plus ownership, the onboarding gate, one child.changed snapshot per write, progress.profile, and the
 internal read-through."""
 
 import asyncio
@@ -15,11 +15,11 @@ from typing import Any
 import httpx
 import pytest
 from children_testkit import (
-    ADMIN,
     BUCKET,
     LOCATION,
     OTHER,
     PARENT,
+    POOLS,
     Running,
     add_child,
     auth_header,
@@ -33,6 +33,7 @@ from children.app.store import CHILDREN
 from common import upload_tracking
 from common.routers import api_routes, assert_every_route_has_a_policy
 
+COGNITO_ISSUER = "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Test"
 API = "/api/v1/children"
 
 
@@ -77,9 +78,14 @@ def test_every_route_declares_a_policy_and_stays_on_its_app():
         f"{API}/{{id}}/kids/events",
         f"{API}/{{id}}/intros",
         f"{API}/{{id}}/intros/{{key}}",
+        f"{API}/{{id}}/ai-reports",
     }
     internal = {r.path for r in api_routes(main.internal_app)}
-    assert internal == {"/internal/ping", "/internal/children/{id}"}
+    assert internal == {
+        "/internal/ping",
+        "/internal/export/{location}/{user_id}",
+        "/internal/children/{id}",
+    }
 
 
 def _public(method: str, path: str, **kwargs: Any) -> httpx.Response:
@@ -232,44 +238,25 @@ def test_someone_elses_child_is_not_found(mongo_uri):
 
 
 @pytest.mark.live_service
-def test_admins_read_with_the_owners_location_and_never_write(mongo_uri):
+def test_a_parent_who_hasnt_onboarded_is_refused(mongo_uri):
     async def test(r: Running) -> None:
         child = (await add_child(r)).json()
-        admin = auth_header(ADMIN)
-        listed = await r.http.get(
-            API, params={"user_id": PARENT, "location": LOCATION}, headers=admin
-        )
-        assert [c["id"] for c in listed.json()] == [child["id"]]
-        one = await r.http.get(f"{API}/{child['id']}", params={"location": LOCATION}, headers=admin)
-        assert one.status_code == 200
-        reads = [
-            (e.permission, e.subject_id) for e in r.audit if e.privileged and e.outcome == "allowed"
-        ]
-        assert reads == [("children:read:any", PARENT)] * 2
-        no_location = await r.http.get(f"{API}/{child['id']}", headers=admin)
-        assert (no_location.status_code, _code(no_location)) == (422, "location_required")
-        assert (await r.http.get(API, params={"user_id": PARENT}, headers=admin)).status_code == 422
-        elsewhere = await r.http.get(
-            f"{API}/{child['id']}", params={"location": "us"}, headers=admin
-        )
-        assert elsewhere.status_code == 404
-        # Refused reads are audited too (review): a probe for ids leaves a trace.
-        denied = [(e.subject_id, e.status) for e in r.audit if e.outcome == "denied"]
-        assert (None, 422) in denied and (None, 404) in denied
-        # A parent can't read another family's list.
-        nosy = await r.http.get(
-            API, params={"user_id": OTHER, "location": LOCATION}, headers=auth_header()
-        )
-        assert (nosy.status_code, _code(nosy)) == (403, "forbidden")
-        # Admins don't add or change children.
+        early = auth_header(onboarded=False)
         for method, path, body in (
+            ("GET", API, None),
             ("POST", API, {"name": "A"}),
+            ("GET", f"{API}/{child['id']}", None),
             ("PATCH", f"{API}/{child['id']}", {"name": "B"}),
             ("DELETE", f"{API}/{child['id']}", None),
             ("POST", f"{API}/{child['id']}/avatar/presign", {"content_type": "image/png"}),
+            ("POST", f"{API}/{child['id']}/connect/visit", None),
         ):
-            refused = await r.http.request(method, path, json=body, headers=admin)
-            assert (refused.status_code, _code(refused)) == (403, "parents_only")
+            refused = await r.http.request(method, path, json=body, headers=early)
+            assert (refused.status_code, _code(refused)) == (403, "onboarding_required")
+        # A token without a uid isn't linked to an account yet.
+        unlinked = await r.http.get(API, headers=POOLS.header(None, LOCATION))
+        assert (unlinked.status_code, _code(unlinked)) == (403, "account_not_linked")
+        assert (await r.http.get(API, headers=auth_header())).json()[0]["id"] == child["id"]
 
     live(mongo_uri, test)
 
@@ -630,11 +617,13 @@ def test_from_env_builds_every_part(fake_aws_credentials, monkeypatch, tmp_path)
     monkeypatch.chdir(tmp_path)
     for name in ("REDIS_URL", "AWS_ENDPOINT_URL", "UPLOADS_BUCKET_NAME"):
         monkeypatch.delenv(name, raising=False)
-    from children_testkit import CHILDREN_PRIVATE, JWT_PUBLIC, KID
+    from children_testkit import CHILDREN_PRIVATE
 
     env = {
+        "APP_ENV": "local",
         "MONGODB_URI": "mongodb://x", "MONGODB_DB_NAME": "x",
-        "JWT_PUBLIC_KEYS": json.dumps({KID: JWT_PUBLIC}),
+        "COGNITO_POOLS": json.dumps({"in": COGNITO_ISSUER}),
+        "COGNITO_CLIENT_IDS": json.dumps(["test-client"]),
         "INTERNAL_SIGNING_KID": "c1", "INTERNAL_SIGNING_KEY": CHILDREN_PRIVATE,
         "INTERNAL_PUBLIC_KEYS": "{}",
     }  # fmt: skip
@@ -650,12 +639,14 @@ def test_from_env_builds_every_part(fake_aws_credentials, monkeypatch, tmp_path)
 
 @pytest.mark.live_service
 def test_the_lifespan_shares_one_runtime(mongo_uri, monkeypatch, fake_aws_credentials):
-    from children_testkit import CHILDREN_PRIVATE, JWT_PUBLIC, KID
+    from children_testkit import CHILDREN_PRIVATE
 
     db_name = f"children_env_{uuid.uuid4().hex[:8]}"
     for key, value in {
+        "APP_ENV": "local",
         "MONGODB_URI": mongo_uri, "MONGODB_DB_NAME": db_name,
-        "JWT_PUBLIC_KEYS": json.dumps({KID: JWT_PUBLIC}),
+        "COGNITO_POOLS": json.dumps({"in": COGNITO_ISSUER}),
+        "COGNITO_CLIENT_IDS": json.dumps(["test-client"]),
         "INTERNAL_SIGNING_KID": "c1", "INTERNAL_SIGNING_KEY": CHILDREN_PRIVATE,
         "INTERNAL_PUBLIC_KEYS": "{}",
     }.items():  # fmt: skip
@@ -689,7 +680,7 @@ def test_the_lifespan_shares_one_runtime(mongo_uri, monkeypatch, fake_aws_creden
     asyncio.run(unconfigured())
 
 
-# ── the Connect visit (build plan 5.7) ─────────────────────────────────────────
+# ── the Connect visit ─────────────────────────────────────────
 
 
 async def _visit(r: Running, child_id: str, user_id: str = PARENT) -> httpx.Response:
@@ -772,8 +763,6 @@ def test_connect_refusals(mongo_uri):
         child_id = (await add_child(r)).json()["id"]
         assert _code(await _visit(r, child_id, OTHER)) == "child_not_found"
         assert _code(await _visit(r, str(uuid.uuid4()))) == "child_not_found"
-        admin = await _visit(r, child_id, ADMIN)
-        assert admin.status_code == 403 and _code(admin) == "parents_only"
         r.release.status = 404  # release has never heard of it: still locked
         assert _code(await _visit(r, child_id)) == "circle_locked"
         for status, down, odd in ((500, False, False), (200, True, False), (200, False, True)):

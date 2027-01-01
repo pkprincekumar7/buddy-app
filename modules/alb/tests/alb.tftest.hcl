@@ -189,7 +189,7 @@ run "a_catch_all_target_needs_no_404_rule" {
   }
 }
 
-# The stack reads shared/service-routes.json (build plan 2.5): the same rules, here.
+# The stack reads shared/service-routes.json: the same rules, here.
 run "routes_from_the_shared_route_list" {
   command = apply
 
@@ -210,8 +210,8 @@ run "routes_from_the_shared_route_list" {
   }
 
   assert {
-    condition     = length(aws_lb_listener_rule.from_cloudfront) == 11 && length(aws_lb_target_group.service) == 9 && length(aws_lb_listener_rule.not_found) == 1
-    error_message = "11 rules (13.1, connect not built) to 9 target groups, plus the fixed 404."
+    condition     = length(aws_lb_listener_rule.from_cloudfront) == 10 && length(aws_lb_target_group.service) == 8 && length(aws_lb_listener_rule.not_found) == 1
+    error_message = "10 rules (13.1, connect not built) to 8 target groups, plus the fixed 404."
   }
   assert {
     condition = (

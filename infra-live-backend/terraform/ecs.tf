@@ -25,7 +25,7 @@
 # AWS/ApplicationELB metrics, which ECS publishes either way.
 #trivy:ignore:AVD-AWS-0034
 resource "aws_ecs_cluster" "backend" {
-  #checkov:skip=CKV_AWS_65:Container Insights is set per environment via var.enable_container_insights — on in prod; off in dev/sbx/stg, which only a few testers use and where autoscaling, alarms and the dashboard rely on the free AWS/ECS metrics (~$34/month per cluster saved)
+  #checkov:skip=CKV_AWS_65:Container Insights is set per environment via var.enable_container_insights — on in prod; off in dev/sbx/stg, which only a few testers use and where autoscaling, alarms and the dashboard rely on the free AWS/ECS metrics (~$139/month per cluster saved)
   name = "${var.app_name}-backend-${var.environment}"
 
   setting {
@@ -40,8 +40,8 @@ resource "aws_ecs_cluster" "backend" {
   lifecycle {
     # A scale-out or deploy must not run Atlas out of connections (TF-03, DB-02).
     precondition {
-      condition     = local.mongo_peak_connections <= var.mongodb_connection_budget
-      error_message = "At peak, this region's tasks could open ${local.mongo_peak_connections} MongoDB connections (peak tasks x (mongodb_max_pool_size + ${local.mongo_monitoring_connections_per_task})), over mongodb_connection_budget = ${var.mongodb_connection_budget}. Lower runtime_sizes' max_capacity or mongodb_max_pool_size, or raise the budget with a larger Atlas tier."
+      condition     = local.mongo_peak_connections <= local.mongodb_connection_budget
+      error_message = "At peak, this region's tasks could open ${local.mongo_peak_connections} MongoDB connections (peak tasks x (mongodb_max_pool_size + ${local.mongo_monitoring_connections_per_task})), over mongodb_connection_budget = ${local.mongodb_connection_budget}${contains(keys(var.region_capacity), var.aws_region) ? " (region_capacity's ${var.aws_region} values)" : ""}. Lower runtime_sizes' max_capacity or mongodb_max_pool_size, or raise the budget with a larger Atlas tier."
     }
   }
 }
@@ -126,7 +126,7 @@ module "service" {
   sustained_alarms        = each.value.sustained_alarms
   immediate_alarms        = each.value.immediate_alarms
   enable_sustained_alarms = var.enable_all_alarms
-  alarm_topic_arn         = aws_sns_topic.alerts.arn
+  alarm_topic_arn         = module.alerts.topic_arn
 
   # An HTTP service registers with the target group, which must already be
   # attached to the HTTPS listener; a worker's Spot tasks need the cluster to offer

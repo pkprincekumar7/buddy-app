@@ -27,12 +27,11 @@ updates:
 
   # Every backend requirements file moves together: each service pins its own versions, the
   # shared ones the same everywhere, and requirements-dev.txt must stay exactly their union
-  # (tools/tests/test_dev_requirements.py). So the minor/patch PR covers all ten folders, and
-  # a major is one PR per package across all ten (group-by), never one per folder.
+  # (tools/tests/test_dev_requirements.py). So the minor/patch PR covers all nine folders, and
+  # a major is one PR per package across all nine (group-by), never one per folder.
   - package-ecosystem: pip
     directories:
       - /backend
-      - /backend/auth
       - /backend/children
       - /backend/discover
       - /backend/grow
@@ -168,6 +167,7 @@ updates:
       - /infra-live-backend/terraform
       - /infra-live-edge/terraform
       - /infra-live-frontend/terraform
+      - /infra-live-identity/terraform
       - /infra-live-scheduler/terraform
       - /modules/*
     schedule:

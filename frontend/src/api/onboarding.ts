@@ -1,4 +1,4 @@
-// The conversational onboarding (build plan 7.5), through the generated client. The app
+// The conversational onboarding, through the generated client. The app
 // keeps the answers while the parent chats, then saves all seven in one PUT at the end.
 // Onboarding then records the chat as done, and discover starts the personality on its
 // own: the app starts no job.

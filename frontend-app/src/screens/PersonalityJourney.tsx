@@ -82,7 +82,7 @@ export default function PersonalityJourney() {
   const { view, exitChildView } = useViewMode();
   const childView = view.mode === 'child';
 
-  // The child and its personality (build plan 7.5): discover generates the personality on
+  // The child and its personality: discover generates the personality on
   // its own once the chat is saved, so the hub only waits for it (or retries a failure).
   const { journey, retry, refreshChild } = useJourney(
     childId,
@@ -122,7 +122,7 @@ export default function PersonalityJourney() {
   const childName = child?.name ?? '';
   const isAnalyzing = journey.status === 'analyzing';
 
-  // Each circle's state, set by the services when it's completed (build plan 7.4).
+  // Each circle's state, set by the services when it's completed.
   // In child view they follow what the child has done there instead (child view's own
   // order, decided 2026-11-11): each circle opens once the one before is done in child view.
   const kidDone = useKidActivity(childView ? childId : undefined).activity

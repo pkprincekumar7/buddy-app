@@ -1,4 +1,4 @@
-import { account, firstName as firstNameOf, type Profile } from '@/api/account';
+import { firstName as firstNameOf, type Profile } from '@/api/account';
 import React from 'react';
 import { Text, View } from 'react-native';
 import Animated, { Easing, Keyframe, ZoomIn } from 'react-native-reanimated';
@@ -49,21 +49,12 @@ const leaf = raw['logo-leaf'];
 
 interface WelcomePhaseProps {
   onContinue: () => void;
-  isAuthenticated?: boolean;
   user?: { profile?: Profile | null; email?: string | null } | null;
 }
 
-export default function WelcomePhase({
-  onContinue,
-  isAuthenticated,
-  user,
-}: WelcomePhaseProps) {
+export default function WelcomePhase({ onContinue, user }: WelcomePhaseProps) {
   const enter = useEntering();
   const firstName = firstNameOf(user) ?? 'there';
-
-  const handleGoogleLogin = () => {
-    void account.redirectToLogin();
-  };
 
   return (
     <Animated.View
@@ -151,30 +142,14 @@ export default function WelcomePhase({
           entering={enter(rise(1.3, 0.45, 10))}
           className="w-full items-center gap-2 pt-1"
         >
-          {isAuthenticated ? (
-            <Button
-              onPress={onContinue}
-              accessibilityLabel="Let's start"
-              className="h-12 rounded-full bg-primary px-12 text-base font-semibold text-primary-foreground"
-              style={CTA_STYLE}
-            >
-              {"Let's start →"}
-            </Button>
-          ) : (
-            <>
-              <Button
-                onPress={handleGoogleLogin}
-                accessibilityLabel="Get started"
-                className="h-12 rounded-full bg-primary px-12 text-base font-semibold text-primary-foreground"
-                style={CTA_STYLE}
-              >
-                {'Get started →'}
-              </Button>
-              <Text className="text-center text-xs text-muted-foreground/60">
-                Sign in to save your progress securely
-              </Text>
-            </>
-          )}
+          <Button
+            onPress={onContinue}
+            accessibilityLabel="Let's start"
+            className="h-12 rounded-full bg-primary px-12 text-base font-semibold text-primary-foreground"
+            style={CTA_STYLE}
+          >
+            {"Let's start →"}
+          </Button>
           <Text className="text-center text-xs text-muted-foreground/50">
             Takes about 2 minutes
           </Text>

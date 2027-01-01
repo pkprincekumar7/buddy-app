@@ -1,4 +1,4 @@
-// Voice input's transcription (build plan 7.8), through the shared service's generated
+// Voice input's transcription, through the shared service's generated
 // client: the recording goes up as multipart `audio`, and the text comes back. Nothing
 // is stored. Web only: the mobile app recognises speech on the device.
 

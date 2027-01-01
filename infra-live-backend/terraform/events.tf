@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------
 # Events — SNS topics, SQS queues, DLQs and subscriptions from the event
-# catalogue (../../modules/events, docs/auth-users-split.md 7.2)
+# catalogue (../../modules/events, docs/backend-design.md 7.2)
 #
 # One topic per producing service and one queue per consuming service, in this
 # region, for the services in local.split_services. The workers get their own topic's ARN and queue's URL (services.tf), and
@@ -21,5 +21,5 @@ module "events" {
   queue_visibility_timeout_seconds = 60
 
   enable_alarms   = var.enable_all_alarms
-  alarm_topic_arn = aws_sns_topic.alerts.arn
+  alarm_topic_arn = module.alerts.topic_arn
 }

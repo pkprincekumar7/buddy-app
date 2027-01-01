@@ -1,4 +1,4 @@
-"""The growth areas' data and the generated sets' normalisers (docs/auth-users-split.md, 8, 12.1).
+"""The growth areas' data and the generated sets' normalisers (docs/backend-design.md, 8, 12.1).
 
 `area_data.json` is generated from the web app's `lib/growthAreaData.ts`
 (tests/fixtures/regenerate.sh): the six areas, the parent questions per area and the

@@ -16,6 +16,7 @@ variables {
   aws_region        = "ap-south-1"
   vpc_cidr          = "10.22.0.0/16"
   nat_gateway_count = 3
+  flow_logs_s3_arn  = "arn:aws:s3:::superpower-logs-prod-ap-south-1/vpc-flow-logs"
   endpoint_client_security_groups = {
     api_task    = { id = "sg-api", description = "HTTPS from API task SG" }
     worker_task = { id = "sg-worker", description = "HTTPS from worker task SG" }
@@ -58,8 +59,12 @@ run "prod_address_plan_and_names" {
     error_message = "NAT n lives in public subnet n."
   }
   assert {
-    condition     = length(aws_vpc_endpoint.interface) == 5 && length(aws_vpc_endpoint.interface["ecr_api"].subnet_ids) == 3
-    error_message = "Prod gets all five interface endpoints in three AZs."
+    condition     = length(aws_vpc_endpoint.interface) == 6 && length(aws_vpc_endpoint.interface["ecr_api"].subnet_ids) == 3
+    error_message = "Prod gets all six interface endpoints in three AZs."
+  }
+  assert {
+    condition     = aws_vpc_endpoint.interface["cloudwatch_metrics"].service_name == "com.amazonaws.ap-south-1.monitoring" && aws_vpc_endpoint.interface["cloudwatch_metrics"].private_dns_enabled && aws_vpc_endpoint.interface["cloudwatch_metrics"].tags.Name == "superpower-cloudwatch-metrics-endpoint-prod"
+    error_message = "CloudWatch metrics (PutMetricData) go through their own interface endpoint, not the NAT (L17)."
   }
   assert {
     condition     = aws_vpc_endpoint.interface["cloudwatch_logs"].service_name == "com.amazonaws.ap-south-1.logs" && aws_vpc_endpoint.interface["cloudwatch_logs"].tags.Name == "superpower-cloudwatch-logs-endpoint-prod"
@@ -76,6 +81,10 @@ run "prod_address_plan_and_names" {
   assert {
     condition     = output.private_subnet_ids == [for k in ["1", "2", "3"] : aws_subnet.private[k].id]
     error_message = "private_subnet_ids is ordered AZ 1 to 3."
+  }
+  assert {
+    condition     = alltrue([for s in aws_subnet.private : s.timeouts.delete == "40m"])
+    error_message = "Private subnets wait up to 40 minutes on delete, for a VPC Lambda's network interfaces to be released."
   }
   assert {
     condition     = aws_internet_gateway.igw.vpc_id == aws_vpc.main.id && aws_internet_gateway.igw.tags.Name == "superpower-backend-igw-prod"
@@ -103,6 +112,23 @@ run "prod_address_plan_and_names" {
   }
 }
 
+run "prod_flow_logs_to_s3_as_parquet" {
+  command = apply
+
+  assert {
+    condition     = aws_flow_log.vpc[0].vpc_id == aws_vpc.main.id && aws_flow_log.vpc[0].traffic_type == "ALL" && aws_flow_log.vpc[0].log_destination_type == "s3" && aws_flow_log.vpc[0].log_destination == "arn:aws:s3:::superpower-logs-prod-ap-south-1/vpc-flow-logs"
+    error_message = "With flow_logs_s3_arn set, every flow of the VPC is logged to that bucket and prefix (L10)."
+  }
+  assert {
+    condition     = one(aws_flow_log.vpc[0].destination_options).file_format == "parquet" && one(aws_flow_log.vpc[0].destination_options).hive_compatible_partitions && one(aws_flow_log.vpc[0].destination_options).per_hour_partition
+    error_message = "Flow logs are Parquet in hourly Hive-style partitions (Athena-ready)."
+  }
+  assert {
+    condition     = aws_flow_log.vpc[0].tags.Name == "superpower-backend-vpc-flow-logs-prod" && output.flow_log_id == aws_flow_log.vpc[0].id
+    error_message = "The flow log is named after the app and environment, and its ID is an output."
+  }
+}
+
 run "stg_two_nats_share_az2" {
   command = apply
 
@@ -110,6 +136,12 @@ run "stg_two_nats_share_az2" {
     environment       = "stg"
     vpc_cidr          = "10.13.0.0/16"
     nat_gateway_count = 2
+    flow_logs_s3_arn  = null
+  }
+
+  assert {
+    condition     = length(aws_flow_log.vpc) == 0 && output.flow_log_id == null
+    error_message = "Without flow_logs_s3_arn there is no flow log."
   }
 
   assert {
@@ -117,7 +149,7 @@ run "stg_two_nats_share_az2" {
     error_message = "With 2 NATs, AZ 3 shares AZ 2's NAT."
   }
   assert {
-    condition     = length(aws_vpc_endpoint.interface) == 5 && length(aws_vpc_endpoint.interface["xray"].subnet_ids) == 2
+    condition     = length(aws_vpc_endpoint.interface) == 6 && length(aws_vpc_endpoint.interface["cloudwatch_metrics"].subnet_ids) == 2
     error_message = "Stg gets interface endpoints in two AZs."
   }
   assert {
@@ -133,6 +165,7 @@ run "dev_single_nat_no_interface_endpoints" {
     environment       = "dev"
     vpc_cidr          = "10.2.0.0/16"
     nat_gateway_count = 1
+    flow_logs_s3_arn  = null
   }
 
   assert {
@@ -157,6 +190,16 @@ run "rejects_a_non_slash_16" {
   }
 
   expect_failures = [var.vpc_cidr]
+}
+
+run "rejects_a_flow_log_destination_that_isnt_a_bucket" {
+  command = plan
+
+  variables {
+    flow_logs_s3_arn = "arn:aws:logs:ap-south-1:111111111111:log-group:flow"
+  }
+
+  expect_failures = [var.flow_logs_s3_arn]
 }
 
 run "rejects_four_nat_gateways" {

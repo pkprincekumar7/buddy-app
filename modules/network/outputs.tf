@@ -42,3 +42,8 @@ output "nat_gateway_count" {
   description = "NAT Gateways created."
   value       = length(aws_nat_gateway.nat)
 }
+
+output "flow_log_id" {
+  description = "ID of the VPC flow log (null when flow_logs_s3_arn is null)."
+  value       = one(aws_flow_log.vpc[*].id)
+}

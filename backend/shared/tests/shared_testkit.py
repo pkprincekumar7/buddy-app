@@ -1,13 +1,12 @@
 """Shared pieces of the shared service's tests (conftest.py exposes the fixtures).
 
 The service has no database, so nothing here needs MONGODB_TEST_URI: `running` wires it to
-an in-process Moto S3 (the assets bucket) and a fake OpenAI client, and signs tokens with
-a key made per run.
+an in-process Moto S3 (the assets bucket) and a fake OpenAI client, and signs Cognito-shaped
+tokens with a key made per run (common.cognito_testing).
 """
 
 from __future__ import annotations
 
-import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -17,22 +16,19 @@ from typing import Any
 
 import boto3
 import httpx
-import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+from cryptography.hazmat.primitives.asymmetric import ed25519
 from moto import mock_aws
 
-from common.authz import Authorizer, AuthzConfig, AuthzEntry
+from common.cognito_testing import TestPools
 from common.internal_client import InternalClient, ServiceTokenSigner
 from common.limiter import RateLimits
 from shared.app import main
 from shared.app.runtime import _S3_CONFIG, ASSETS_REGION, Runtime, SharedSettings
 
-KID = "k1"
 PARENT = str(uuid.uuid4())
-ADMIN = str(uuid.uuid4())
-ROLES = {PARENT: "parent", ADMIN: "admin"}
+POOLS = TestPools()
 BUCKET = "superpower-assets-test"
 
 
@@ -47,15 +43,6 @@ def fake_aws_credentials(monkeypatch, tmp_path):
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "t")
 
 
-def _rsa() -> tuple[Any, str]:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    public = key.public_key().public_bytes(
-        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-    )
-    return key, public.decode()
-
-
-JWT_PRIVATE, JWT_PUBLIC = _rsa()
 SHARED_PRIVATE = (
     ed25519.Ed25519PrivateKey.generate()
     .private_bytes(
@@ -65,19 +52,8 @@ SHARED_PRIVATE = (
 )
 
 
-def auth_header(sub: str = PARENT) -> dict[str, str]:
-    now = int(time.time())
-    claims = {
-        "sub": sub, "iat": now, "iat_ms": now * 1000, "exp": now + 600, "type": "access",
-        "location": "in", "iss": "superpower-local", "aud": "superpower-api",
-    }  # fmt: skip
-    token = jwt.encode(claims, JWT_PRIVATE, algorithm="RS256", headers={"kid": KID})
-    return {"Authorization": f"Bearer {token}"}
-
-
-async def _fill(user_id: str) -> AuthzEntry | None:
-    role = ROLES.get(user_id)
-    return None if role is None else AuthzEntry(ver=1, role=role, locked=False, deleting=False)
+def auth_header(uid: str = PARENT, *, onboarded: bool = True) -> dict[str, str]:
+    return POOLS.header(uid, "in", onboarded=onboarded)
 
 
 @dataclass
@@ -129,15 +105,7 @@ async def running(*, openai: bool = True, assets: bool = True) -> AsyncIterator[
         )
         runtime = Runtime(
             settings=settings,
-            authorizer=Authorizer(
-                AuthzConfig(
-                    public_keys={KID: JWT_PUBLIC},
-                    issuer="superpower-local",
-                    audience="superpower-api",
-                ),
-                cache=None,
-                fill=_fill,
-            ),
+            authorizer=POOLS.authorizer(),
             internal=InternalClient(ServiceTokenSigner("shared", "s1", SHARED_PRIVATE)),
             limits=RateLimits(None, prefix="shared"),
             openai=fake if openai else None,

@@ -1,4 +1,4 @@
-// Grow, the six growth areas (build plan 7.6), through the generated client. One document
+// Grow, the six growth areas, through the generated client. One document
 // per area holds the parent's answers and the generated parts (the parent's questions and
 // the three-month recommendations, written from the answers and the child's latest run of
 // the area's world in child view). Grow writes the generated parts itself, from prompts

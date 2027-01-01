@@ -53,7 +53,7 @@ export interface paths {
         put?: never;
         /**
          * Transcribe
-         * @description A voice recording (`audio`: webm, mp3, wav, m4a, ogg or mp4, ≤ 10 MB) to text, parents only. Nothing is stored, and the audio isn't kept or logged.
+         * @description A voice recording (`audio`: webm, mp3, wav, m4a, ogg or mp4, ≤ 10 MB) to text. Nothing is stored, and the audio isn't kept or logged.
          */
         post: operations["transcribe_api_v1_speech_transcriptions_post"];
         delete?: never;
@@ -71,7 +71,7 @@ export interface paths {
         };
         /**
          * Apk Link
-         * @description A 5-minute link to the newest Android APK, parents only.
+         * @description A 5-minute link to the newest Android APK.
          */
         get: operations["apk_link_api_v1_downloads_apk_get"];
         put?: never;

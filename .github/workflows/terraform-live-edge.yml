@@ -42,6 +42,13 @@ on:
         required: false
         default: "auto"
         type: string
+      # A prod destroy runs only with this exact text (check_destroy_confirmation in
+      # scripts/workflow-inputs.sh). Ignored for every other action and environment.
+      confirm:
+        description: "Only for a prod destroy: type 'destroy prod' to confirm"
+        required: false
+        default: ""
+        type: string
   workflow_call:
     inputs:
       action:
@@ -57,6 +64,10 @@ on:
         type: string
         required: false
         default: "auto"
+      confirm:
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -106,11 +117,13 @@ jobs:
           ACTION:           ${{ inputs.action }}
           BACKEND_REGIONS:  ${{ inputs.backend_regions }}
           BOOTSTRAP_REGION: ${{ inputs.bootstrap_region || 'auto' }}
+          CONFIRM:          ${{ inputs.confirm }}
         run: |
           set -euo pipefail
           source scripts/workflow-inputs.sh
           check_environment "$ENVIRONMENT"
           check_action "$ACTION"
+          check_destroy_confirmation "$ACTION" "$ENVIRONMENT" "$CONFIRM"
           REGIONS=$(regions_json "$BACKEND_REGIONS")
           check_bootstrap_region "$BOOTSTRAP_REGION" "$REGIONS"
           echo "regions=$REGIONS" >> "$GITHUB_OUTPUT"
@@ -146,8 +159,7 @@ jobs:
       # The checked JSON array, not the typed text (TF-01).
       TF_VAR_backend_regions: ${{ needs.validate.outputs.regions }}
       # Resolved per GitHub environment, so dev/sbx/stg/prod each use their own values:
-      # vars.* = environment variables (non-sensitive names, IDs, ARNs, public
-      # keys), secrets.* = environment secrets (credentials only). See docs/ci-cd.md.
+      # vars.* = environment variables (non-sensitive names, IDs, ARNs), secrets.* = environment secrets (credentials only). See docs/ci-cd.md.
       TF_VAR_app_name:                      ${{ vars.APP_NAME }}
       TF_VAR_repository:                    ${{ github.repository }}
       TF_VAR_domain_name:                   ${{ vars.DOMAIN_NAME }}
@@ -159,7 +171,6 @@ jobs:
       TF_VAR_acm_certificate_arn_us_east_1: ${{ fromJSON(vars.ACM_CERTIFICATE_ARNS || '{}')['us-east-1'] }}
       TF_VAR_spa_bucket_name:          ${{ vars.SPA_BUCKET_NAME }}
       TF_VAR_assets_bucket_name:       ${{ vars.ASSETS_BUCKET_NAME }}
-      TF_VAR_jwt_public_keys:          ${{ vars.JWT_PUBLIC_KEYS }}
       # No secrets here (SEC-06): a job-level value reaches every step,
       # third-party actions included. TF_VAR_origin_verify_secret(_next) are
       # set on the two plan steps only; apply reads them from the saved plan.
@@ -167,6 +178,9 @@ jobs:
       # The edge alarms' email (OBS-01), the same variable the backend stack uses.
       # Needed where enable_alarms = true (stg, prod); Terraform checks it.
       TF_VAR_ops_email: ${{ vars.OPS_EMAIL }}
+      # Optional (OBS-01): Console Mobile App device ARNs, a JSON list, that get a push
+      # for every alarm going into ALARM (alarms.tf). Unset: '[]', no push.
+      TF_VAR_alarm_push_device_arns: ${{ vars.ALARM_PUSH_DEVICE_ARNS || '[]' }}
       # TF_VAR_uploads_bucket_names is not set here — it is a JSON map built
       # from whichever regions are in inputs.backend_regions and written to
       # GITHUB_ENV by the "Resolve uploads bucket names" step below.
@@ -188,7 +202,6 @@ jobs:
           ACM_CERTIFICATE_ARN_US_EAST_1: ${{ fromJSON(vars.ACM_CERTIFICATE_ARNS || '{}')['us-east-1'] }}
           SPA_BUCKET_NAME:               ${{ vars.SPA_BUCKET_NAME }}
           ASSETS_BUCKET_NAME:            ${{ vars.ASSETS_BUCKET_NAME }}
-          JWT_PUBLIC_KEYS:               ${{ vars.JWT_PUBLIC_KEYS }}
           GLOBAL_LOGGING_BUCKET_NAME:    ${{ vars.GLOBAL_LOGGING_BUCKET_NAME }}
           ORIGIN_VERIFY_SECRET:          ${{ secrets.ORIGIN_VERIFY_SECRET }}
           ENVIRONMENT: ${{ inputs.environment }}
@@ -206,7 +219,6 @@ jobs:
           # The UPLOADS_BUCKET_NAMES variable is checked per region in the
           # "Resolve uploads bucket names" step below, since which entries are
           # required depends on inputs.backend_regions.
-          [[ -z "$JWT_PUBLIC_KEYS"               ]] && missing+=("JWT_PUBLIC_KEYS (variable)")
           [[ -z "$ORIGIN_VERIFY_SECRET"          ]] && missing+=("ORIGIN_VERIFY_SECRET")
           # GLOBAL_LOGGING_BUCKET_NAME required on prod (CloudTrail us-east-1 + WAF logging)
           if [[ "${ENVIRONMENT}" == "prod" && -z "$GLOBAL_LOGGING_BUCKET_NAME" ]]; then

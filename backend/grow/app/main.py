@@ -1,7 +1,7 @@
 """The grow service's two apps, run by `python -m common.serve grow`.
 
 `app` is public (port 8000, ALB rule 30: `/api/v1/children/*/growth-areas*`); `internal_app`
-is internal (port 8001, Cloud Map only). Each endpoint is in docs/auth-users-split-api.md:
+is internal (port 8001, Cloud Map only). Each endpoint is in docs/api.md:
 
 - `GET /api/v1/children/{id}/growth-areas`: every area, in one query;
 - `PUT …/growth-areas/{area_id}`: the parent's progress through an area, and its completion;
@@ -12,9 +12,8 @@ is internal (port 8001, Cloud Map only). Each endpoint is in docs/auth-users-spl
 - `GET /internal/grow/children/{id}/status` (transform's confirm-before-deny) and `…/areas`
   (transform's and release's read-through of `growth_inputs`).
 
-**Access** follows the circle rules (grow.app.access): the child's parent, or an admin
-with `children:read:any` reading with the owner's `?location=` (audited); unlocked once
-Discover is done. **Events:** completing an area publishes `grow.area_completed` (and, the
+**Access** follows the circle rules (grow.app.access): the child's parent only, unlocked
+once Discover is done. **Events:** completing an area publishes `grow.area_completed` (and, the
 first time for the child, `grow.completed`); editing a completed one, `grow.area_updated`;
 each in the save's transaction. An answered area is also completed by its recommendations'
 job, with the same events in the job's transaction (grow.app.generation). The HTTP runtime
@@ -42,6 +41,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from common.audit import route_template
 from common.authz import Caller, current_caller, signed_in
 from common.events import Event, add_to_outbox, is_tombstoned, tombstone_key, write_guards
+from common.export import add_export_route
 from common.generation.jobs import JobRefused, TargetRefused
 from common.internal_client import allow_callers
 from common.metrics import MetricsPublisher
@@ -79,9 +79,9 @@ from grow.app.store import (
     area_doc_id,
     valid_area_id,
 )
+from grow.app.store import GROWTH_AREAS as _GROWTH_AREAS
 
 LOCATION_PATTERN = r"^[a-z0-9_-]{1,16}$"
-READ_ANY = "children:read:any"
 # Confirm-before-deny for transform (12.4); the circles that copy the areas (7.5).
 STATUS_CALLERS = ("transform",)
 AREAS_CALLERS = ("transform", "release")
@@ -216,10 +216,6 @@ AreaId = Annotated[
         description="The area's id (today's: `self_care`, `life_ambition`, …); never starting "
         f"with {', '.join(RESERVED_PREFIXES)}",
     ),
-]
-LocationQuery = Annotated[
-    str | None,
-    Query(pattern=LOCATION_PATTERN, description="The owner's location (admins only)"),
 ]
 
 
@@ -431,37 +427,14 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": SERVICE}
 
 
-async def _admin_child(
-    request: Request, runtime: Runtime, caller: Caller, child_id: str, location: str | None
-) -> dict[str, Any]:
-    """An admin's read (`children:read:any`): audited whether it's allowed or refused."""
-    try:
-        if location is None:
-            raise error(422, "location_required", "Pass ?location= (the owner's location)")
-        child = await child_for(runtime, child_id, location=location, owner=None)
-    except HTTPException as exc:
-        runtime.authorizer.record(
-            request, caller, READ_ANY, None, privileged=True, status=exc.status_code
-        )
-        raise
-    runtime.authorizer.record(request, caller, READ_ANY, child["user_id"], privileged=True)
-    return child
-
-
 @router.get(
     "",
     dependencies=[Depends(per_user("60/minute"))],
     description="Every growth area of the child, in the order they were started, with "
-    "`generating` naming the kinds with a job running. An admin with `children:read:any` "
-    "passes the owner's `?location=` (audited).",
+    "`generating` naming the kinds with a job running.",
 )
-async def list_areas(
-    request: Request, id: ChildId, runtime: Ready, caller: SignedIn, location: LocationQuery = None
-) -> Areas:
-    if caller.has(READ_ANY):
-        child = await _admin_child(request, runtime, caller, id, location)
-    else:
-        child = await _parents_child(runtime, caller, id)
+async def list_areas(id: ChildId, runtime: Ready, caller: SignedIn) -> Areas:
+    child = await _parents_child(runtime, caller, id)
     docs = (
         await runtime.db[GROWTH_AREAS]
         .find({"location": child["location"], "child_id": id, "user_id": child["user_id"]})
@@ -914,6 +887,12 @@ async def internal_areas(
             )
         )
     return AreaCopies(areas=copies)
+
+
+add_export_route(
+    internal_router, service=SERVICE, collections=(_GROWTH_AREAS, worlds.WORLD_RUNS),
+    ready=runtime_ready,
+)  # fmt: skip
 
 
 internal_app.include_router(internal_router)

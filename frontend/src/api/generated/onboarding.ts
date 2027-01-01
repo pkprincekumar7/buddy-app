@@ -31,7 +31,7 @@ export interface paths {
         };
         /**
          * Get Onboarding
-         * @description The child's answers once the conversation is finished, else `not_started`. An admin with `children:read:any` passes the owner's `?location=` (audited).
+         * @description The child's answers once the conversation is finished, else `not_started` (the child's parent only).
          */
         get: operations["get_onboarding_api_v1_children__id__onboarding_get"];
         /**
@@ -137,10 +137,7 @@ export interface operations {
     };
     get_onboarding_api_v1_children__id__onboarding_get: {
         parameters: {
-            query?: {
-                /** @description The owner's location (admins only) */
-                location?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The child's id */

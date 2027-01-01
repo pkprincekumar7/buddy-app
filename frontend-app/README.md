@@ -20,6 +20,10 @@ The app is a phone-width port of the web app in `frontend/` — same pages, flow
   `tailwind.config.js` (NativeWind classes with the web's names) and `src/theme/index.ts`
   (`color`, `rgb()`, `hsl()`, `css()` helpers). Never hardcode a color in a component.
 - Fonts are the web's Orbitron/Rajdhani files (`assets/fonts`), loaded in `App.tsx`.
+- `/standards-review frontend-app` audits code against those rules, from
+  `.claude/skills/standards-review/references/frontend-app-checklist.md`. That checklist names
+  files here in full (`frontend-app/src/…`), so renaming one means updating it too; the skill
+  path check (`./check.sh scripts`) fails until you do.
 
 ---
 
@@ -48,10 +52,10 @@ The app is a phone-width port of the web app in `frontend/` — same pages, flow
   - [iOS-Specific Settings](#ios-specific-settings)
   - [Running a Build](#running-a-build)
   - [Retrieving Build Artifacts](#retrieving-build-artifacts)
-  - [AWS OIDC Setup](#aws-oidc-setup-one-time-per-aws-account)
+  - [AWS role for the build workflows](#aws-role-for-the-build-workflows)
 - [Testing](#testing)
 - [Environment Variables](#environment-variables)
-- [Google Sign-In Setup](#google-sign-in-setup)
+- [Sign-in](#sign-in)
 - [Troubleshooting](#troubleshooting)
   - [`INSTALL_FAILED_INSUFFICIENT_STORAGE`](#install_failed_insufficient_storage)
 
@@ -93,8 +97,8 @@ Create the `.env` file at `frontend-app/.env` (`cp frontend-app/.env.example fro
 
 ```
 API_URL=http://localhost:8088
-GOOGLE_CLIENT_ID=
-IOS_CLIENT_ID=
+# The dev-only password form against the local stack's sign-in (see Sign-in below)
+LOCAL_SIGNIN=1
 # CDN_BASE_URL: leave unset in dev (it falls back to the web Vite dev server on port 5173)
 ```
 
@@ -231,7 +235,7 @@ Android Studio → **Device Manager → Create Virtual Device**.
 2. Select system image: choose **API 34 (Android 14)** — click **Download** next to it if not already installed (~1.5 GB), wait for it to finish, then select it → Next
 3. Finish the wizard — the new virtual device appears in Device Manager
 
-Recommended: **Pixel 7, API 34 with Google Play** system image (required for Google Sign-In on the emulator).
+Recommended: **Pixel 7, API 34 with Google Play** system image.
 
 > This app has heavy native modules (Skia, Reanimated). ABI splits are configured so the debug APK is ~60 MB (arm64-v8a only). First build takes 10–20 minutes; subsequent builds take 1–3 minutes.
 
@@ -712,6 +716,10 @@ Two workflow files build and publish the mobile app to S3:
 
 Both are triggered manually from **GitHub → Actions → select workflow → Run workflow**, and require choosing an environment (`dev`, `sbx`, `stg`, or `prod`). The built artifact is uploaded both as a **GitHub Actions artifact** (retained 14 days) and pushed to the **S3 backend bucket**. A `prod` run is refused unless it's started from the default branch (`main`), since the Android one replaces the APK parents download; CI status isn't checked. The release APK is arm64-v8a only (Play requires 64-bit).
 
+The `new-environment` Claude skill (`.claude/skills/`) names both files. If you rename one, update
+the skill in the same change: `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI)
+fails until you do.
+
 ---
 
 ### GitHub Environment Setup
@@ -730,7 +738,7 @@ Add these as **variables** (the workflows read `vars.*`; none is a credential) t
 | -------------------- | ----------------------------------------------- | ----------------------------------------------------- |
 | `SUBDOMAIN`          | CloudFront subdomain prefix                     | `superpower`                                          |
 | `DOMAIN_NAME`        | Root domain                                     | `learning-dev.com`                                    |
-| `GOOGLE_CLIENT_ID`   | Web OAuth 2.0 Client ID (same value as `.env`)  | `491922250866-xxx.apps.googleusercontent.com`         |
+| `APP_NAME`           | The app's name, for the identity stack's SSM parameters | `superpower`                                  |
 | `ROLE_ARN`           | AWS IAM role ARN for GitHub OIDC authentication | `arn:aws:iam::123456789012:role/github-superpower-ci` |
 | `ASSETS_BUCKET_NAME` | S3 bucket where APK / IPA files are uploaded    | `superpower-assets-dev`                               |
 
@@ -741,7 +749,7 @@ prod  →  https://{SUBDOMAIN}.{DOMAIN_NAME}              e.g. https://superpowe
 other →  https://{SUBDOMAIN}-{env}.{DOMAIN_NAME}        e.g. https://superpower-dev.learning-dev.com
 ```
 
-This value is written into `frontend-app/.env` as both `API_URL` and `CDN_BASE_URL` at the start of every workflow run. The iOS workflow additionally writes `IOS_CLIENT_ID`, which it requires (for Google Sign-In on iOS, once it's turned on there; see [Google Sign-In Setup](#google-sign-in-setup)).
+This value is written into `frontend-app/.env` as both `API_URL` and `CDN_BASE_URL` at the start of every workflow run, with `USER_POOLS`: each location's user pool, its mobile app client and its managed-login domain, which a job of their own reads from the identity stack's SSM parameters (`scripts/mobile-pools.sh`). So the identity stack (`infra-live-identity`) must be applied in the environment first. See [Sign-in](#sign-in).
 
 ---
 
@@ -810,11 +818,10 @@ This is fine for development testing on your own device. CI builds and distribut
 
 ### iOS-Specific Settings
 
-iOS builds need one extra **variable** and three extra **secrets** in each GitHub environment, on top of the shared set. The client ID isn't a credential (it ships inside the app), so it's a variable, like `GOOGLE_CLIENT_ID`. The signing Team ID is read from the provisioning profile, so `IOS_APPLE_TEAM_ID` is optional: set it only if you want the build to check the profile belongs to that team. The steps below show how to get each one.
+iOS builds need three extra **secrets** in each GitHub environment, on top of the shared set. The signing Team ID is read from the provisioning profile, so `IOS_APPLE_TEAM_ID` is optional: set it only if you want the build to check the profile belongs to that team. The steps below show how to get each one.
 
 | Name                              | Kind     | Description                                                              |
 | --------------------------------- | -------- | ------------------------------------------------------------------------ |
-| `IOS_CLIENT_ID`                   | variable | Google iOS OAuth 2.0 Client ID (same value as `IOS_CLIENT_ID` in `.env`) |
 | `IOS_APPLE_TEAM_ID` (optional)    | variable | 10-character Apple Developer Team ID; checked against the profile's      |
 | `IOS_CERTIFICATE_P12_BASE64`      | secret   | Base64-encoded Apple Distribution certificate (`.p12`)                   |
 | `IOS_CERTIFICATE_PASSWORD`        | secret   | Password chosen when exporting the `.p12`                                |
@@ -920,47 +927,11 @@ aws s3 cp s3://superpower-assets-dev/app-assets/applications/ios/Superpower-2026
 
 ---
 
-### AWS OIDC Setup (one-time, per AWS account)
+### AWS role for the build workflows
 
-The `ROLE_ARN` variable names an IAM role configured for GitHub OIDC. This is a one-time setup per AWS account. If it hasn't been done yet:
+`build-android-apk` and `build-ios-ipa` upload with the environment's deploy role: the `ROLE_ARN` **variable** of each GitHub environment (the workflows read `vars.ROLE_ARN`). It's set up once per AWS account, with the GitHub OIDC provider and a trust policy limited to that account's environment (`repo:<owner>/buddy-app:environment:<env>`): see [docs/environments.md](../docs/environments.md), section 4.
 
-**1 — Add the GitHub OIDC provider in IAM**
-
-- AWS Console → **IAM → Identity providers → Add provider**
-- Provider type: **OpenID Connect**
-- Provider URL: `https://token.actions.githubusercontent.com`
-- Audience: `sts.amazonaws.com`
-
-**2 — Create an IAM role**
-
-Create a role with the following trust policy (replace `YOUR_ORG` and `buddy-app`):
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Principal": {
-        "Federated": "arn:aws:iam::{ACCOUNT_ID}:oidc-provider/token.actions.githubusercontent.com"
-      },
-      "Action": "sts:AssumeRoleWithWebIdentity",
-      "Condition": {
-        "StringLike": {
-          "token.actions.githubusercontent.com:sub": "repo:YOUR_ORG/buddy-app:*"
-        },
-        "StringEquals": {
-          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
-        }
-      }
-    }
-  ]
-}
-```
-
-**3 — Attach a permissions policy**
-
-The role needs at minimum (the Android run also lists the APKs and deletes all but the newest 5):
+That role's `AdministratorAccess` covers the uploads. A scoped policy needs at least these statements (the Android run also lists the APKs and deletes all but the newest 5):
 
 ```json
 {
@@ -981,10 +952,6 @@ The role needs at minimum (the Android run also lists the APKs and deletes all b
 }
 ```
 
-**4 — Add the Role ARN as a variable**
-
-Copy the Role ARN (format: `arn:aws:iam::123456789012:role/role-name`) and add it as the `ROLE_ARN` **variable** in each GitHub environment (the workflows read `vars.ROLE_ARN`).
-
 ---
 
 ## Testing
@@ -1004,8 +971,8 @@ Managed by `react-native-config`. File location: `frontend-app/.env`
 | ------------------ | ----------------------------------------- | ------------------------- |
 | `API_URL`          | API base URL (the local gateway)          | `http://localhost:8088`   |
 | `CDN_BASE_URL`     | CDN base URL for static assets            | unset (Vite dev server, port 5173) |
-| `GOOGLE_CLIENT_ID` | Google Web OAuth 2.0 Client ID            | from Google Cloud Console |
-| `IOS_CLIENT_ID`    | Google iOS OAuth 2.0 Client ID (iOS only) | from Google Cloud Console |
+| `LOCAL_SIGNIN`     | `1`: the dev-only password form, not managed login (local and the Maestro test build; never a release build) | `1` |
+| `USER_POOLS`       | Managed login's pools, `location,user_pool_id,client_id,domain` joined by `;` (the build workflows write it) | unset (with `LOCAL_SIGNIN=1`) |
 | `E2E`              | Maestro test build only (`.env.e2e`, via `ENVFILE=.env.e2e`) | unset |
 | `POLL_TIMEOUT_MS`  | Maestro test build only: a shorter generation deadline (default 5 minutes) | unset |
 
@@ -1018,143 +985,35 @@ Managed by `react-native-config`. File location: `frontend-app/.env`
 
 ---
 
-## Google Sign-In Setup
+## Sign-in
 
-Google Sign-In works on **Android** via `@react-native-google-signin/google-signin`. On iOS the button is hidden in every build for now (`GOOGLE_SUPPORTED` in `src/screens/Login.tsx`), so the iOS steps below (3 and 5) only prepare for turning it on there; `build-ios-ipa.yml` already requires `IOS_CLIENT_ID`. The JS code is already wired up. The steps below are a one-time registration in Google Cloud Console.
+Accounts are by invitation, in Amazon Cognito user pools, one per location
+([docs/cognito-auth-plan.md](../docs/cognito-auth-plan.md); phase 2d is the app's part). The
+sign-in screen asks for the country, which picks the location and so the pool. `src/api/session.ts`
+then signs in one of two ways:
 
-### How it works
+- **Managed login** (release builds): Amplify Auth opens the pool's hosted sign-in page in the
+  system browser (email and password, or Google, set up on the pool, not in the app) and comes
+  back to `com.superpowerapp://auth/callback` (the intent filter in `AndroidManifest.xml`, the URL
+  type in `Info.plist`; the identity stack's `mobile_callback_urls`). The pools come from
+  `USER_POOLS`, built in by the build workflows. Amplify keeps the tokens in `expo-secure-store`.
+  Account settings' "Add a passkey" opens managed login's add-a-passkey page in the browser,
+  which comes back to `com.superpowerapp://auth/passkey` (the same intent filter and URL type).
+- **The dev-only password form** (`LOCAL_SIGNIN=1`): the screen asks for the email and password
+  and posts them to `/auth/signin` on `API_URL`, which locally is the gateway's route to the
+  dev-only sign-in on Moto (`backend/tools/local_signin.py`), and for the Maestro test build
+  the stand-in. Make a local user with `python -m users.seed` (the root `CLAUDE.md`, "Environment
+  & ports"). A release build never sets it: the build workflows fail if it's in `.env`.
 
-- The app is configured with a **Web OAuth Client ID** (`GOOGLE_CLIENT_ID` in `.env`), used by both platforms so the backend can verify the `idToken` server-side.
-- **Android** additionally requires an **Android OAuth Client ID** registered for each signing certificate's SHA-1 fingerprint. Google uses this to authorise the APK at runtime — you do not reference it in code.
-- **iOS** additionally requires an **iOS OAuth Client ID** (`IOS_CLIENT_ID` in `.env`) registered for the app's Bundle ID. This is passed as `iosClientId` in `GoogleSignin.configure()` at app startup. There's no built-in fallback ID: without `IOS_CLIENT_ID`, `App.tsx` skips `configure()` on iOS. The Sign-In button is hidden on iOS either way, so nothing there calls sign-in yet.
-- On sign-in, the native sheet returns an `idToken` which is sent to the backend's `/api/v1/auth/google` endpoint for verification.
+A first sign-in opens the first-run step (country, name, address, the statements to accept),
+which the users service records; the session is then refreshed so the token carries the
+`onboarded` claim the other services check. Signing out of all devices, changing the sign-in
+email, downloading your data and withdrawing consent for the children's data are in Account
+settings.
 
----
-
-### Step 1 — Get the SHA-1 fingerprint of your keystore (Android only)
-
-**Debug keystore** (for emulator and debug APKs):
-
-```bash
-cd frontend-app/android
-keytool -list -v \
-  -keystore app/debug.keystore \
-  -alias androiddebugkey \
-  -storepass android \
-  -keypass android \
-  | grep SHA1
-```
-
-Example output:
-
-```
-SHA1: AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD
-```
-
-**Release keystore** (for release APKs — run after generating your release keystore):
-
-```bash
-cd frontend-app/android
-keytool -list -v \
-  -keystore app/superpower-release.keystore \
-  -alias superpower \
-  | grep SHA1
-```
-
----
-
-### Step 2 — Create an Android OAuth Client ID in Google Cloud Console
-
-Do this once for the debug keystore, and again later for the release keystore.
-
-1. Go to [console.cloud.google.com](https://console.cloud.google.com) → **APIs & Services → Credentials**
-2. Click **Create Credentials → OAuth Client ID**
-3. Set **Application type** to **Android**
-4. Fill in:
-   - **Package name:** `com.superpowerapp`
-   - **SHA-1 certificate fingerprint:** paste the SHA1 from Step 1
-5. Click **Create**
-
-> You do not need to note down the Android Client ID — Google validates the APK's signature automatically at runtime.
-
----
-
-### Step 3 — Create an iOS OAuth Client ID in Google Cloud Console
-
-iOS needs its own Client ID registered against the app's Bundle ID. The button is hidden on iOS for now, so this prepares for turning it on there (and `build-ios-ipa.yml` requires the value).
-
-1. Go to [console.cloud.google.com](https://console.cloud.google.com) → **APIs & Services → Credentials**
-2. Click **Create Credentials → OAuth Client ID**
-3. Set **Application type** to **iOS**
-4. Fill in **Bundle ID**: `com.superpowerapp`
-   > To confirm: open `frontend-app/ios/Superpower.xcworkspace` in Xcode → select the Superpower target → **General** tab → **Bundle Identifier**
-5. Click **Create** and **copy the Client ID** (you will need it in Step 5)
-
----
-
-### Step 4 — Set the Web Client ID in `.env`
-
-The `GOOGLE_CLIENT_ID` must be the **Web OAuth 2.0 Client ID** — not the Android or iOS one. Find it in Google Cloud Console → **APIs & Services → Credentials** — it has type "Web application".
-
-```env
-GOOGLE_CLIENT_ID=491922250866-xxxxxxxxxxxxxxxxxxxx.apps.googleusercontent.com
-```
-
----
-
-### Step 5 — Set the iOS Client ID in `.env`
-
-Add the iOS Client ID you copied in Step 3:
-
-```env
-IOS_CLIENT_ID=491922250866-xxxxxxxxxxxxxxxxxxxx.apps.googleusercontent.com
-```
-
-> `GOOGLE_CLIENT_ID` and `IOS_CLIENT_ID` are different values. `GOOGLE_CLIENT_ID` is for backend token verification; `IOS_CLIENT_ID` is for the native iOS sign-in sheet only, once it's turned on there.
-
----
-
-### Step 6 — Rebuild the app
-
-Because `@react-native-google-signin/google-signin` is a native module and `.env` changed, a full rebuild is required. A Metro reload (`r`) is not enough.
-
-**Android:**
-
-```bash
-cd frontend-app
-yarn android
-```
-
-**iOS:**
-
-```bash
-cd frontend-app
-yarn ios
-```
-
----
-
-### Step 7 — Set up the ADB tunnel (Android emulator only)
-
-The Google sign-in sheet makes a network call back through the app. Make sure the ADB reverse tunnel is active:
-
-```bash
-adb reverse tcp:8081 tcp:8081
-adb reverse tcp:8088 tcp:8088
-```
-
----
-
-### Troubleshooting Google Sign-In
-
-| Symptom                                              | Likely cause                                                      | Fix                                                                                                                             |
-| ---------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in sheet does not appear                        | Native module not linked                                          | Full rebuild (Step 6)                                                                                                           |
-| `DEVELOPER_ERROR` / error code 10 (Android)          | SHA-1 not registered, wrong package name, or wrong Client ID type | Re-check Steps 1–2 and 4; ensure SHA-1 is registered for the **debug** keystore and `GOOGLE_CLIENT_ID` is the **Web** client ID |
-| `SIGN_IN_CANCELLED`                                  | User dismissed the sheet                                          | No action needed                                                                                                                |
-| `PLAY_SERVICES_NOT_AVAILABLE`                        | Emulator image has no Play Services                               | Use a Play Store system image in Android Studio (e.g. Pixel 7 API 34 with Google Play)                                          |
-| "Google sign-in is not configured on the server"     | Backend `GOOGLE_CLIENT_ID` not set                                | Set `GOOGLE_CLIENT_ID` in the backend environment and redeploy                                                                  |
-| Sign-in works locally but fails on release APK       | Release keystore SHA-1 not registered                             | Register the release keystore SHA-1 (Steps 1 + 2), then rebuild                                                                 |
+**Upgrading from a Google build:** the app no longer reads `GOOGLE_CLIENT_ID` or `IOS_CLIENT_ID`.
+Take them out of your `frontend-app/.env` and add `LOCAL_SIGNIN=1`, then rebuild (`.env` is read
+at build time).
 
 ---
 

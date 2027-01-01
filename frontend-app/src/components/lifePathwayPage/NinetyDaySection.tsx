@@ -85,6 +85,8 @@ interface NinetyDaySectionProps {
   quality: string;
   t: (text: string) => string;
   reducedMotion: boolean;
+  /** The AI label (shared/AiNotice), when the content is AI-made. */
+  aiNotice?: React.ReactNode;
 }
 
 /** "The first 90 days": Day 0–90 rail, month tabs and the month's moves. */
@@ -98,6 +100,7 @@ export default function NinetyDaySection({
   quality,
   t,
   reducedMotion,
+  aiNotice,
 }: NinetyDaySectionProps) {
   // Measured width of the rail (the web's ResizeObserver).
   const [railWidth, setRailWidth] = useState(0);
@@ -362,6 +365,7 @@ export default function NinetyDaySection({
             {t(month?.end ?? '')}
           </Text>
         </View>
+        {aiNotice ? <View style={{ marginTop: 12 }}>{aiNotice}</View> : null}
       </Animated.View>
     </Animated.View>
   );

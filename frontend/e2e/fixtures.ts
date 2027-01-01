@@ -1,4 +1,4 @@
-import { test as base, expect, type Page, type Request } from '@playwright/test';
+import { test as base, expect, type Page, type Request, type Route } from '@playwright/test';
 import type { RouteKey } from './data/routes';
 import {
   match,
@@ -23,7 +23,15 @@ import { TransformServer } from './data/transform';
  * (`api.use('childWithPlan')`, default `everythingDone`) and changes only what it needs. A
  * request no stub answers fails the test in teardown, naming the route. The matching itself is
  * in data/match.ts, shared with the mobile app's stand-in server.
+ *
+ * The edge's `/auth/*` routes (lib/signIn.ts) are answered here too, as `api.edge`: sign-in
+ * comes straight back signed in (or with `/?auth_error=…`), sign-out comes back signed out,
+ * `POST /auth/refresh` answers `edge.refresh`'s status, and `GET /auth/passkey` comes back to
+ * the settings page, as managed login's add-a-passkey page does.
  */
+
+/** lib/passkeyPrompt.ts's key. */
+const PASSKEY_PROMPT_KEY = 'superpower.passkeyPrompt';
 
 export type { Call, ErrorStatus, Handler, Reply, Stub, Stubs } from './data/match';
 
@@ -35,8 +43,39 @@ function bodyOf(request: Request): unknown {
   }
 }
 
+/** What the edge token handler (`/auth/*`) does in a test, and what it was asked. */
+export interface Edge {
+  /** `POST /auth/refresh`'s status: 204 new cookies, 401 session ended, 503 Cognito down. */
+  refresh: 204 | 401 | 503;
+  /** The scenario a sign-in comes back to (default `everythingDone`). */
+  signInTo: ScenarioName | null;
+  /** Run after `signInTo` is in place, to change what the signed-in account sees. */
+  afterSignIn: (() => void) | null;
+  /** Comes back from managed login with `/?auth_error=<this>` instead of signing in. */
+  signInError: string | null;
+  /** The locations sign-in was started for, in order. */
+  readonly signIns: string[];
+  /** `POST /auth/signout` calls. */
+  signOuts: number;
+  /** `POST /auth/refresh` calls. */
+  refreshes: number;
+  /** `GET /auth/passkey` visits: managed login's add-a-passkey page, which returns to the
+   *  settings page. */
+  passkeys: number;
+}
+
 export class Api {
   stubs: Stubs;
+  readonly edge: Edge = {
+    refresh: 204,
+    signInTo: null,
+    afterSignIn: null,
+    signInError: null,
+    signIns: [],
+    signOuts: 0,
+    refreshes: 0,
+    passkeys: 0,
+  };
   /** Requests answered, in order. */
   readonly calls: Call[] = [];
   /** Requests no stub answered, "METHOD /path". */
@@ -52,6 +91,8 @@ export class Api {
   use(name: ScenarioName): this {
     this.stubs = scenarios[name]();
     this.matchers = undefined;
+    // Signed out has no refresh cookie: the edge refuses the refresh.
+    this.edge.refresh = name === 'signedOut' ? 401 : 204;
     return this;
   }
 
@@ -134,7 +175,7 @@ export class Api {
   expireSession<K extends RouteKey>(key: K): this {
     const before = this.get(key);
     let expired = false;
-    this.set('POST /auth/refresh', { body: { status: 'ok' } });
+    this.edge.refresh = 204;
     return this.set(key, async (call) => {
       if (!expired) {
         expired = true;
@@ -145,17 +186,8 @@ export class Api {
   }
 
   /** `key` gets 401 and the refresh is refused too: the session ends. */
-  endSession(key: RouteKey = 'GET /auth/me'): this {
-    this.set('POST /auth/refresh', { status: 401, body: { detail: 'Not authenticated' } });
-    return this.fail(key, 401, 'Not authenticated');
-  }
-
-  /** `key` gets 401 and the refresh says the account is locked. */
-  lockAccount(key: RouteKey = 'GET /auth/me', msg = 'This account is locked.'): this {
-    this.set('POST /auth/refresh', {
-      status: 403,
-      body: { detail: { code: 'account_locked', msg } },
-    });
+  endSession(key: RouteKey = 'GET /users/me'): this {
+    this.edge.refresh = 401;
     return this.fail(key, 401, 'Not authenticated');
   }
 
@@ -178,15 +210,35 @@ export class Api {
     );
   }
 
+  /** Show Home's passkey prompt (components/home/PasskeyPrompt.tsx), which `install` puts
+   *  away so the other tests' Home is as before. Once: a dismissal then stays, across reloads. */
+  async passkeyPrompt(page: Page): Promise<void> {
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('e2e.passkeyPrompt')) return;
+      sessionStorage.setItem('e2e.passkeyPrompt', 'shown');
+      localStorage.removeItem(key);
+    }, PASSKEY_PROMPT_KEY);
+  }
+
   async install(page: Page): Promise<void> {
+    // Home's passkey prompt is put away, unless the test asks for it (passkeyPrompt).
+    await page.addInitScript((key) => {
+      if (!sessionStorage.getItem('e2e.passkeyPrompt')) localStorage.setItem(key, 'done');
+    }, PASSKEY_PROMPT_KEY);
     // Nothing leaves the machine: any other host is refused unless a test stubs it
-    // (stubGoogle, stubUploads; routes added later take precedence).
+    // (stubUploads; routes added later take precedence).
     await page.route(
       (url) => url.hostname !== '127.0.0.1',
       (route) => route.abort('blockedbyclient'),
     );
     // The avatar videos and images: a failed one ends its splash at once (StageSplash).
     await page.route('**/app-assets/**', (route) => route.abort());
+    await page.route(
+      (url) => url.pathname.startsWith('/auth/'),
+      async (route) => {
+        await answerEdge.call(this, route);
+      },
+    );
     await page.route('**/api/v1/**', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
@@ -213,13 +265,59 @@ export class Api {
       };
       this.calls.push(call);
       const reply = await resolve(this.get(found.key), call);
-      if (reply.status === 204) {
-        await route.fulfill({ status: 204 });
+      // No body, as the service's 204s and empty 202s (`body: null`) have none.
+      if (reply.status === 204 || (reply.status === 202 && reply.body === null)) {
+        await route.fulfill({ status: reply.status });
         return;
       }
       await route.fulfill({ status: reply.status ?? 200, json: reply.body ?? null });
     });
   }
+}
+
+/** The edge token handler, as lib/signIn.ts and api/client.ts use it (Api.edge). */
+async function answerEdge(this: Api, route: Route): Promise<void> {
+  const request = route.request();
+  const url = new URL(request.url());
+  const key = `${request.method()} ${url.pathname}`;
+  if (key === 'POST /auth/refresh') {
+    this.edge.refreshes += 1;
+    const status = this.edge.refresh;
+    if (status === 204) await route.fulfill({ status: 204 });
+    else
+      await route.fulfill({
+        status,
+        json: {
+          detail: { code: status === 401 ? 'session_ended' : 'refresh_unavailable', msg: 'No' },
+        },
+      });
+    return;
+  }
+  if (key === 'GET /auth/signin') {
+    this.edge.signIns.push(url.searchParams.get('location') ?? '');
+    const error = this.edge.signInError;
+    if (!error) {
+      this.use(this.edge.signInTo ?? 'everythingDone');
+      this.edge.afterSignIn?.();
+    }
+    const back = error ? `/?auth_error=${encodeURIComponent(error)}` : '/';
+    await route.fulfill({ status: 302, headers: { location: back } });
+    return;
+  }
+  if (key === 'POST /auth/signout') {
+    this.edge.signOuts += 1;
+    this.use('signedOut');
+    await route.fulfill({ status: 303, headers: { location: '/' } });
+    return;
+  }
+  if (key === 'GET /auth/passkey') {
+    // Managed login adds the passkey and returns to the web client's second callback URL.
+    this.edge.passkeys += 1;
+    await route.fulfill({ status: 302, headers: { location: '/AccountSettings' } });
+    return;
+  }
+  this.missing.push(key);
+  await route.fulfill({ status: 501, body: `no stub for ${key}` });
 }
 
 interface Fixtures {

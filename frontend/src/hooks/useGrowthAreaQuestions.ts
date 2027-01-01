@@ -52,7 +52,7 @@ interface UseGrowthAreaQuestionsOptions {
 /**
  * Lazily generates and caches the parent's reflections, one area at a time, as the
  * parent works through the map. Grow builds the prompt and writes the result to the
- * area's document (build plan 7.6); this hook asks for `parent_questions`, polls the
+ * area's document; this hook asks for `parent_questions`, polls the
  * job, and reads the area back. It creates the area too, the first time.
  *
  * One generation runs at a time and the latest request waits its turn: a parent who

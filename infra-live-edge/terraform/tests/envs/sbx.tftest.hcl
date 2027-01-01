@@ -16,6 +16,37 @@ mock_provider "aws" {
 
 mock_provider "time" {}
 
+# Each pool's JWKS (identity.tf), and the identity hand-off, whose client IDs must be JSON.
+mock_provider "http" {
+  mock_data "http" {
+    defaults = {
+      status_code   = 200
+      response_body = "{\"keys\":[{\"kid\":\"key-1\",\"kty\":\"RSA\",\"n\":\"AQAB\",\"e\":\"AQAB\"}]}"
+    }
+  }
+}
+
+# Which locations are live (identity.tf): every location's pool is applied.
+override_data {
+  target = data.aws_ssm_parameters_by_path.identity
+  values = { names = ["/superpower/sbx/identity/apac/issuer", "/superpower/sbx/identity/br/issuer", "/superpower/sbx/identity/eu/issuer", "/superpower/sbx/identity/in/issuer", "/superpower/sbx/identity/me/issuer", "/superpower/sbx/identity/us/issuer", "/superpower/sbx/identity/ap-south-1/deletion_ledger_bucket"] }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_client_ids
+  values = { value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}", insecure_value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}" }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_issuer
+  values = { value = "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_TEST", insecure_value = "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_TEST" }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_domain
+  values = { value = "sbx-auth-in.example.com", insecure_value = "sbx-auth-in.example.com" }
+}
+
 variables {
   app_name                      = "superpower"
   environment                   = "sbx"
@@ -27,7 +58,6 @@ variables {
   spa_bucket_name               = "superpower-sbx-spa"
   assets_bucket_name            = "superpower-sbx-assets"
   uploads_bucket_names          = { "ap-south-1" = "superpower-sbx-uploads-ap-south-1", "eu-west-1" = "superpower-sbx-uploads-eu-west-1", "us-east-1" = "superpower-sbx-uploads-us-east-1" }
-  jwt_public_keys               = { "key-v1" = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkq\n-----END PUBLIC KEY-----\n" }
   origin_verify_secret          = "test-secret"
 }
 
@@ -38,6 +68,10 @@ run "sbx_1_region" {
     backend_regions = ["ap-south-1"]
   }
 
+  assert {
+    condition     = length(aws_cloudwatch_log_delivery.cloudfront) == 0 && aws_lambda_function.log_retention.environment[0].variables["RETENTION_DAYS"] == "7"
+    error_message = "sbx: CloudFront access logs off (OBS-01 fix 2); the log-retention sweeper uses the environment's retention (fix 7)."
+  }
   assert {
     condition     = local.fqdn == "superpower-sbx.example.com" && length(local.regional_alb_fqdns) == 1 && length(distinct(values(local.location_to_region))) == 3
     error_message = "Each location routes to its own region; only the deployed ones have an ALB."

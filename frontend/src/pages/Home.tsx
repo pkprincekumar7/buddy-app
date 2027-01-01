@@ -7,6 +7,7 @@ import { useChildren } from '@/hooks/useChildren';
 import { childPath } from '@/lib/childPaths';
 import PageLoader from '@/components/shared/PageLoader';
 import ChildViewNews from '@/components/home/ChildViewNews';
+import PasskeyPrompt from '@/components/home/PasskeyPrompt';
 import {
   Sparkles,
   ArrowRight,
@@ -106,7 +107,7 @@ export default function Home() {
   const handleDownloadApk = async () => {
     setApkDownloading(true);
     try {
-      // The shared service's generated client (build plan 7.1): a 5-minute link to the
+      // The shared service's generated client: a 5-minute link to the
       // newest APK. The web app only; the mobile app has its own update flow.
       const { url } = await unwrap(services.shared.GET('/api/v1/downloads/apk'));
       // Trigger the download via a temporary anchor so the browser initiates
@@ -154,6 +155,10 @@ export default function Home() {
 
   return (
     <div className={cn('min-h-screen bg-background', leaving && 'page-leaving')}>
+      {/* Once on this device, above everything so it's seen: the prompt to add a passkey
+          (13.1 item 1). */}
+      <PasskeyPrompt />
+
       {/* Hero */}
       <section className="relative overflow-hidden">
         {/* Ambient glows */}

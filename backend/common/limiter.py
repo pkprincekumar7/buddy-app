@@ -1,11 +1,11 @@
-"""Rate limits in Valkey, falling back to per task (docs/auth-users-split.md, 9.3).
+"""Rate limits in Valkey, falling back to per task (docs/backend-design.md, 9.3).
 
 Limits are FastAPI dependencies, so an over-limit request is refused before the route's
 own database work:
 
-    limits = RateLimits(settings.redis_url, prefix="auth", behind_proxy=settings.behind_proxy)
+    limits = RateLimits(settings.redis_url, prefix="shared", behind_proxy=settings.behind_proxy)
 
-    @router.post("/login", dependencies=[Depends(public()), Depends(limits.per_ip("10/minute"))])
+    @router.get("/api/health", dependencies=[Depends(public()), Depends(limits.per_ip("30/minute"))])
     @router.patch("/{id}", dependencies=[Depends(limits.per_user("30/minute"))])
 
 Buckets are per (route template, method, identity), so two routes with the same limit don't
@@ -18,7 +18,7 @@ Counting is async (redis-py's asyncio client, through `limits.aio`): a slow or u
 Valkey holds up only the request being counted, never the event loop and every other
 request on the task (production-readiness review, APP-05).
 In AWS, pass `redis_options=settings.valkey_options()`: the service signs in as its own
-RBAC user with an IAM token (common.valkey, build plan 2.3).
+RBAC user with an IAM token (common.valkey).
 """
 
 from __future__ import annotations

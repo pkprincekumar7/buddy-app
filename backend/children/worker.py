@@ -1,10 +1,11 @@
-"""children's worker (build plan 4.2): the outbox relay, the consumer and the 30-day purge.
+"""children's worker: the outbox relay, the consumer and the 30-day purge.
 
     python -m children.worker
 
 The consumer sets progress flags from the circles' completion events, records child view's
 Grow worlds and Transform quests from `grow.world_played` and `transform.quest_logged`, and
-deletes a user's children on `user.deletion_requested`; the purge removes children deleted more than 30
+deletes a user's children on `user.deletion_requested`, or purges them at once on
+`user.child_data_withdrawn` (a withdrawn consent, the account kept); the purge removes children deleted more than 30
 days ago (children.app.lifecycle). Needs the service's configuration plus EVENTS_TOPIC_ARN
 and EVENTS_QUEUE_URL.
 """
@@ -53,6 +54,10 @@ def build_consumer(runtime: Runtime) -> Consumer:
 
     for event_type in lifecycle.CHILD_VIEW_EVENTS:
         consumer.handler(event_type)(on_child_view)
+
+    @consumer.handler("user.child_data_withdrawn")
+    async def on_child_data_withdrawn(received: ReceivedEvent, _session: Any) -> None:
+        await lifecycle.withdraw_child_data(runtime, received)
 
     @consumer.handler("user.deletion_requested")
     async def on_deletion_requested(received: ReceivedEvent, _session: Any) -> None:

@@ -6,6 +6,14 @@ tests answer every API call themselves (`e2e/fixtures.ts`). How the tests are bu
 [docs/web-ui-test-plan.md](../docs/web-ui-test-plan.md); every flow and its tests:
 [e2e/FLOWS.md](e2e/FLOWS.md).
 
+`/standards-review frontend` checks the tests too, from
+`.claude/skills/standards-review/references/frontend-checklist.md`. A change to the browser tests
+updates `e2e/FLOWS.md` in the same change, a new endpoint gets a default stub in
+`e2e/data/scenarios.ts`, and the floor in `e2e/coverage-floor.mjs` is never lowered. The checklist
+names `e2e/`, `e2e/FLOWS.md`, `e2e/data/scenarios.ts` and `e2e/coverage-floor.mjs` by path
+(`frontend/e2e/…`), so moving or renaming one fails the skill path check (`./check.sh scripts`,
+and in CI) until the checklist is updated.
+
 Run the web commands from `frontend/` (from the repository root):
 
 ```bash
@@ -29,7 +37,7 @@ Playwright version.
 |---|---|---|
 | Every browser test (~520), with the pause | `npm run test:e2e` | ~6 min |
 | Every browser test, full speed | `SLOWMO=0 npm run test:e2e` | ~5 min |
-| The same as CI: full speed, with coverage, then the floor check (92% of lines) | `npm run test:e2e:ci` | ~7–9 min |
+| The same as CI: full speed, with coverage, then the floor check (93% of lines) | `npm run test:e2e:ci` | ~7–9 min |
 | With coverage, no floor check | `npm run test:e2e:coverage` | ~6 min |
 | Component and logic tests (Vitest, jsdom) | `npm test` | seconds |
 | Both kinds | `npm test && npm run test:e2e:ci` | ~7–9 min |

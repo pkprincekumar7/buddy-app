@@ -1,0 +1,41 @@
+# ACC-08: Withdraw consent sends it once and opens the first-run step. Cancel is its own flow
+# (ACC-08-withdraw-cancel-sends-nothing): on iOS a dialog opened a second time is missing from
+# the accessibility tree (docs/mobile-ui-test-plan.md, pitfalls).
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+      WITH: consentWithdraws
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: Address line 1
+    timeout: 30000
+- scrollUntilVisible:
+    element: Withdraw consent for my children's data
+    direction: DOWN
+    timeout: 60000
+    centerElement: true
+- tapOn: Withdraw consent for my children's data
+- extendedWaitUntil:
+    visible: Withdraw consent\?
+    timeout: 30000
+# Maestro matches the whole text: only the dialog's button is just "Withdraw consent".
+- tapOn: Withdraw consent
+- extendedWaitUntil:
+    visible: Welcome to Superpower
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: DELETE /users/me/consents/child_data
+      FIELD: path
+      EXPECTED: '["/users/me/consents/child_data"]'
+- runFlow: ../../subflows/finish.yaml

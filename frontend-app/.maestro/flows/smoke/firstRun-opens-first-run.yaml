@@ -1,0 +1,16 @@
+# firstRun: signed in for the first time (not onboarded), the app opens on the first-run step.
+appId: com.superpowerapp
+tags:
+  - smoke
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: firstRun
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Welcome to Superpower
+    timeout: 30000
+- assertVisible:
+    id: firstrun-country
+- runFlow: ../../subflows/finish.yaml

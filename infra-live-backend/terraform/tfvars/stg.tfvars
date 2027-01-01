@@ -2,7 +2,7 @@
 
 # app_name, domain_name, hosted_zone_id, acm_certificate_arn,
 # assets_bucket_name, subdomain_internal, cookie_domain,
-# openai_model, anthropic_model, gemini_model
+# openai_model, anthropic_model
 # are supplied via GitHub Actions (TF_VAR_*) — no defaults set for these in variables.tf.
 
 # Networking
@@ -23,10 +23,9 @@ elasticache_replica_count = 0
 elasticache_multi_az      = false
 
 # ECS — one uvicorn process per task, so scale out with more tasks, not bigger
-# ones (TF-03). Auth is bcrypt-bound and keeps two (docs/auth-users-split.md, 15.3).
+# ones (TF-03) (docs/backend-design.md, 15.3).
 runtime_sizes = {
   "http"              = { cpu = 512, memory = 1024, desired_count = 1, min_capacity = 1, max_capacity = 5 }
-  "auth"              = { cpu = 512, memory = 1024, desired_count = 2, min_capacity = 2, max_capacity = 4 }
   "worker"            = { cpu = 512, memory = 1024, desired_count = 1, min_capacity = 1, max_capacity = 3 }
   "generating-worker" = { cpu = 512, memory = 1024, desired_count = 1, min_capacity = 1, max_capacity = 5 }
   "collector"         = { cpu = 256, memory = 512, desired_count = 2, min_capacity = 2, max_capacity = 2 }
@@ -44,9 +43,11 @@ enable_execute_command = true
 # Observability — stg: 30-day retention, every alarm, emailed (OBS-01): a problem shows
 # up here before prod. Needs the stg GitHub environment's OPS_EMAIL variable; confirm
 # the subscription email SNS sends after the first apply. No dashboard.
-log_retention_days         = 30
-enable_basic_alarms        = true
-enable_all_alarms          = true
+log_retention_days  = 30
+enable_basic_alarms = true
+enable_all_alarms   = true
+# API health canary per region (OBS-01 fix 8, canary.tf): ~$10.50 a month per region.
+enable_api_canary          = true
 enable_dashboard           = false
 xray_default_sampling_rate = 0.05
 enable_ops_email           = true
@@ -61,9 +62,13 @@ enable_cloudtrail = true
 # (see enable_alb_access_logs's own description); shares the same bucket
 enable_alb_access_logs = true
 
+# VPC flow logs (L10) and ECR enhanced scanning (L19) — prod only.
+enable_vpc_flow_logs         = false
+enable_ecr_enhanced_scanning = false
+
 # Container Insights — off. Only a few testers use this environment, and
 # autoscaling, alarms and the dashboard use the free AWS/ECS metrics, so it
-# would only add ~$34/month of task-level metrics nobody reads.
+# would only add ~$139/month of task-level metrics nobody reads.
 enable_container_insights = false
 
 # Accounts promote-live-backend copies this environment's images to: prod's (one AWS
@@ -74,5 +79,5 @@ enable_container_insights = false
 # stg runs on Atlas M10 (2026-11-05: Atlas's Test Failover needs M10 or above, DB-05), which
 # allows 1500 connections per cluster, for every region together. The budget is 70% of that
 # (1050), the same headroom as prod (DB-01), and this is one region's share (TF-03). At peak
-# (76 tasks, pool 5 + 6 monitoring each) the tasks open 836.
+# (69 tasks, pool 5 + 6 monitoring each) the tasks open 759.
 mongodb_connection_budget = 1050

@@ -13,7 +13,6 @@ variables {
   repository         = "owner/buddy-app"
   github_repo_owner  = "owner"
   github_repo_name   = "buddy-app"
-  github_pat         = "not-a-real-token"
   target_aws_regions = ["ap-south-1"]
   schedule_enabled   = true
   ops_email          = "ops@example.com"
@@ -31,7 +30,7 @@ run "stg_applies" {
     error_message = "The schedules send only the action (SEC-03 fix 2)."
   }
   assert {
-    condition     = length(aws_sns_topic.scheduler_alerts) == 1
+    condition     = length(module.scheduler_alerts) == 1
     error_message = "Failed dispatches are emailed (SCH-01)."
   }
 }

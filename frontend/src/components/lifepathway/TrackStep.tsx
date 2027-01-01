@@ -5,8 +5,11 @@ import type { NinetyDayPlan } from '@/hooks/useNinetyDayPlan';
 import { GOLD, GOLD_PALE, CYAN, FROST, FIELD_LABEL_STYLE } from './theme';
 import { TextField, TextAreaField } from './fields';
 import { AVATAR_TYPES } from '@/api/children';
+import AiNotice from '@/components/shared/AiNotice';
 
 interface TrackStepProps {
+  /** Where an AI report (AiNotice) is filed; no notice without it. */
+  childId?: string;
   childName: string;
   childGender: string | null;
   progress: NinetyDayPlan;
@@ -27,6 +30,7 @@ function firstFilled(...values: Array<string | undefined>): string {
 }
 
 export default function TrackStep({
+  childId,
   childName,
   childGender,
   progress,
@@ -68,6 +72,7 @@ export default function TrackStep({
 
   return (
     <div className="px-9 py-9">
+      {childId && <AiNotice childId={childId} section="event_tracker" className="mb-4" />}
       <button
         type="button"
         onClick={onBack}

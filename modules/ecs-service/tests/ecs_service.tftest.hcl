@@ -311,7 +311,7 @@ run "sidecar_fits_from_512_1024" {
   }
 }
 
-# ── Cloud Map registration and the internal port (docs/auth-users-split.md, 13.2) ──
+# ── Cloud Map registration and the internal port (docs/backend-design.md, 13.2) ──
 
 run "registered_service_with_an_internal_port" {
   command = apply

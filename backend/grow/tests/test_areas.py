@@ -1,4 +1,4 @@
-"""grow.app.areas and grow.app.prompts: the port of today's growth-area code (build plan 5.3).
+"""grow.app.areas and grow.app.prompts: the port of today's growth-area code.
 
 fixtures/normalised.json is what the web app's normalisers return for fixtures/llm_answers.json,
 and app/area_data.json is the web app's area data, both made by running that code

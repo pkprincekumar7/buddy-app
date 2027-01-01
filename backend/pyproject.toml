@@ -67,5 +67,5 @@ filterwarnings = [
 # Measure the code, not its tests (each package keeps its tests inside it).
 omit = ["*/tests/*"]
 
-# Import boundaries (docs/auth-users-split.md, section 2) are generated from the services
+# Import boundaries (docs/backend-design.md, section 2) are generated from the services
 # in the tree, so there's no list to keep here: `python tools/import_contracts.py`.

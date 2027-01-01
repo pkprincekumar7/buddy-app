@@ -1,10 +1,11 @@
 # ---------------------------------------------------------------------------
 # Secrets Manager — GitHub Personal Access Token
 #
-# The token value comes from the GitHub Actions environment secret
-# GIT_ACTIONS_PAT, passed as TF_VAR_github_pat by the workflow.
-# GitHub environment secret is the source of truth — every terraform apply
-# syncs the Secrets Manager value to whatever the workflow passed in.
+# Terraform makes the secret only, never its value, so the token is never in
+# Terraform state or a plan (production-readiness review, SEC-01). After each
+# apply, terraform-live-scheduler.yml writes the GIT_ACTIONS_PAT environment
+# secret into it with scripts/scheduler-pat.sh (put-secret-value, only when it
+# differs). The GitHub environment secret stays the source of truth.
 #
 # The token: fine-grained, this repository only, Actions: Read and write and
 # nothing else (SEC-03; see terraform-live-scheduler.yml). Not a classic PAT, whose
@@ -29,8 +30,14 @@ resource "aws_secretsmanager_secret" "github_pat" {
   }
 }
 
-resource "aws_secretsmanager_secret_version" "github_pat" {
-  secret_id     = aws_secretsmanager_secret.github_pat.id
-  secret_string = var.github_pat
-  # No lifecycle ignore_changes — GitHub environment secret drives this value.
+# The version Terraform used to write (secret_string = var.github_pat) leaves the
+# state without being deleted: the token stays the secret's current value until
+# scripts/scheduler-pat.sh next writes it. Earlier state versions in the state
+# bucket still hold the old token, so rotate it once after this applies.
+removed {
+  from = aws_secretsmanager_secret_version.github_pat
+
+  lifecycle {
+    destroy = false
+  }
 }

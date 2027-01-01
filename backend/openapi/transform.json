@@ -48,7 +48,7 @@
           "transform"
         ],
         "summary": "Get Transform",
-        "description": "The Life Pathway (each completed growth area with its milestones) and the 90-day plan with its tracker; photos with their keys and short-lived URLs. An admin with `children:read:any` passes the owner's `?location=` (audited).",
+        "description": "The Life Pathway (each completed growth area with its milestones) and the 90-day plan with its tracker; photos with their keys and short-lived URLs.",
         "operationId": "get_transform_api_v1_children__id__transform_get",
         "security": [
           {
@@ -70,25 +70,6 @@
               "title": "Id"
             },
             "description": "The child's id"
-          },
-          {
-            "name": "location",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "pattern": "^[a-z0-9_-]{1,16}$"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The owner's location (admins only)",
-              "title": "Location"
-            },
-            "description": "The owner's location (admins only)"
           }
         ],
         "responses": {
@@ -1521,7 +1502,7 @@
       "APIKeyCookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "__Host-access_token"
+        "name": "__Host-access"
       },
       "HTTPBearer": {
         "type": "http",

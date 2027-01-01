@@ -26,7 +26,7 @@ interface LifePathwayData {
 
 /**
  * The child from children, the personality from discover, and the completed areas
- * (with their stored Life Pathway milestones) from transform's one GET (build plan 7.7).
+ * (with their stored Life Pathway milestones) from transform's one GET.
  */
 async function fetchLifePathwayData(childId: string): Promise<LifePathwayData> {
   const [child, personality, plan] = await Promise.all([

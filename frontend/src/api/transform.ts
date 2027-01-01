@@ -1,4 +1,4 @@
-// Transform, the Life Pathway and the 90-day plan (build plan 7.7), through the
+// Transform, the Life Pathway and the 90-day plan, through the
 // generated client. One GET returns everything the circle shows: the completed growth
 // areas with their Life Pathway milestones, and the plan with its tracker. Transform
 // writes the generated parts itself (milestones per area, the plan, the tracker) from

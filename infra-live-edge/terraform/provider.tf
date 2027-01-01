@@ -24,6 +24,11 @@ terraform {
       source  = "hashicorp/time"
       version = "~> 0.12"
     }
+    # Reads each Cognito pool's JWKS at plan time (identity.tf).
+    http = {
+      source  = "hashicorp/http"
+      version = "~> 3.5"
+    }
   }
 }
 

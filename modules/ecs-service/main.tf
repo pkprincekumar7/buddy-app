@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # ecs-service — one Fargate service: task definition, service, autoscaling
 # target and policies, and its alarms (TF-01). Used once per entry in
-# infra-live-backend's services.tf (auth, admin, the API and the worker), so
+# infra-live-backend's services.tf (each HTTP service, worker and the collector), so
 # they can't drift apart in deployment, logging or scaling plumbing; what
 # differs (container, load balancer, scaling policies) is passed in.
 #
@@ -72,7 +72,7 @@ locals {
 }
 
 resource "aws_ecs_task_definition" "this" {
-  #checkov:skip=CKV_AWS_336:Containers write temporary files at runtime (Python bytecode cache, uvicorn/worker scratch files); a read-only root filesystem would break execution
+  #checkov:skip=CKV_AWS_336:Workers write their heartbeat file to /tmp for the container health check (backend/common/heartbeat.py); a read-only root filesystem needs a writable /tmp volume first (production-readiness review, L12)
   family                   = local.family
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
