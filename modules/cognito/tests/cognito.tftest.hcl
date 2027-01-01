@@ -153,6 +153,10 @@ run "google_maps_only_email" {
     error_message = "Google maps only email and email_verified (and the username), never custom:uid (4.11)."
   }
   assert {
+    condition     = aws_cognito_identity_provider.google["Google"].provider_details["authorize_scopes"] == "openid email" && aws_cognito_identity_provider.google["Google"].provider_details["oidc_issuer"] == "https://accounts.google.com" && length(aws_cognito_identity_provider.google["Google"].provider_details) == 9
+    error_message = "Google's provider lists the endpoints Cognito fills in, so plans don't show them being removed."
+  }
+  assert {
     condition     = alltrue([for c in aws_cognito_user_pool_client.this : c.supported_identity_providers == toset(["COGNITO", "Google"])])
     error_message = "With Google configured, every client offers it."
   }
