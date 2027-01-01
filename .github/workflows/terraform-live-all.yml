@@ -13,8 +13,9 @@
 # missing regions' edge config, not just leave it alone.
 #
 # Apply order (plan / apply):
-#   0. the identity stack       checks each region's is applied (terraform-live-identity,
-#                               applied on its own and never destroyed here)
+#   0. the identity stack       checks it's applied in the backend regions and gives at least
+#                               one live location (terraform-live-identity, applied on its own,
+#                               one region at a time, and never destroyed here; docs/regions.md)
 #   1. terraform-live-backend   VPC / ECS / ALB / Redis / ECR / Secrets Manager (per region, matrix)
 #   2. terraform-live-edge      CloudFront / WAF / public DNS (all regions at once)
 #   3. terraform-live-frontend  S3 bucket policy (OAC)
@@ -166,14 +167,14 @@ jobs:
           check_destroy_confirmation "$ACTION" "$ENVIRONMENT" "$CONFIRM"
 
   # ---------------------------------------------------------------------------
-  # Step 0 — The identity stack is applied (docs/cognito-auth-plan.md 6.5)
+  # Step 0 — The identity stack is applied (docs/regions.md, docs/cognito-auth-plan.md 6.5)
   # infra-live-identity is long-lived and applied on its own (terraform-live-identity),
-  # never by this workflow. The backend reads every location's pool, and the ledgers of the
-  # locations it serves, from its SSM parameters (infra-live-backend's identity.tf), and the
-  # edge reads every location's pool too: so every region's. A plan or an apply stops here
-  # when one of those regions' identity stack is missing (its deletion_ledger_bucket
-  # parameter, written last): either would fail later anyway, inside Terraform, on the
-  # missing parameters, with a less useful message.
+  # never by this workflow, one region at a time. A location is live once its region's
+  # identity stack is applied (its deletion_ledger_bucket parameter, written last); the
+  # edge and backend read only the live locations' pools (their identity.tf). A plan or an
+  # apply stops here unless at least one location is live and, outside routing.json's
+  # served_from, every backend region selected has its identity stack (it serves its own
+  # locations): Terraform's postconditions refuse the same, later and less clearly.
   # ---------------------------------------------------------------------------
   identity:
     permissions:
@@ -198,21 +199,20 @@ jobs:
           role-session-name: terraform-live-all-identity-${{ inputs.environment }}
           aws-region: us-east-1
 
-      - name: Check each region's identity stack
+      - name: Check the identity stack is applied
         env:
           APP_NAME:    ${{ vars.APP_NAME }}
           ENVIRONMENT: ${{ inputs.environment }}
+          REGIONS:     ${{ needs.regions.outputs.regions }}
         run: |
           set -euo pipefail
           source scripts/drift.sh
           source scripts/workflow-inputs.sh
-          needed=$(identity_pool_regions)
-          read -ra wanted <<<"$(jq -r 'join(" ")' <<<"$needed")"
-          applied=$(identity_regions "$APP_NAME" "$ENVIRONMENT" "${wanted[@]}")
-          missing=$(jq -rn --argjson w "$needed" --argjson a "$applied" '$w - $a | join(", ")')
-          [ -z "$missing" ] && { echo "Identity stack applied in every region."; exit 0; }
-          echo "::error::the identity stack isn't applied in ${ENVIRONMENT} (${missing}): run terraform-live-identity (apply) for these regions first."
-          exit 1
+          read -ra candidates <<<"$(identity_pool_regions | jq -r 'join(" ")')"
+          applied=$(identity_regions "$APP_NAME" "$ENVIRONMENT" "${candidates[@]}")
+          check_identity_live "$ENVIRONMENT" "$REGIONS" "$applied"
+          echo "Identity stack applied in: $(jq -r 'join(", ")' <<<"$applied")."
+          echo "Live locations: $(live_locations "$applied" | jq -r 'join(", ")')."
 
   # ---------------------------------------------------------------------------
   # Step 1 — Backend infrastructure (one independent stack per region)

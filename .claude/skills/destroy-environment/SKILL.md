@@ -99,7 +99,7 @@ Then the checks:
    paths, the tfvars and the `tests/envs` files. Don't do this for dev, sbx, stg or prod:
    other code relies on those names. Run `./check.sh terraform scripts` and leave the changes uncommitted.
 
-**One region** (`docs/infra-operations.md`, "SSM Parameter Store" notes):
+**One region** (`docs/regions.md`, "Removing a region from an environment", and `docs/infra-operations.md`, "SSM Parameter Store" notes). Its identity stack and pools stay, so its locations stay live: in dev and sbx their API calls get a 503 once the edge stops routing there.
 1. Apply `terraform-live-edge` with `backend_regions` **without** the region, and the same
    `bootstrap_region` as the last edge apply. If the region being dropped *is* the bootstrap
    region, pick the new one with the person first. Login moves there. In prod, this apply needs

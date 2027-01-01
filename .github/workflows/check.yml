@@ -622,8 +622,9 @@ jobs:
           terraform_wrapper: false
 
       # shared/routing.json is the single source of truth for country → location →
-      # region; the backend and both frontends commit generated copies of it.
-      - name: Routing data in sync with shared/routing.json
+      # region; the backend and both frontends commit generated copies of it, and the
+      # frontends a time zone → country table from shared/time-zones.json too.
+      - name: Routing data in sync with shared/routing.json and time-zones.json
         run: node scripts/sync-routing.mjs --check
 
       # shared/service-routes.json drives both the ALB rules and the local gateway's

@@ -27,6 +27,38 @@ mock_provider "http" {
   }
 }
 
+# Which locations are live (identity.tf): every location's pool is applied, in each
+# environment a run may set.
+override_data {
+  target = data.aws_ssm_parameters_by_path.identity
+  values = { names = [
+    "/superpower/dev/identity/apac/issuer",
+    "/superpower/dev/identity/br/issuer",
+    "/superpower/dev/identity/eu/issuer",
+    "/superpower/dev/identity/in/issuer",
+    "/superpower/dev/identity/me/issuer",
+    "/superpower/dev/identity/us/issuer",
+    "/superpower/sbx/identity/apac/issuer",
+    "/superpower/sbx/identity/br/issuer",
+    "/superpower/sbx/identity/eu/issuer",
+    "/superpower/sbx/identity/in/issuer",
+    "/superpower/sbx/identity/me/issuer",
+    "/superpower/sbx/identity/us/issuer",
+    "/superpower/stg/identity/apac/issuer",
+    "/superpower/stg/identity/br/issuer",
+    "/superpower/stg/identity/eu/issuer",
+    "/superpower/stg/identity/in/issuer",
+    "/superpower/stg/identity/me/issuer",
+    "/superpower/stg/identity/us/issuer",
+    "/superpower/prod/identity/apac/issuer",
+    "/superpower/prod/identity/br/issuer",
+    "/superpower/prod/identity/eu/issuer",
+    "/superpower/prod/identity/in/issuer",
+    "/superpower/prod/identity/me/issuer",
+    "/superpower/prod/identity/us/issuer",
+  ] }
+}
+
 override_data {
   target = data.aws_ssm_parameter.identity_client_ids
   values = { value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}", insecure_value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}" }
@@ -735,4 +767,34 @@ run "log_retention_days_must_be_a_cloudwatch_value" {
   }
 
   expect_failures = [var.log_retention_days]
+}
+
+# Regions are added one at a time (docs/regions.md): only the live locations' pools are read.
+run "only_the_live_locations" {
+  command = plan
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.identity
+    values = { names = ["/superpower/stg/identity/apac/issuer", "/superpower/stg/identity/in/issuer", "/superpower/stg/identity/me/issuer", "/superpower/stg/identity/ap-south-1/deletion_ledger_bucket"] }
+  }
+
+  assert {
+    condition     = keys(local.identity_jwt_pools) == ["apac", "in", "me"] && keys(local.identity_web_pools) == ["apac", "in", "me"] && keys(data.http.identity_jwks) == ["apac", "in", "me"]
+    error_message = "Only the locations whose region's identity stack is applied are trusted and signed in to."
+  }
+  assert {
+    condition     = keys(data.aws_ssm_parameter.identity_domain) == ["apac", "in", "me"]
+    error_message = "A location that isn't live has nothing read for it, so its missing parameters fail nothing."
+  }
+}
+
+run "no_location_live" {
+  command = plan
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.identity
+    values = { names = ["/superpower/stg/identity/ap-south-1/deletion_ledger_bucket", "/superpower/dev/identity/in/issuer"] }
+  }
+
+  expect_failures = [data.aws_ssm_parameters_by_path.identity]
 }

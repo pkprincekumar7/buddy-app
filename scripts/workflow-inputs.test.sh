@@ -93,10 +93,19 @@ refuses "a repeated region in the comma list" regions_json "eu-west-1,eu-west-1"
 refuses "shell in the comma list" regions_json 'eu-west-1,$(id)'
 refuses "a broken JSON array" regions_json '["eu-west-1"'
 
-# -- identity_pool_regions ---------------------------------------------------------------
-# The edge takes every location's pool, so a full stack needs every region's identity
-# stack, in every environment.
-check "a full stack reads every region's identity stack" "$(identity_pool_regions)" '["ap-south-1","eu-west-1","us-east-1"]'
+# -- identity_pool_regions, live_locations, check_identity_live -------------------------
+# A location is live once its region's identity stack is applied. A full stack needs one
+# live location, and each backend region's own identity stack outside served_from.
+check "every region can hold an identity stack" "$(identity_pool_regions)" '["ap-south-1","eu-west-1","us-east-1"]'
+check "ap-south-1's locations" "$(live_locations '["ap-south-1"]')" '["apac","in","me"]'
+check "two regions' locations" "$(live_locations '["ap-south-1","us-east-1"]')" '["apac","br","in","me","us"]'
+check "no region, no location" "$(live_locations '[]')" '[]'
+accepts "dev with its backend region applied" check_identity_live dev '["ap-south-1"]' '["ap-south-1"]'
+accepts "dev with more applied than the backend" check_identity_live dev '["ap-south-1"]' '["ap-south-1","eu-west-1"]'
+refuses "dev without a backend region's identity" check_identity_live dev '["ap-south-1","eu-west-1"]' '["ap-south-1"]'
+refuses "dev with nothing applied" check_identity_live dev '["ap-south-1"]' '[]'
+accepts "stg served from one region, another region applied" check_identity_live stg '["ap-south-1"]' '["eu-west-1"]'
+refuses "prod with nothing applied" check_identity_live prod '["ap-south-1"]' '[]'
 
 accepts "bootstrap auto" check_bootstrap_region auto '["eu-west-1"]'
 accepts "bootstrap in the list" check_bootstrap_region eu-west-1 '["ap-south-1","eu-west-1"]'

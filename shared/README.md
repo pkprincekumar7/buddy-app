@@ -29,11 +29,22 @@ both mapped and blocked, and labels are safe to embed in code.
 | `backend/users/app/countries_data.py` | **Generated** (committed) | Country → location and the blocked list, for the first-run step in the users service (`users/app/countries.py`) |
 | `frontend/src/lib/countries.ts`, `frontend-app/src/lib/countries.ts` | **Generated** (committed) | Country selector |
 | `frontend/src/lib/locationHint.ts`, `frontend-app/src/lib/locationHint.ts` | **Generated** (committed) | The location hint before sign-in |
+| `frontend/src/lib/timeZoneCountry.ts`, `frontend-app/src/lib/timeZoneCountry.ts` | **Generated** (committed), from `shared/time-zones.json` too | Time zone → country, for the served countries only: the sign-in screen's guess (`lib/countryGuess.ts`, `docs/cognito-auth-plan.md` 4.1) |
 | `infra-live-edge/terraform/routing.tf` | **Read directly** (`jsondecode(file(...))`) | Lambda@Edge API routing, WAF geo-block list |
 
 Generated files are committed (not built on the fly) because the web frontend's Docker build
 and the mobile app's Metro bundler can only see their own folders. Don't edit them by hand — the
 next sync overwrites them and CI rejects a mismatch.
+
+## `shared/time-zones.json` — time zone → country
+
+The IANA time zone database's `zone.tab` (every zone with its country, ISO-3166-1 alpha-2), under
+`zones`, and under `aliases` the old names browsers still report (`Asia/Calcutta`, `Europe/Kiev`,
+`America/Buenos_Aires`): the database's backward links, each kept only where it names one
+country. `source` says which release. The sync script checks every name and code and writes the
+served countries' zones into both apps; a zone of a blocked country guesses nothing. To update it
+after a new tz release, rebuild both tables from that release's `zone.tab` and `backward` files,
+then run the sync.
 
 ## Grouping rules
 
@@ -74,7 +85,8 @@ These groupings are engineering defaults, not legal advice.
 | Change | Steps |
 |---|---|
 | Add/move a country | Edit `countries`, run the sync, commit. Deploy backend + frontends together. **Existing accounts keep their location** — moving them is a data migration (their documents change region's cluster) |
-| New location on an existing region | Add it to that region's `locations` and assign countries to it; sync; apply the edge Terraform; its data goes in that region's cluster with no Atlas change |
+| Add a region, or bring one to an environment | Its entry in `regions`, run the sync; then each environment applies its identity stack and the full stack, one region at a time: [docs/regions.md](../docs/regions.md) |
+| New location on an existing region | Add it to that region's `locations` and assign countries to it; sync; apply the region's identity stack, then the full stack ([docs/regions.md](../docs/regions.md)); its data goes in that region's cluster with no Atlas change |
 | New AWS region | Add it under `regions`; sync, commit; make its Atlas cluster and its `MONGODB_URIS` entry (`GLOBAL_ROUTING_MONGO_ATLAS.md`); deploy the backend there; add it to the edge's `backend_regions` (the bootstrap region for login is the edge workflow's `bootstrap_region` input; `auto` = first of `backend_regions`, a named region must be in `backend_regions`) |
 | Block/unblock a country | Edit `blocked_countries` (and remove/add it in `countries`); sync; deploy backend + frontends; apply the edge Terraform (WAF) |
 

@@ -29,6 +29,42 @@ export function locationOf(country: string): string | undefined {
   return COUNTRY_CODES.has(country) ? locationHint(country) : undefined;
 }
 
+const LOCATIONS = new Set(COUNTRIES.map((c) => locationOf(c.code)));
+
+/** `value` if it's a location the app has (an invitation link's `?location=`), else `undefined`. */
+export function knownLocation(value: string | null | undefined): string | undefined {
+  return value && LOCATIONS.has(value) ? value : undefined;
+}
+
+/** What the sign-in screen starts with: the country, and whether the picker is open. */
+export interface InitialChoice {
+  country: string;
+  choosing: boolean;
+}
+
+/**
+ * The sign-in screen's starting country. An invitation link names the account's location
+ * (`invited`), so it wins: the country remembered on this device if it's there, else the
+ * guess if it's there, else the location's only country; with none of those, the picker
+ * opens empty. Without a link, the remembered country, else the picker opens on the guess
+ * for the person to confirm.
+ */
+export function initialChoice(
+  remembered: SignInChoice | null,
+  invited: string | undefined,
+  guess: string | undefined,
+): InitialChoice {
+  if (invited) {
+    if (remembered?.location === invited) return { country: remembered.country, choosing: false };
+    if (guess && locationOf(guess) === invited) return { country: guess, choosing: false };
+    const only = COUNTRIES.filter((c) => locationOf(c.code) === invited);
+    if (only.length === 1 && only[0]) return { country: only[0].code, choosing: false };
+    return { country: '', choosing: true };
+  }
+  if (remembered) return { country: remembered.country, choosing: false };
+  return { country: guess && locationOf(guess) ? guess : '', choosing: true };
+}
+
 function storage(): Storage | null {
   try {
     return typeof window === 'undefined' ? null : window.localStorage;

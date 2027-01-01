@@ -53,6 +53,10 @@ run "one_pool_per_location_of_the_region" {
     error_message = "The web client calls back to the app's /auth/callback (5.1), and the add-a-passkey page returns to its settings; there's no local client outside local."
   }
   assert {
+    condition     = local.invite_sign_in_urls == { apac = "https://superpower-dev.learning-dev.com/Login?location=apac", in = "https://superpower-dev.learning-dev.com/Login?location=in", me = "https://superpower-dev.learning-dev.com/Login?location=me" }
+    error_message = "Each pool's invitation links to the sign-in screen with that pool's location (4.1)."
+  }
+  assert {
     condition = alltrue([for l, p in module.pool : (
       p.mfa_configuration == "OPTIONAL"
       && join(",", sort(tolist(p.first_auth_factors))) == "EMAIL_OTP,PASSWORD,WEB_AUTHN"

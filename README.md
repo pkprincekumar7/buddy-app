@@ -18,6 +18,7 @@ Web frontend: **Tailwind CSS v4** + **shadcn/ui** (Radix UI primitives), **TanSt
 | GitHub Actions workflows, AWS OIDC, secrets | [docs/ci-cd.md](docs/ci-cd.md) |
 | Dependabot PRs: merge order, rebasing (`rebase-pr`), merging, failures seen | [docs/dependabot-prs.md](docs/dependabot-prs.md) |
 | Adding an environment (dev/qa/stg/perf/prod…) across AWS accounts and regions | [docs/environments.md](docs/environments.md) |
+| Adding and removing a region in an environment (identity stack, then the full stack; one at a time) | [docs/regions.md](docs/regions.md) |
 | First stg apply and deploy, and the checks that need a running environment | [docs/stg-first-deploy.md](docs/stg-first-deploy.md) |
 | Where personal data is stored and which processors receive it (residency matrix) | [docs/data-residency.md](docs/data-residency.md) |
 | Compliance status: the laws in each market, standards, certifications, evidence, and the owner's clearance checklist | [docs/compliance.md](docs/compliance.md) |

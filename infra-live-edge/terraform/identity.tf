@@ -1,8 +1,11 @@
 # ---------------------------------------------------------------------------
 # The environment's Amazon Cognito user pools, read from infra-live-identity's SSM
-# hand-off (docs/cognito-auth-plan.md 6.1, 6.5). Every environment has a pool per
-# location of shared/routing.json, in that location's own region, whatever
-# backend_regions or served_from say (the identity stack runs in every pool region).
+# hand-off (docs/cognito-auth-plan.md 6.1, 6.5). A location of shared/routing.json is
+# live in an environment once its region's identity stack is applied there (its pools'
+# parameters exist), whatever backend_regions or served_from say: regions are added one at a
+# time (docs/regions.md). Only the live locations' pools are read; a
+# location that isn't live gets `unknown_location` at sign-in, and nobody can have an
+# account there yet, since accounts are by invitation into an existing pool.
 #
 # Used by both Lambda@Edge functions (lambda_edge.tf):
 #   - the JWT check (5.2) accepts a token from any of these pools, from one of the
@@ -15,8 +18,8 @@
 # fetch. A token signed with a key the function doesn't have (Cognito rotated) makes it
 # fetch that pool's JWKS once, so a rotation needs no redeploy.
 #
-# The identity stack must be applied before the edge (terraform-live-all checks it):
-# without it these reads fail the plan.
+# At least one region's identity stack must be applied before the edge (terraform-live-all
+# checks it, and the listing below refuses none).
 # ---------------------------------------------------------------------------
 
 locals {
@@ -25,7 +28,29 @@ locals {
   identity_pool_regions = merge([
     for region, cfg in local.routing.regions : { for loc in cfg.locations : loc => region }
   ]...)
-  identity_locations = toset(keys(local.identity_pool_regions))
+
+  identity_prefix = "/${var.app_name}/${var.environment}/identity"
+
+  # The live locations: those whose pool's issuer is in SSM.
+  identity_locations = toset([
+    for l in keys(local.identity_pool_regions) : l
+    if contains(data.aws_ssm_parameters_by_path.identity.names, "${local.identity_prefix}/${l}/issuer")
+  ])
+}
+
+# Every parameter the identity stacks wrote for this environment (names only; all are
+# plain strings): which locations are live.
+data "aws_ssm_parameters_by_path" "identity" {
+  path            = local.identity_prefix
+  recursive       = true
+  with_decryption = false
+
+  lifecycle {
+    postcondition {
+      condition     = anytrue([for l in keys(local.identity_pool_regions) : contains(self.names, "${local.identity_prefix}/${l}/issuer")])
+      error_message = "No location is live in ${var.environment}: no identity stack is applied (no ${local.identity_prefix}/<location>/issuer parameter). Apply infra-live-identity in at least one region first (docs/regions.md)."
+    }
+  }
 }
 
 data "aws_ssm_parameter" "identity_issuer" {

@@ -107,13 +107,14 @@ bucket names to create and the Atlas tier. Group it the same way as §9:
    one user per service but `shared` (`readWrite` plus `collMod`), PrivateLink or the NAT IP
    list.
 5. **Identity stack first** (`docs/cognito-auth-plan.md` 6.5): `terraform-live-identity` with
-   `plan`, then `apply`, in all three pool regions, whatever the backend regions: the edge's
-   Lambda@Edge functions take every location's pool (`infra-live-edge/terraform/identity.tf`),
-   and the pools stay in their own regions (`identity_pool_regions` in
-   `scripts/workflow-inputs.sh`). Prod: after the same commit was
+   `plan`, then `apply`, in the backend regions at least (dev and sbx), or in any one region
+   (stg and prod, served from `ap-south-1`); more regions can follow one at a time
+   (`docs/regions.md`). The edge and backend read only the live locations' pools, those whose
+   region's identity stack is applied (`infra-live-edge/terraform/identity.tf`,
+   `check_identity_live` in `scripts/workflow-inputs.sh`). Prod: after the same commit was
    applied to stg. Its SSM parameters are what the backend's apply reads (the pools, app
-   clients and deletion ledgers), so `terraform-live-all` stops while a region's identity stack
-   is missing. Set `COGNITO_GOOGLE_CLIENT_ID` and `COGNITO_GOOGLE_CLIENT_SECRET` before it for
+   clients and deletion ledgers), so `terraform-live-all` stops while no location is live or a
+   backend region's identity stack is missing (dev and sbx). Set `COGNITO_GOOGLE_CLIENT_ID` and `COGNITO_GOOGLE_CLIENT_SECRET` before it for
    Google sign-in. The first user is invited with `python -m users.invite` once the backend runs
    (`docs/infra-operations.md`). In stg and prod, also
    request SES production access in each region; the workflow warns until it's granted.

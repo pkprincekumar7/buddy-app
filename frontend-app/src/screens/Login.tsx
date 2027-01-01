@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Pressable } from '@/components/ui/pressable';
 import { COUNTRIES } from '@/lib/countries';
+import { deviceCountryGuess } from '@/lib/countryGuess';
 import { env } from '@/lib/env';
 import {
+  initialChoice,
   locationOf,
   rememberChoice,
   rememberedChoice,
@@ -22,16 +24,23 @@ import FormInput from '@/components/auth/FormInput';
 // browser (api/session.ts), which offers password, passkey and Google. Accounts are by
 // invitation (4.2), so there's no sign-up. A build with LOCAL_SIGNIN=1 (the Maestro test build,
 // a local build) asks for the email and password here instead: the local stack has no managed
-// login.
+// login. The country starts on a guess from the device (lib/countryGuess.ts), for the person to
+// confirm; the invitation email's link opens the web app, so there's no invited location here.
 
 const countryName = (code: string): string =>
   COUNTRIES.find(c => c.code === code)?.label ?? code;
 
 export default function Login() {
   const { signIn } = useAuth();
-  const [country, setCountry] = useState('');
+  // The Maestro test build guesses nothing, so its flows don't depend on the machine.
+  const [guess] = useState(() => (env.E2E ? undefined : deviceCountryGuess()));
+  const [country, setCountry] = useState(
+    () => initialChoice(null, undefined, guess).country,
+  );
   // With a country remembered, the picker opens only on "Signed up in another region?".
   const [choosing, setChoosing] = useState(true);
+  // Set once the person picks: a remembered country read later doesn't replace their pick.
+  const picked = useRef(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -40,15 +49,16 @@ export default function Login() {
   useEffect(() => {
     let live = true;
     void rememberedChoice().then(choice => {
-      if (!live || !choice) return;
       // Not over a country chosen while this was read.
-      setCountry(current => current || choice.country);
-      setChoosing(false);
+      if (!live || !choice || picked.current) return;
+      const start = initialChoice(choice, undefined, guess);
+      setCountry(start.country);
+      setChoosing(start.choosing);
     });
     return () => {
       live = false;
     };
-  }, []);
+  }, [guess]);
 
   const onSubmit = async () => {
     // The password field's Go key can send it again while the first is under way.
@@ -94,6 +104,7 @@ export default function Login() {
               testID="signin-country"
               value={country}
               onChange={code => {
+                picked.current = true;
                 setCountry(code);
                 setError('');
               }}

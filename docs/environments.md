@@ -319,10 +319,13 @@ Under **Settings → Environments → `<env>` → Variables** (not Secrets): thr
 For stg, the step-by-step version, with the checks that close the production-readiness items needing a running environment, is [stg-first-deploy.md](stg-first-deploy.md).
 
 1. **Identity stack first:** run `terraform-live-identity.yml` with `action = plan`, then
-   `apply`, in all three pool regions, whatever the backend regions: the edge takes every
-   location's pool (`infra-live-edge/terraform/identity.tf`), and the pools stay in their own
-   regions ([cognito-auth-plan.md](cognito-auth-plan.md) 6.5; prod after stg, at the same commit). `terraform-live-all.yml` stops while a region's identity
-   stack is missing. It's never destroyed by a workflow, so this is once per environment.
+   `apply`, in the backend regions at least (dev and sbx), or in any one region (stg and prod,
+   served from `ap-south-1`); more can follow one at a time ([regions.md](regions.md)). A
+   location is live once its region's identity stack is applied, and the edge and backend read
+   only the live locations' pools ([cognito-auth-plan.md](cognito-auth-plan.md) 6.5; prod after
+   stg, at the same commit). `terraform-live-all.yml` stops while no location is live, or a
+   backend region's own identity stack is missing (dev and sbx). It's never destroyed by a
+   workflow, so this is once per environment and region.
 2. **Apply everything:** run `terraform-live-all.yml` with `action = apply`, the environment,
    its backend regions, and `deploy = true`. It runs backend (all regions in parallel) → edge →
    frontend → deploy backend → deploy frontend. For **prod** it stops after frontend: prod is

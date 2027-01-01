@@ -86,7 +86,7 @@ locals {
     ]
   }
 
-  # Token verification (common.cognito, docs/cognito-auth-plan.md 5): every location's pool
+  # Token verification (common.cognito, docs/cognito-auth-plan.md 5): every live location's pool
   # and app clients, from the identity stack (identity.tf); common.cognito refuses a location
   # this region doesn't serve (403 location_not_served).
   cognito_environment = [

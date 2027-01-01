@@ -5,21 +5,34 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { COUNTRIES } from '@/lib/countries';
 import { afterSignIn } from '@/lib/authPaths';
-import { rememberedChoice, signInErrorMessage, startSignIn } from '@/lib/signIn';
+import { deviceCountryGuess } from '@/lib/countryGuess';
+import {
+  initialChoice,
+  knownLocation,
+  rememberedChoice,
+  signInErrorMessage,
+  startSignIn,
+} from '@/lib/signIn';
 
 // The sign-in screen (docs/cognito-auth-plan.md 4.1): the country picks the location, and so
 // the user pool, then the browser goes to that location's managed login (lib/signIn.ts), which
 // offers password, passkey and Google. Accounts are by invitation (4.2), so there's no sign-up.
+// The invitation email links here with its pool's location (`/Login?location=eu`), and the
+// country starts on a guess from the browser (lib/countryGuess.ts), so a first sign-in usually
+// needs no choosing; the person can always change it (initialChoice in lib/signIn.ts).
 
 const countryName = (code: string): string => COUNTRIES.find((c) => c.code === code)?.label ?? code;
 
 export default function Login() {
   const location = useLocation();
   const [params] = useSearchParams();
-  const remembered = rememberedChoice();
-  const [country, setCountry] = useState(remembered?.country ?? '');
-  // With a country remembered, the picker opens only on "Signed up in another region?".
-  const [choosing, setChoosing] = useState(!remembered);
+  // Worked out once: with a country settled, the picker opens only on "Signed up in another
+  // region?".
+  const [initial] = useState(() =>
+    initialChoice(rememberedChoice(), knownLocation(params.get('location')), deviceCountryGuess()),
+  );
+  const [country, setCountry] = useState(initial.country);
+  const [choosing, setChoosing] = useState(initial.choosing);
   const [error, setError] = useState('');
   const [leaving, setLeaving] = useState(false);
   const authError = signInErrorMessage(params.get('auth_error'));

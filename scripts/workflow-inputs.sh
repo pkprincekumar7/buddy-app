@@ -134,13 +134,37 @@ regions_json() {
   jq -c . <<<"$json"
 }
 
-# identity_pool_regions → the regions whose identity stack a full stack reads, as a sorted
-# JSON array: every region of routing.json, whatever the backend regions. The edge's two
-# Lambda@Edge functions take every location's pool (infra-live-edge/terraform/identity.tf),
-# and every backend region trusts every pool too, refusing the locations it doesn't serve
-# (infra-live-backend/terraform/identity.tf, docs/cognito-auth-plan.md 6.5).
+# identity_pool_regions → every region that can hold an identity stack (routing.json's
+# regions), as a sorted JSON array: the ones terraform-live-all asks SSM about.
 identity_pool_regions() {
   jq -c '.regions | keys' "$WORKFLOW_INPUTS_ROUTING"
+}
+
+# live_locations APPLIED → the locations whose pools are live, as a sorted JSON array: those
+# of the regions in APPLIED (a JSON array of the regions whose identity stack is applied).
+# The edge and backend read only these pools (their identity.tf, docs/regions.md).
+live_locations() {
+  jq -c --argjson a "$1" '[.regions as $r | $a[] | $r[.].locations[]?] | sort' "$WORKFLOW_INPUTS_ROUTING"
+}
+
+# check_identity_live ENVIRONMENT BACKEND APPLIED → error unless a full stack can run on the
+# identity stacks applied so far (BACKEND and APPLIED are JSON arrays of regions): at least
+# one region is applied, and, outside the environments routing.json's served_from serves
+# from one region, every backend region is too (it serves its own locations). The same
+# rules as the postconditions in infra-live-{edge,backend}/terraform/identity.tf.
+check_identity_live() {
+  local environment="$1" backend="$2" applied="$3" missing
+  if [ "$(jq 'length' <<<"$applied")" -eq 0 ]; then
+    echo "::error::no region's identity stack is applied in ${environment}: run terraform-live-identity (apply) in at least one region first (docs/regions.md)."
+    return 1
+  fi
+  if jq -e --arg e "$environment" '.served_from // {} | has($e)' "$WORKFLOW_INPUTS_ROUTING" >/dev/null; then
+    return 0
+  fi
+  missing=$(jq -rn --argjson b "$backend" --argjson a "$applied" '$b - $a | join(", ")')
+  [ -z "$missing" ] && return 0
+  echo "::error::the identity stack isn't applied in ${environment} for the backend region(s) ${missing}: run terraform-live-identity (apply) there first (docs/regions.md)."
+  return 1
 }
 
 # check_bootstrap_region VALUE REGIONS_JSON → error unless VALUE is "auto" or

@@ -3,22 +3,32 @@
 # (docs/cognito-auth-plan.md 6.5)
 #
 # infra-live-identity writes each location's pool to SSM in us-east-1, and each region's
-# pool ARNs and deletion ledger bucket (its ssm_write.tf). This region serves the locations
-# routing.json gives it, or every location in an environment served from one region
-# (served_from), whose pools are still each in their own region. Every service trusts every
-# location's pool, so a token from a location this region doesn't serve is verified and then
-# refused with 403 location_not_served (common.cognito), not a bare 401; only users' admin
-# calls and ledgers are limited to the served locations. A missing parameter fails the plan
-# with its name; terraform-live-all checks every region's identity stack first and stops
-# with "apply the identity stack first".
+# pool ARNs and deletion ledger bucket (its ssm_write.tf). A location is live in an
+# environment once its region's identity stack is applied there (docs/regions.md): regions
+# are added one at a time, so only the live locations' pools are read. This region serves
+# the locations routing.json gives it, which must be live (its own identity stack, applied
+# first: a missing parameter fails the plan with its name), or, in an environment served
+# from one region (served_from), every live location, whose pools are each in their own
+# region. Every service trusts every live location's pool, so a token from a location this
+# region doesn't serve is verified and then refused with 403 location_not_served
+# (common.cognito), not a bare 401; only users' admin calls and ledgers are limited to the
+# served locations. terraform-live-all checks the same before the plan (check_identity_live
+# in scripts/workflow-inputs.sh), and the postconditions below refuse it here too.
 # ---------------------------------------------------------------------------
 
 locals {
   routing = jsondecode(file("${path.module}/../../shared/routing.json"))
 
   # Location → the region its pool is in.
-  pool_region   = merge([for r, v in local.routing.regions : { for l in v.locations : l => r }]...)
-  all_locations = toset(keys(local.pool_region))
+  pool_region = merge([for r, v in local.routing.regions : { for l in v.locations : l => r }]...)
+
+  identity_prefix = "/${var.app_name}/${var.environment}/identity"
+
+  # The live locations: those whose pool's issuer is in SSM.
+  all_locations = toset([
+    for l in keys(local.pool_region) : l
+    if contains(data.aws_ssm_parameters_by_path.identity.names, "${local.identity_prefix}/${l}/issuer")
+  ])
 
   served_locations = toset(
     contains(keys(lookup(local.routing, "served_from", {})), var.environment)
@@ -27,9 +37,7 @@ locals {
   )
   pool_regions = toset([for l in local.served_locations : local.pool_region[l]])
 
-  identity_prefix = "/${var.app_name}/${var.environment}/identity"
-
-  # Every service: location → issuer for every location, and every pool's app client IDs
+  # Every service: location → issuer for every live location, and their app client IDs
   # (common.cognito), so the region check after the token check decides (403
   # location_not_served), not an unknown issuer (401).
   cognito_issuers = { for l in local.all_locations : l => data.aws_ssm_parameter.identity_issuer[l].insecure_value }
@@ -94,6 +102,30 @@ locals {
       ))
       Condition = { StringEquals = { "ses:FromAddress" = local.mail_from_address } }
     }]
+  }
+}
+
+# Every parameter the identity stacks wrote for this environment (names only; all are plain
+# strings): which locations are live.
+data "aws_ssm_parameters_by_path" "identity" {
+  provider = aws.ssm
+
+  path            = local.identity_prefix
+  recursive       = true
+  with_decryption = false
+
+  lifecycle {
+    # A region serves its own locations (served_from aside), so its identity stack comes first.
+    postcondition {
+      condition = contains(keys(lookup(local.routing, "served_from", {})), var.environment) || alltrue([
+        for l in local.routing.regions[var.aws_region].locations : contains(self.names, "${local.identity_prefix}/${l}/issuer")
+      ])
+      error_message = "The identity stack isn't applied in ${var.aws_region} for ${var.environment}: its locations' pools aren't in SSM. Apply infra-live-identity in ${var.aws_region} first (docs/regions.md)."
+    }
+    postcondition {
+      condition     = anytrue([for l in keys(local.pool_region) : contains(self.names, "${local.identity_prefix}/${l}/issuer")])
+      error_message = "No location is live in ${var.environment}: no identity stack is applied. Apply infra-live-identity in at least one region first (docs/regions.md)."
+    }
   }
 }
 

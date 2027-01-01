@@ -107,7 +107,9 @@ What this machine has (checked 2026-12-12, phase 0):
 The app: Expo ~59.0, React Native 0.89.1, bundle and application ID `com.superpowerapp` on both
 platforms. `react-native-config` reads its settings (`API_URL`, `CDN_BASE_URL`,
 `LOCAL_SIGNIN`, `USER_POOLS`, `E2E`) from an env file **at build time**, so the test build has
-its own file (section 4).
+its own file (section 4). `E2E=1` also makes the sign-in screen guess no country (it otherwise
+preselects the device's: `frontend-app/src/lib/countryGuess.ts`), so a flow's country picks are
+the same whatever the machine's time zone.
 
 Install Maestro (once per machine, a download of about 333 MB from GitHub):
 

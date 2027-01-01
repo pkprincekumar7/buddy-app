@@ -1240,7 +1240,7 @@ run "a_region_trusts_every_pool_but_administers_only_its_own" {
       for k, s in local.services : s.kind == "collector" ||
       keys(jsondecode({ for e in jsondecode(module.service[k].container_definitions)[0].environment : e.name => e.value }["COGNITO_POOLS"])) == ["apac", "br", "eu", "in", "me", "us"]
     ])
-    error_message = "Every runtime but the collector trusts every location's pool, served or not."
+    error_message = "Every runtime but the collector trusts every live location's pool, served or not."
   }
   assert {
     condition = alltrue([
@@ -1250,6 +1250,86 @@ run "a_region_trusts_every_pool_but_administers_only_its_own" {
     ])
     error_message = "users administers only the served locations' pools and their region's ledger."
   }
+}
+
+# Regions are added one at a time (docs/regions.md): only the live locations' pools are read.
+run "served_from_serves_only_the_live_locations" {
+  command = plan
+
+  # prod is served from ap-south-1; only ap-south-1's identity stack is applied.
+  override_data {
+    target = data.aws_ssm_parameters_by_path.identity
+    values = { names = ["/superpower/prod/identity/apac/issuer", "/superpower/prod/identity/in/issuer", "/superpower/prod/identity/me/issuer", "/superpower/prod/identity/ap-south-1/deletion_ledger_bucket"] }
+  }
+
+  assert {
+    condition = alltrue([
+      for k, s in local.services : s.kind == "collector" ||
+      keys(jsondecode({ for e in jsondecode(module.service[k].container_definitions)[0].environment : e.name => e.value }["COGNITO_POOLS"])) == ["apac", "in", "me"]
+    ])
+    error_message = "Every runtime trusts only the live locations' pools."
+  }
+  assert {
+    condition = alltrue([
+      for name in ["users", "users-worker"] :
+      keys(jsondecode({ for e in jsondecode(module.service[name].container_definitions)[0].environment : e.name => e.value }["USER_POOL_IDS"])) == ["apac", "in", "me"] &&
+      keys(jsondecode({ for e in jsondecode(module.service[name].container_definitions)[0].environment : e.name => e.value }["DELETION_LEDGER_BUCKETS"])) == ["ap-south-1"]
+    ])
+    error_message = "Served from one region, users administers every live location, and only their regions' ledgers."
+  }
+}
+
+run "a_region_without_its_identity_stack_is_refused" {
+  command = plan
+
+  variables {
+    environment      = "dev"
+    aws_region       = "eu-west-1"
+    atlas_project_id = ""
+  }
+
+  # dev's ap-south-1 is applied, eu-west-1 isn't.
+  override_data {
+    target = data.aws_ssm_parameters_by_path.identity
+    values = { names = ["/superpower/dev/identity/apac/issuer", "/superpower/dev/identity/in/issuer", "/superpower/dev/identity/me/issuer"] }
+  }
+
+  expect_failures = [data.aws_ssm_parameters_by_path.identity]
+}
+
+run "a_region_trusts_only_the_live_locations" {
+  command = plan
+
+  variables {
+    environment      = "dev"
+    aws_region       = "ap-south-1"
+    atlas_project_id = ""
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.identity
+    values = { names = ["/superpower/dev/identity/apac/issuer", "/superpower/dev/identity/in/issuer", "/superpower/dev/identity/me/issuer", "/superpower/dev/identity/eu/issuer"] }
+  }
+
+  assert {
+    condition = alltrue([
+      for k, s in local.services : s.kind == "collector" ||
+      keys(jsondecode({ for e in jsondecode(module.service[k].container_definitions)[0].environment : e.name => e.value }["COGNITO_POOLS"])) == ["apac", "eu", "in", "me"]
+    ])
+    error_message = "A region trusts every live location's pool, served or not, and no other."
+  }
+}
+
+run "no_location_live_is_refused" {
+  command = plan
+
+  # prod (served from ap-south-1) with only dev's pool in SSM: another environment's doesn't count.
+  override_data {
+    target = data.aws_ssm_parameters_by_path.identity
+    values = { names = ["/superpower/dev/identity/in/issuer"] }
+  }
+
+  expect_failures = [data.aws_ssm_parameters_by_path.identity]
 }
 
 # -- validation rules and preconditions: one input breaking one rule each -----------

@@ -286,6 +286,17 @@ App start, no location remembered
 
 - The user can change the remembered location from the sign-in screen ("Signed up in another
   region?").
+- **The picker usually needs no choosing.** The invitation email links to the web sign-in screen
+  with its pool's location (`/Login?location=<location>`, 4.2). The screen opens on that
+  location, with the country remembered on the device if it's there, else the country guessed
+  from the browser if it's there, else the location's only country (`in`); with none of those,
+  the picker opens empty. Without a link, the remembered country, else the picker opens on the
+  guess for the person to confirm (`initialChoice` in `frontend/src/lib/signIn.ts`). The guess is
+  the device's time zone's country, then a language tag's region (`lib/countryGuess.ts`, with the
+  zones from `shared/time-zones.json`); it's worked out on the device and sent nowhere. It's where
+  the device is set, so a traveller's guess is wrong: it never signs anyone in on its own. The
+  phone app guesses the same way; the invitation link opens the web app, as the app has no
+  universal links, and the Maestro test build (`E2E=1`) guesses nothing.
 - **One email per location, not one per platform.** Each pool keeps email unique within itself.
   The same email in two locations is two separate accounts, each under its own jurisdiction's
   rules. There's no global email index ([section 13](#13-decisions), decision 3). Within a pool an
@@ -314,8 +325,9 @@ the same way, so the flow tested there is the one prod runs.
    and prod while `served_from` is in force). It creates the user's `uid` (a random UUID) and their
    record in `users` (email, location, `uid`, status `invited`), then calls `AdminCreateUser` on the
    pool with the email, `email_verified = true` and `custom:uid` (5.3). Cognito emails a temporary
-   password through the pool's SES, using the pool's invitation template, which carries the
-   location's managed login link.
+   password through the pool's SES, using the pool's invitation template, which links to the
+   sign-in screen with the pool's location (`/Login?location=<location>`, 4.1;
+   `invite_sign_in_urls` in `infra-live-identity/terraform/main.tf`).
 3. The invitee signs in on managed login with the temporary password, sets their own password, can
    add a passkey or MFA, or from then on use Continue with Google (4.11).
 4. Back in the app, the first-run step (4.8) asks for the details today's `Register` page collects,
@@ -682,7 +694,7 @@ rebuilt (6.6) and a move away from Cognito needs no ID map (13.3).
 | Certificates and DNS | `[<env>-]auth-<location>.<domain>` per pool (section 2), on the us-east-1 `*.<domain>` certificate already in `ACM_CERTIFICATE_ARNS` (no new certificate), with Route 53 alias records in the environment's hosted zone (`HOSTED_ZONE_ID`, the zone in the environment's own account that the edge already writes to; for `local`, dev's) |
 | Google | One Google OAuth client per environment (`local` has its own), with that environment's pools' `/oauth2/idpresponse` URLs as redirect URIs. Its ID and secret are GitHub environment values (`COGNITO_GOOGLE_CLIENT_ID` and `COGNITO_GOOGLE_CLIENT_SECRET`; `LOCAL_` ones in dev's environment for `local`), passed to Terraform, which sets them on each pool; the secret is a sensitive variable, in the stack's state as Cognito keeps it |
 | Pre sign-up and Pre token generation triggers | `modules/cognito/functions/pre_signup.py` (4.11) and `modules/cognito/functions/pre_token.py` (5.3, v2 event, adds the `uid` and `onboarded` claims): one Lambda function of each per region, attached to every pool there. Pre sign-up's role: `ListUsers` and `AdminLinkProviderForUser` on that region's pools only; Pre token generation's needs no permissions beyond writing its logs, since the event carries `custom:uid` and `custom:onboarded`. Both are in `infra-live-identity` in every environment, because a pool can't sign anyone in without them |
-| `infra-live-edge` | Lambda@Edge reads every pool's issuer, JWKS and client IDs (from SSM) and the location → region map. The token handler's paths (`/auth/signin`, `/auth/callback`, `/auth/refresh`, `/auth/signout`) as their own cache behaviour with caching off; the handler's role may read the web clients' secrets, which `infra-live-identity` keeps in Secrets Manager in us-east-1 (6.2). The validator's `jwt_public_keys`, `jwt_issuer` and `jwt_audience` template inputs (`lambda_edge.tf`) and the `jwt_public_keys` variable are removed |
+| `infra-live-edge` | Lambda@Edge reads every live location's pool's issuer, JWKS and client IDs (from SSM; [regions.md](regions.md)) and the location → region map. The token handler's paths (`/auth/signin`, `/auth/callback`, `/auth/refresh`, `/auth/signout`) as their own cache behaviour with caching off; the handler's role may read the web clients' secrets, which `infra-live-identity` keeps in Secrets Manager in us-east-1 (6.2). The validator's `jwt_public_keys`, `jwt_issuer` and `jwt_audience` template inputs (`lambda_edge.tf`) and the `jwt_public_keys` variable are removed |
 | `services.tf` | Every service gets `COGNITO_ISSUERS` (issuer → location) and the client IDs. Today's token wiring is removed: the `JWT_KEY_ID`, `JWT_PUBLIC_KEYS`, `JWT_ISSUER` and `JWT_AUDIENCE` environment variables (`jwt_environment`), auth's secret keys `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID` and `EMAIL_HMAC_PEPPER` (`secret_keys`), and the `jwt_key_id` and `jwt_public_keys` variables |
 | Compliance evidence (`compliance.tf`) | Security Hub with the AWS Foundational Security Best Practices standard, the AWS Config recorder (global resources in us-east-1 only) and an evidence bucket per region, with `enable_security_hub` (stg and prod); the Cognito.1 and Cognito.3 automation rules. No Audit Manager: it takes no new accounts ([compliance.md](compliance.md) C-14). Here because each is one per account and region and must outlive the nightly destroys ([compliance.md](compliance.md) 6) |
 | CloudTrail | Cognito management events are in each account's CloudTrail event history (90 days, every region, no trail needed); a trail keeps them longer where `enable_cloudtrail` is on (stg and prod backend), and is destroyed with the environment (6.2, deferred SEC-09) |
@@ -938,14 +950,18 @@ only deliberately, so a scheduled start never carries an identity change.
 - the backend reads each pool's issuer and client IDs from the SSM parameters identity writes
   (`COGNITO_ISSUERS`, 6.1), and the `users` task role is scoped to the pools' ARNs and the
   deletion ledger bucket from the same parameters (7);
-- the edge builds in every pool's issuer, JWKS and client IDs from SSM and reads the web clients'
-  secrets in us-east-1;
+- the edge builds in every live pool's issuer, JWKS and client IDs from SSM and reads the web
+  clients' secrets in us-east-1;
 - sign-in needs the pools.
 
-So `terraform-live-all.yml` gets a check, in its first job (`regions`) or a new job before
-`tf-backend`, that those SSM parameters exist in each region, on apply only (a destroy mustn't need
-them). It stops with "apply the identity stack first" if they don't, instead of failing deep in the
-backend plan.
+**Regions are added one at a time** ([regions.md](regions.md)). A location is live once its
+region's identity stack is applied; both stacks list the identity parameters
+(`aws_ssm_parameters_by_path`) and read only the live locations' pools. So `terraform-live-all.yml`
+checks, in its job "0 · Identity stack applied" before `tf-backend`, on plan and apply only (a
+destroy mustn't need them), that at least one region's identity stack is applied and, outside
+`served_from`, each selected backend region's is too (`check_identity_live` in
+`scripts/workflow-inputs.sh`), and prints the live locations. Both stacks' `identity.tf` refuse
+the same with postconditions, so a stack applied on its own stops too.
 
 **Identity depends on nothing in the full stack.** Callback and Google redirect URLs are plain
 strings, and the hosted zone is an input to both stacks, not created by either. Cognito expects a
@@ -956,7 +972,8 @@ requirement in dev before phase 1a.
 
 | Situation | What to run |
 |---|---|
-| A new environment | `terraform-live-identity.yml` in each region, then `terraform-live-all.yml` |
+| A new environment | `terraform-live-identity.yml` in at least the backend regions (any one in stg and prod), then `terraform-live-all.yml` |
+| A region added to an environment | `terraform-live-identity.yml` in that region, then `terraform-live-all.yml`, which reads the new pools; a new mobile build ([regions.md](regions.md)) |
 | Daily start and stop | `terraform-live-all.yml` only (the scheduler); identity is untouched |
 | An identity setting changes (password policy, MFA, branding, the triggers) | `terraform-live-identity.yml` only; users see it at once |
 | A pool, client ID or issuer changes (a pool or client recreated) | `terraform-live-identity.yml`, then `terraform-live-all.yml`, since the backend and edge build those values in at apply time |
@@ -1016,12 +1033,12 @@ the backup Cognito doesn't have (in prod, with Atlas backups behind it).
 | `backend/auth/` | 2a (steps 5 and 6 done) | Deleted, with its worker, its `auth` database, its ECS services, routes and tests, `seed.py` and `promote_admin.py`, and the auth worker's change stream that kept the permission cache current (`app/authz_cache.py`, `app/authz_stream.py`) |
 | `modules/cognito/functions/pre_signup.py` | 1a | The account-linking trigger (4.11), with unit tests for every case |
 | `modules/cognito/functions/pre_token.py` | 1a | The Pre token generation trigger (v2) that adds the `uid` claim from `custom:uid` (5.3) and the `onboarded` claim from `custom:onboarded` (4.8), with unit tests |
-| `.github/workflows/terraform-live-all.yml` | 1a | A check, in the `regions` job or a new job before `tf-backend`, that each region's identity SSM parameters exist, on apply only; it stops with "apply the identity stack first" if they don't (6.5). It never applies identity |
+| `.github/workflows/terraform-live-all.yml` | 1a | A job before `tf-backend`, on plan and apply only, that stops unless a location is live and each backend region's identity stack is applied outside `served_from` (6.5, [regions.md](regions.md)). It never applies identity |
 | `infra-live-backend/terraform/iam.tf` | 2a (built in `identity.tf`, attached through `services.tf`'s task policies) | The `users` task role gets, on the pools of the locations its region serves (every pool of the environment in stg and prod while `served_from` is in force), `AdminCreateUser`, `AdminDeleteUser`, `AdminDisableUser`, `AdminEnableUser`, `AdminUserGlobalSignOut`, `AdminGetUser`, `AdminUpdateUserAttributes` (for `custom:onboarded` only, 4.8) and `ListUsers` (4.2, 4.8, 4.9, 4.10, 6.6), and `s3:PutObject` and `s3:ListBucket` (built without `s3:GetObject`: the restore reads the uids from the object keys) on those locations' deletion ledger buckets (4.9; each location's entries go to the bucket in its own region, so they're still found after phase 5). The pool ARNs and the bucket name come from the identity stack's SSM parameters (6.5). `UpdateUserAttributes`, `VerifyUserAttribute` and `GetUser` use the user's access token and need no IAM permission |
 | `infra-live-identity/` and `.github/workflows/terraform-live-identity.yml` | 1a, 1b | The long-lived identity stack for every environment, `local` included (6.1, 6.2): plan and apply per environment and region, plus the drift workflows; never called by the full-stack destroy or the scheduler. `infra-live-backend` gets no `cognito.tf` |
 | `backend/users/` | 2a | Owns the profile, consent and adult record, export, deletion orchestration and the inactive-account rule. Routes: `/users/me`, `/users/me/onboarding`, `/users/me/export`, `/users/me/email`, `/users/me/email/verify`, `/users/me/signout-everywhere`, `DELETE /users/me`; the `users.invite`, `users.delete`, `users.lock`, `users.unlock`, `users.recover_pool` and `users.replay_deletions` commands (4.2, 4.9, 4.10, 6.6), and `users.seed` for the local stack only (6.3) |
 | `backend/common/cognito.py`, `backend/common/authz.py` | 2a (step 5, done) | Cognito token verification in `cognito.py` (JWKS per pool), the `uid` claim and location from the token (`403 account_not_linked` without a `uid`), `403 onboarding_required` without the `onboarded` claim (4.8; the `users` first-run and account routes accept it). The permission cache goes: the Valkey `authz:{id}` read in `authz.py` and the fill from `GET /internal/authz/{id}` in `backend/common/internal_client.py`. A locked or deleted user loses access within 5 minutes through Cognito instead (section 5). `authz.py` keeps the caller and the policies only: `signed_in()`, `signed_in_before_onboarding()` and `require_self()`, which answers 404 for anyone else's id. The audit trail records denials only (`common/audit.py`), and `buddy-common` went to 1.0.0 (2.0.0 since) |
-| `infra-live-backend/terraform/` (service settings) | 2a | Every service's task gets `COGNITO_POOLS` (a JSON object of location → the pool's issuer, for every pool of the environment in every region, so that phase 5's region check answers a token from a location the region doesn't serve with `403 location_not_served` rather than a 401) and `COGNITO_CLIENT_IDS` (a JSON list of the environment's app clients), from the identity stack's SSM parameters (6.5), in place of `JWT_PUBLIC_KEYS`, `JWT_ISSUER` and `JWT_AUDIENCE`. `COGNITO_JWKS_URLS` is accepted only with `APP_ENV=local` (6.3, mode 1); anywhere else an issuer that isn't Cognito's stops the service at startup |
+| `infra-live-backend/terraform/` (service settings) | 2a | Every service's task gets `COGNITO_POOLS` (a JSON object of location → the pool's issuer, for every live location's pool of the environment in every region ([regions.md](regions.md)), so that phase 5's region check answers a token from a location the region doesn't serve with `403 location_not_served` rather than a 401) and `COGNITO_CLIENT_IDS` (a JSON list of the environment's app clients), from the identity stack's SSM parameters (6.5), in place of `JWT_PUBLIC_KEYS`, `JWT_ISSUER` and `JWT_AUDIENCE`. `COGNITO_JWKS_URLS` is accepted only with `APP_ENV=local` (6.3, mode 1); anywhere else an issuer that isn't Cognito's stops the service at startup |
 | `backend/common/permissions.py` | 2a (step 5, done) | Deleted with the `parent` and `admin` roles and the admin permissions (`accounts:list`, `accounts:lock`, `accounts:role`, `allowed_emails:*`, `profiles:read:any`, `profiles:write:any`, `children:read:any`) with the routes that use them, and so is the `user.role_changed` event (`backend/common/events/catalogue.json`). The role table is deleted; every caller is treated as a parent. Each route keeps only the check that the data is the caller's own (`{uid, location}`) |
 | `backend/users/app/countries.py`, `backend/users/app/countries_data.py` | 2a | Country → location and blocked countries, moved from `backend/auth/` (`countries.py` and its data file) for the first-run step (4.8). `node scripts/sync-routing.mjs` writes the data file there (its `outputs` list) |
 | Every service | 2a | Documents keyed by `{location, uid}`; deletion and export handlers on the internal API. The stored field keeps its name, `user_id`, and holds the `uid` (`Caller.user_id` is the token's `uid` claim), so no collection, index or validator is renamed. Each service's runtime builds `common.cognito.CognitoAuthorizer`; the admin-only paths go: `children:read:any`, the owner's `?location=` query parameter (`422 location_required`) and `shared`'s `403 parents_only` |
@@ -1219,8 +1236,9 @@ go on one branch and are merged with 2b to 2d.
    no longer takes `JWT_PUBLIC_KEYS`, `JWT_KEY_ID`, `JWT_PRIVATE_KEY`, `EMAIL_HMAC_PEPPER` or
    `GOOGLE_CLIENT_ID`, or checks the key pair (`scripts/fill-service-secrets.sh` likewise);
    the edge took `JWT_PUBLIC_KEYS` until 2b. `terraform-live-all`'s identity check
-   (6.5) now checks every region whose pools the full stack reads (`identity_pool_regions` in
-   `scripts/workflow-inputs.sh`): all three, in every environment since 2b (the edge takes every pool). `sync-gateway.mjs` skips the
+   (6.5) checked every region whose pools the full stack reads; since regions are added one at a
+   time (2026-12-31, [regions.md](regions.md)), it checks that a location is live and that each
+   backend region's identity stack is applied (`check_identity_live` in `scripts/workflow-inputs.sh`). `sync-gateway.mjs` skips the
    retired `auth.json`.
 7. **Done** (2026-12-29). Docs and skills (section 7). `docs/auth-users-split.md` became
    [backend-design.md](backend-design.md) (the owner's choice: kept, not deleted), its section
@@ -1230,8 +1248,8 @@ go on one branch and are merged with 2b to 2d.
    can't change one in place; `terraform-live-identity` has no replace input yet).
    `diagnose-incident` checks the pools, their JWKS and the triggers' logs for 401s and failed
    sign-ins, and has rows for `403 account_not_linked` and refused Google sign-ins.
-   `new-environment` and `docs/environments.md` apply the identity stack in every pool region
-   first; "First admin of an environment" became "Inviting users to an environment"
+   `new-environment` and `docs/environments.md` apply the identity stack first, in the backend
+   regions at least; "First admin of an environment" became "Inviting users to an environment"
    (`users.invite` as a one-off task). The cost estimate is recomputed without auth (prod
    $1,486 at 1K MAU, 11.2 updated). The alarm on the Pre token generation trigger's errors and
    throttles (section 10), open here, was built after phase 5: `infra-live-identity/terraform/alarms.tf`

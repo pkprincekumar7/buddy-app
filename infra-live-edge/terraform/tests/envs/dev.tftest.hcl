@@ -26,6 +26,12 @@ mock_provider "http" {
   }
 }
 
+# Which locations are live (identity.tf): every location's pool is applied.
+override_data {
+  target = data.aws_ssm_parameters_by_path.identity
+  values = { names = ["/superpower/dev/identity/apac/issuer", "/superpower/dev/identity/br/issuer", "/superpower/dev/identity/eu/issuer", "/superpower/dev/identity/in/issuer", "/superpower/dev/identity/me/issuer", "/superpower/dev/identity/us/issuer", "/superpower/dev/identity/ap-south-1/deletion_ledger_bucket"] }
+}
+
 override_data {
   target = data.aws_ssm_parameter.identity_client_ids
   values = { value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}", insecure_value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}" }

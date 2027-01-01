@@ -10,7 +10,7 @@ import {
 import { expect, test } from './fixtures';
 
 // Signing in and out, the first-run step, and Discover's profile (e2e/FLOWS.md, AUTH-01 to
-// AUTH-04, AUTH-07, AUTH-08, DIS-02, DIS-03). Sign-in is the edge's (lib/signIn.ts): the
+// AUTH-04, AUTH-07 to AUTH-09, DIS-02, DIS-03). Sign-in is the edge's (lib/signIn.ts): the
 // fixture answers `/auth/signin` by coming straight back signed in, as managed login and
 // `/auth/callback` would, or with `/?auth_error=…` (e2e/fixtures.ts, `api.edge`).
 
@@ -83,6 +83,49 @@ test.describe('signing in', () => {
     await expect(page).toHaveURL(/\/Login$/);
     await chooseCountry(page, 'India');
     await expect(page).toHaveURL(`/Observations/${C}`, { timeout: 3000 });
+  });
+});
+
+// The invitation email links to /Login?location=<its pool>, and the country starts on a guess
+// from the browser's time zone (lib/countryGuess.ts): here Berlin, so Germany.
+test.describe('the invitation link and the guessed country', () => {
+  test.use({ timezoneId: 'Europe/Berlin', locale: 'en-US' });
+
+  test.beforeEach(({ api }) => {
+    api.use('signedOut');
+  });
+
+  test('AUTH-09 the invitation link opens on its location, with the guess there', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/Login?location=eu');
+    await expect(page.getByText('Signing in from Germany.')).toBeVisible();
+    await expect(page.getByLabel('Country')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Continue to sign in' }).click();
+    await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
+    expect(api.edge.signIns).toEqual(['eu']);
+  });
+
+  test('AUTH-09 a link to a one-country location needs no guess; one elsewhere opens the picker', async ({
+    page,
+  }) => {
+    await page.goto('/Login?location=in');
+    await expect(page.getByText('Signing in from India.')).toBeVisible();
+    // The guess, Germany, isn't in the invitation's location: nothing is preselected.
+    await page.goto('/Login?location=us');
+    await expect(page.getByLabel('Country')).toHaveValue('');
+  });
+
+  test('AUTH-09 without a link, the picker opens on the guess; an unknown location is ignored', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/Login?location=mars');
+    await expect(page.getByLabel('Country')).toHaveValue('DE');
+    await page.getByRole('button', { name: 'Continue to sign in' }).click();
+    await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
+    expect(api.edge.signIns).toEqual(['eu']);
   });
 });
 

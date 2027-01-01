@@ -57,6 +57,10 @@ run "local_ap_south_1_plans" {
     error_message = "local's pools have the local client(s) (6.1)."
   }
   assert {
+    condition     = alltrue([for l, url in local.invite_sign_in_urls : startswith(url, "http://localhost:") && endswith(url, "/Login?location=${l}")])
+    error_message = "local's invitations link to the local sign-in screen, with each pool's location (4.1)."
+  }
+  assert {
     condition     = length(aws_wafv2_web_acl.pools) == 0 && length(aws_wafv2_web_acl_association.pools) == 0
     error_message = "local runs without WAF (6.1)."
   }

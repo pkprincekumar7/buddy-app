@@ -656,7 +656,8 @@ connection strings are in place.
 
 ## Checklist for Activating a New Region
 
-When adding a fourth region in future:
+When adding a fourth region in future (the per-environment steps, and removing one, are in
+[regions.md](regions.md)):
 
 - [ ] Provision ACM cert in the new region for the internal ALB subdomain; add its ARN to the
       `ACM_CERTIFICATE_ARNS` GitHub environment variable, and the region's buckets to
@@ -677,7 +678,8 @@ When adding a fourth region in future:
       `var.backend_regions` can infer; the Lambda, CloudFront, WAF, backend and frontends all
       pick it up from that file
 - [ ] Apply `infra-live-identity` for any new location's pool (in its region) before the edge:
-      the edge's plan reads every location's issuer, client IDs, domain and JWKS
+      the edge's plan reads every live location's issuer, client IDs, domain and JWKS. The
+      steps per environment, adding and removing, are in [regions.md](regions.md)
 - [ ] The new region's SSM check happens automatically — `terraform-live-edge.yml`'s
       "Verify SSM parameters exist and are readable" step loops over whatever
       `backend_regions` JSON array is passed in; no hardcoded per-region check to add

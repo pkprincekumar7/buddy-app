@@ -29,7 +29,11 @@ locals {
     web    = { generate_secret = true, callback_urls = ["${local.app_url}/auth/callback", "${local.app_url}/AccountSettings"], logout_urls = ["${local.app_url}/"] }
     mobile = { generate_secret = false, callback_urls = var.mobile_callback_urls.callback_urls, logout_urls = var.mobile_callback_urls.logout_urls }
   }
-  invite_sign_in_url = var.environment == "local" ? "${local.local_url}/" : "${local.app_url}/"
+  # The invitation email's link (4.1, 4.2): the sign-in screen, told which pool the account is
+  # in, so a first sign-in from it opens on the right location (frontend/src/pages/Login.tsx).
+  invite_sign_in_urls = {
+    for l in local.locations : l => "${var.environment == "local" ? local.local_url : local.app_url}/Login?location=${l}"
+  }
 
   # SES sends from the environment's domain; local verifies its own subdomain, since dev's
   # identity stack already verifies <domain> in ap-south-1 in the same account (6.3).
@@ -52,7 +56,7 @@ module "pool" {
   ses_configuration_set  = aws_sesv2_configuration_set.mail.configuration_set_name
   pre_signup_lambda_arn  = aws_lambda_function.pre_signup.arn
   pre_token_lambda_arn   = aws_lambda_function.pre_token.arn
-  invite_sign_in_url     = local.invite_sign_in_url
+  invite_sign_in_url     = local.invite_sign_in_urls[each.key]
   app_clients            = local.app_clients
   google_client_id       = var.google_client_id
   google_client_secret   = var.google_client_secret

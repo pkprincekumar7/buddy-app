@@ -11,7 +11,9 @@
   compliance evidence (`compliance.tf`).
 - **Five environments: `local`, dev, sbx, stg and prod.** `local` is the local stack's pools,
   in dev's AWS account and ap-south-1 only, with only the `local` client (localhost URLs); its
-  workflow runs use dev's GitHub environment. Every other environment has all three regions.
+  workflow runs use dev's GitHub environment. Every other environment can have all three regions, applied one at a time: a location is
+  live once its region's stack is applied, and the full stack reads only the live locations'
+  pools (`docs/regions.md`).
 - **Never destroyed by the environment workflows or the scheduler.** The pools and the ledger
   bucket have `prevent_destroy`, and the pools deletion protection: destroying a pool deletes
   every account in it, and the credentials can't be restored (6.2). Destroying an environment

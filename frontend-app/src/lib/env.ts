@@ -76,4 +76,7 @@ export const env = {
   // Falls back to the local Vite dev server so dev just works without extra config.
   CDN_BASE_URL: Config.CDN_BASE_URL || DEV_ASSETS_BASE,
   POLL_TIMEOUT_MS: pollTimeoutMs(Config.E2E, Config.POLL_TIMEOUT_MS),
+  /** The Maestro test build (`E2E=1`, `.env.e2e`): its sign-in screen guesses no country, so a
+   *  flow's picks are the same whatever the machine's time zone. */
+  E2E: Config.E2E === '1',
 };

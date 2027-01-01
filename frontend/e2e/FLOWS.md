@@ -26,6 +26,7 @@ moment the gap is fixed (then remove the `test.fail`).
 | AUTH-06 | refresh refused → /Login; a refresh the edge can't make (503) keeps the session; an account the services refuse says why and offers Sign out | done | states/session.spec.ts: a refused refresh → sign in (on load and mid-use); a 503 refresh shows the retry screen, in plain words, and Retry recovers; `403 account_not_linked` says why, never the raw response, and Sign out signs out (and lib/apiError.test.ts: each code's sentence) |
 | AUTH-07 | sign out (`POST /auth/signout`, a form) → /Login, the cache cleared (a second account sees nothing of the first) | done | auth.spec.ts: sign out, then a second account sees only its own child; nav.spec.ts: Sign out from the menu |
 | AUTH-08 | no admin page: /Admin is not found (docs/cognito-auth-plan.md 4.10) | done | auth.spec.ts: /Admin shows Page Not Found |
+| AUTH-09 | the invitation link (`/Login?location=`) opens on its location, with the guessed country there or the location's only country, else the picker empty; without a link the picker opens on the guess (the browser's time zone); an unknown location is ignored | done | auth.spec.ts: the invitation link opens on its location, with the guess there; a link to a one-country location needs no guess, one elsewhere opens the picker; without a link, the picker opens on the guess, an unknown location ignored |
 
 ## Navigation (NAV)
 
