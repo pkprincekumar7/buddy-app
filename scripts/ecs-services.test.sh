@@ -35,6 +35,10 @@ case "$1 $2" in
     printf '%s' "$j" > "$FAKE/registered-$fam.json"
     echo "arn:aws:ecs:ap-south-1:1:task-definition/$fam:99" ;;
   "ecs describe-services")
+    # run_one_off's read: the running revision and network, from run-service.json.
+    if [[ "$(arg --query "$@")" == "services[0].{"* ]]; then
+      cat "$FAKE/run-service.json" 2>/dev/null || echo null; exit 0
+    fi
     if [ "$(arg --query "$@")" = "services[0]" ]; then
       # One state per call; the last one repeats.
       svc="$(arg --services "$@")"; st="$FAKE/states-$svc"; [ -f "$st" ] || st="$FAKE/states"
@@ -104,6 +108,16 @@ case "$1 $2" in
     done
     echo "$n" >> "$FAKE/delete-batches"
     echo "$fails" ;;
+  # One-off tasks (run_one_off): run-task keeps its overrides and network in
+  # run-overrides.json and run-network.json; FAKE_NO_TASK starts none, FAKE_WAIT_FAILS
+  # times the waiter out, and describe-tasks answers stopped-task.json.
+  "ecs run-task")
+    arg --overrides "$@" > "$FAKE/run-overrides.json"
+    arg --network-configuration "$@" > "$FAKE/run-network.json"
+    if [ -n "${FAKE_NO_TASK:-}" ]; then echo None; else echo "arn:aws:ecs:ap-south-1:1:task/c/abc"; fi ;;
+  "ecs wait")
+    [ -z "${FAKE_WAIT_FAILS:-}" ] || { echo "Waiter TasksStopped failed: Max attempts exceeded" >&2; exit 255; } ;;
+  "ecs describe-tasks") cat "$FAKE/stopped-task.json" ;;
   *) echo "fake aws: unexpected call: $*" >&2; exit 1 ;;
 esac
 EOF
@@ -508,6 +522,41 @@ for status in ACTIVE INACTIVE; do
       && ok "a failed $status listing fails, deleting nothing and claiming nothing" || fail "failed $status listing" "$out"
   fi
 done
+
+# -- run_one_off -------------------------------------------------------------------
+USERS='{"name":"users","service":"superpower-users-dev","container":"users"}'
+INVITE='["python","-m","users.invite","in","someone@example.com"]'
+echo '{"taskDefinition":"arn:aws:ecs:ap-south-1:1:task-definition/superpower-users-dev:7","networkConfiguration":{"awsvpcConfiguration":{"subnets":["s-1"],"securityGroups":["g-1"],"assignPublicIp":"DISABLED"}}}' > "$FAKE/run-service.json"
+echo '{"stoppedReason":"Essential container in task exited","containers":[{"name":"otel","exitCode":1},{"name":"users","exitCode":0}]}' > "$FAKE/stopped-task.json"
+: > "$FAKE/calls"
+if out=$(run_one_off c "$USERS" ap-south-1 "$INVITE" 2>&1); then
+  check "a one-off task that exits 0 passes" "$out" $'Started arn:aws:ecs:ap-south-1:1:task/c/abc on superpower-users-dev:7.\nusers exited 0.'
+else fail "a one-off task that exits 0 passes" "$out"; fi
+check "it runs the command in the service's container" "$(jq -c . "$FAKE/run-overrides.json")" \
+  '{"containerOverrides":[{"name":"users","command":["python","-m","users.invite","in","someone@example.com"]}]}'
+check "on the service's own network" "$(jq -c .awsvpcConfiguration.subnets "$FAKE/run-network.json")" '["s-1"]'
+grep -q "run-task .*--task-definition arn:aws:ecs:ap-south-1:1:task-definition/superpower-users-dev:7 " "$FAKE/calls" \
+  && ok "on the service's running revision" || fail "on the service's running revision" "$(grep run-task "$FAKE/calls")"
+[[ "$out" != *"someone@example.com"* ]] && ok "the command isn't printed" || fail "the command isn't printed" "$out"
+
+echo '{"stoppedReason":"Essential container in task exited","containers":[{"name":"users","exitCode":1}]}' > "$FAKE/stopped-task.json"
+if out=$(run_one_off c "$USERS" ap-south-1 "$INVITE" 2>&1); then fail "a non-zero exit fails" "$out"; else
+  [[ "$out" == *"users exited with 1 (Essential container in task exited)"* && "$out" != *"someone@"* ]] \
+    && ok "a non-zero exit fails, with the code and the reason" || fail "non-zero exit" "$out"
+fi
+echo '{"stoppedReason":"CannotPullContainerError","containers":[{"name":"users"}]}' > "$FAKE/stopped-task.json"
+if out=$(run_one_off c "$USERS" ap-south-1 "$INVITE" 2>&1); then fail "a container that never ran fails" "$out"; else
+  [[ "$out" == *"users exited with none (CannotPullContainerError)"* ]] && ok "a container that never ran fails" || fail "never ran" "$out"
+fi
+if FAKE_WAIT_FAILS=1 run_one_off c "$USERS" ap-south-1 "$INVITE" >/dev/null 2>&1; then fail "a task that doesn't stop in time fails"; else ok "a task that doesn't stop in time fails"; fi
+if FAKE_NO_TASK=1 run_one_off c "$USERS" ap-south-1 "$INVITE" >/dev/null 2>&1; then fail "no task started fails"; else ok "no task started fails"; fi
+echo null > "$FAKE/run-service.json"
+if out=$(run_one_off c "$USERS" ap-south-1 "$INVITE" 2>&1); then fail "a service that isn't running fails" "$out"; else
+  [[ "$out" == *"superpower-users-dev isn't running in c (ap-south-1)"* ]] && ok "a service that isn't running fails" || fail "not running" "$out"
+fi
+if run_one_off c '{"service":"s"}' ap-south-1 "$INVITE" >/dev/null 2>&1; then fail "an entry without a container fails"; else ok "an entry without a container fails"; fi
+if run_one_off c "$USERS" ap-south-1 'python -m users.invite' >/dev/null 2>&1; then fail "a command that isn't a JSON array fails"; else ok "a command that isn't a JSON array fails"; fi
+if run_one_off c "$USERS" ap-south-1 '["python",1]' >/dev/null 2>&1; then fail "a command with a non-string fails"; else ok "a command with a non-string fails"; fi
 
 echo
 echo "$PASS passed, $FAIL failed"

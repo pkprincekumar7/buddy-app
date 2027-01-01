@@ -117,8 +117,9 @@ bucket names to create and the Atlas tier. Group it the same way as §9:
    applied to stg. Its SSM parameters are what the backend's apply reads (the pools, app
    clients and deletion ledgers), so `terraform-live-all` stops while no location is live or a
    backend region's identity stack is missing (dev and sbx). Set `COGNITO_GOOGLE_CLIENT_ID` and `COGNITO_GOOGLE_CLIENT_SECRET` before it for
-   Google sign-in. The first user is invited with `python -m users.invite` once the backend runs
-   (`docs/infra-operations.md`). In stg and prod, also
+   Google sign-in. The first user is invited with the Invite User workflow
+   (`.github/workflows/invite-user.yml`, which runs `python -m users.invite`) once the backend
+   runs (`docs/infra-operations.md`). In stg and prod, also
    request SES production access in each region; the workflow warns until it's granted.
 6. **First provisioning** (§8): `terraform-live-all` with `plan`, then `apply`, the **full**
    `backend_regions` (from question 4; the default is only `ap-south-1`), `bootstrap_region =

@@ -107,6 +107,32 @@ refuses "dev with nothing applied" check_identity_live dev '["ap-south-1"]' '[]'
 accepts "stg served from one region, another region applied" check_identity_live stg '["ap-south-1"]' '["eu-west-1"]'
 refuses "prod with nothing applied" check_identity_live prod '["ap-south-1"]' '[]'
 
+for loc in in apac me eu us br; do accepts "location $loc" check_location "$loc"; done
+refuses "an unknown location" check_location xx
+refuses "a region as the location" check_location ap-south-1
+refuses "an empty location" check_location ""
+# shellcheck disable=SC2016 # the literal text is the point
+refuses "shell in the location" check_location 'in$(id)'
+check "dev serves eu from its own region" "$(serving_region dev eu)" "eu-west-1"
+check "sbx serves br from its own region" "$(serving_region sbx br)" "us-east-1"
+check "dev serves in from ap-south-1" "$(serving_region dev in)" "ap-south-1"
+check "stg serves eu from served_from" "$(serving_region stg eu)" "ap-south-1"
+check "prod serves us from served_from" "$(serving_region prod us)" "ap-south-1"
+refuses "no serving region for an unknown location" serving_region dev xx
+
+accepts "an email" check_invite_email someone@example.com
+accepts "an email with a plus and subdomain" check_invite_email first.last+tag@mail.example.co.in
+refuses "an empty email" check_invite_email ""
+refuses "no @" check_invite_email someone.example.com
+refuses "two @" check_invite_email "a@b@example.com"
+refuses "no dot in the domain" check_invite_email someone@localhost
+refuses "a space" check_invite_email "some one@example.com"
+refuses "two addresses" check_invite_email "a@example.com,b@example.com b@example.com"
+refuses "a newline" check_invite_email $'a@example.com\nb@example.com'
+refuses "over 254 characters" check_invite_email "$(printf 'a%.0s' {1..250})@example.com"
+out=$(check_invite_email "not an email" 2>&1 || true)
+[[ "$out" != *"not an email"* ]] && ok "a refused email isn't repeated" || fail "a refused email isn't repeated" "$out"
+
 accepts "bootstrap auto" check_bootstrap_region auto '["eu-west-1"]'
 accepts "bootstrap in the list" check_bootstrap_region eu-west-1 '["ap-south-1","eu-west-1"]'
 refuses "bootstrap outside the list" check_bootstrap_region us-east-1 '["eu-west-1"]'

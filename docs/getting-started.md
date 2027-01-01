@@ -140,7 +140,7 @@ docker compose -f docker-compose.yml -f docker-compose.cognito.yml --env-file .e
 
 - The e2e scripts refuse this mode (`scripts/e2e/stack.py`); run them in the test mode without `docker-compose.cognito.yml`.
 - The cookies are the local names without `Secure` (plain HTTP), as in mode 1. Chrome and Firefox are fine; Safari may not keep them.
-- The users you seed stay in the `local` pools across restarts (unlike Moto's). If the account database is emptied, seed the same email again.
+- The users you seed stay in the `local` pools across restarts (unlike Moto's). Seeding the same email again keeps its account and sets a new password. If the `users` database is emptied, though, the pool's user still holds the old `uid`, so seeding that email is refused ("a user in this location's pool already has this email"): delete that user from the pool first (Cognito console → the location's `local` pool → Users, or `aws cognito-idp admin-delete-user` with the profile above), then seed again.
 - **The phone app:** a simulator build signs in to the `local` pools too. In `frontend-app/.env`, leave `LOCAL_SIGNIN` out and set `USER_POOLS` to `mobile_pools superpower local` (`scripts/mobile-pools.sh`, run with that profile: `AWS_CONFIG_FILE=~/.aws-superpower/config AWS_SHARED_CREDENTIALS_FILE=~/.aws-superpower/credentials AWS_PROFILE=superpower-local-developer`) and `API_URL` to the gateway (`http://localhost:8088`; `http://10.0.2.2:8088` on the Android emulator).
 
 ### First run: what to seed

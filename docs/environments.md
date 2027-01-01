@@ -87,6 +87,7 @@ Add `- qa` to the `environment` choice options in:
 | `.github/workflows/deploy-live-backend.yml` | `environment` |
 | `.github/workflows/deploy-live-frontend.yml` | `environment` |
 | `.github/workflows/restart-live-backend.yml` | `environment` |
+| `.github/workflows/invite-user.yml` | `environment` |
 | `.github/workflows/build-android-apk.yml` | `environment` |
 | `.github/workflows/build-ios-ipa.yml` | `environment` |
 | `.github/workflows/promote-live-backend.yml` | `source_env`, `target_env` **and** the allowed paths in the `Validate promotion direction` step |

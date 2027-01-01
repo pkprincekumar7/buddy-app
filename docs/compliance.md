@@ -438,7 +438,7 @@ any without a row is a gap.
 | Cognito.2 | Identity pools | None here: not applicable |
 | Cognito.3 | Password policy: by default all four character classes and 8+ characters | **Fails by design:** the pools use 15+ characters with no class rules, as NIST SP 800-63B-4 advises. Suppressed in stg and prod by the `cognito_3` automation rule, with that reason (C-15) |
 | Cognito.4 | Custom authentication flows | None here: not applicable |
-| Cognito.5 | MFA on pools that allow password-only sign-in | The pools allow passwords, passkeys and email codes, so they aren't password-only, and AWS says the control doesn't apply to passwordless sign-in; whether optional MFA (decided 2026-12-29) passes isn't documented. Not suppressed: check it in the first stg review (C-15) |
+| Cognito.5 | MFA on pools that allow password-only sign-in | The pools allow passwords and passkeys, so they aren't password-only, and AWS says the control doesn't apply to passwordless sign-in; whether optional MFA (decided 2026-12-29) passes isn't documented. Not suppressed: check it in the first stg review (C-15) |
 | Cognito.6 | Deletion protection | Passes (`deletion_protection = "ACTIVE"`) |
 
 ---

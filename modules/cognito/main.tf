@@ -98,8 +98,8 @@ resource "aws_cognito_user_pool" "this" {
   # Password reset goes to the verified email. The phone entry is only there because Cognito
   # refuses email MFA (below) while email is the sole recovery mechanism; no user has a phone
   # number (no client can write one, and SMS is off), so every reset falls through to email.
-  # That gives up nothing while EMAIL_OTP is a first factor (infra-live-identity's
-  # first_auth_factors, every environment): whoever holds the mailbox can sign in either way.
+  # That gives up nothing: a reset by email already lets whoever holds the mailbox set a new
+  # password and sign in.
   account_recovery_setting {
     recovery_mechanism {
       name     = "verified_email"

@@ -9,9 +9,9 @@
 # waf_block false (stg first, prod for its first days) puts every rule but 15 in Count mode:
 # run the sign-in flows, check the log shows none of them matched, test the rate limit once,
 # then set it true (6.1). Since phase 3 those flows include adding a passkey
-# (/passkeys/add), signing in with one, the emailed code as a first factor and as MFA: check
-# the Core Rule Set doesn't match their requests (the WebAuthn bodies) and that the sign-in
-# rate limit's paths below cover the emailed-code steps, since each sends an email.
+# (/passkeys/add), signing in with one, and the emailed code as MFA: check the Core Rule Set
+# doesn't match their requests (the WebAuthn bodies) and that the sign-in rate limit's paths
+# below cover the emailed-code step, since each sends an email.
 #
 # The token requests (/oauth2/token, GetTokensFromRefreshToken) aren't rate-limited per IP:
 # the web app's come from the edge token handler (5.1), Lambda@Edge, so many users share its

@@ -562,7 +562,16 @@ in stg and prod (`served_from`), otherwise the location's own region. The comman
 identity stack applied there and the backend deployed with at least `users`, `users-worker`
 (`terraform-live-backend` then `deploy-live-backend`, or `promote-live-backend` from stg in
 prod). Users creates its collections, indexes and validators when it starts, so don't create
-any of them in Atlas by hand. Set these first:
+any of them in Atlas by hand.
+
+**With the workflow (the usual way):** run **Invite User** (`.github/workflows/invite-user.yml`)
+with the environment, the location and the email. It works out the serving region, runs the
+task below, and fails unless `users.invite` exits 0. The email is read from the run's event
+and masked, so it isn't in the logs or the run's name (the repository is public); it's still
+in CloudTrail's `RunTask` record, as by hand. One invitee per run.
+
+**By hand** (the same task, from a shell with the environment's AWS credentials). Set these
+first:
 
 ```bash
 APP=superpower ENV=sbx REGION=ap-south-1

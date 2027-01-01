@@ -72,7 +72,7 @@ HOST=https://<SUBDOMAIN>-stg.<DOMAIN_NAME>
 
 ## 5. First user
 
-- [ ] Follow [infra-operations.md](infra-operations.md), "Inviting users to an environment": invite your email with the one-off `users.invite` task, then sign in on the location's managed login and set your password.
+- [ ] Follow [infra-operations.md](infra-operations.md), "Inviting users to an environment": invite your email with the Invite User workflow (`invite-user.yml`, the one-off `users.invite` task), then sign in on the location's managed login and set your password.
 - [ ] Sign in, add a child and go through onboarding once. (This makes real LLM calls.)
 
 ---

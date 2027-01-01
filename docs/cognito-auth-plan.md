@@ -35,7 +35,7 @@ checklist, is [compliance.md](compliance.md).
 
 | | Design |
 |---|---|
-| **What Cognito does** | Sign-up, sign-in (password, passkey, email code), MFA, Google sign-in, email verification, password reset, email change, lockout, issuing and signing all tokens, refresh-token rotation, revocation. On Plus: compromised-credential detection, risk-based sign-in, sign-in event logs |
+| **What Cognito does** | Sign-up, sign-in (password, passkey), MFA (email code), Google sign-in, email verification, password reset, email change, lockout, issuing and signing all tokens, refresh-token rotation, revocation. On Plus: compromised-credential detection, risk-based sign-in, sign-in event logs |
 | **Where users sign in** | Cognito **managed login** (AWS-hosted sign-in pages), opened through the edge token handler on the web and by Amplify on mobile, with the OAuth 2.0 authorization code flow and PKCE. Passwords never pass through buddy-app's code |
 | **Where Cognito runs** | **One user pool per location per environment** (`in`, `apac`, `me`, `eu`, `us`, `br`), each in its location's region from `shared/routing.json` |
 | **How a request finds its region** | The token's issuer (`iss`) is its user pool, and each pool belongs to one location and region. Lambda@Edge routes by `iss`; routing needs no custom claim |
@@ -212,7 +212,7 @@ changes, such as managing the clusters in Terraform and the files B retires, are
 |---|---|---|
 | Sign-up and sign-in pages | Managed login, branded with the managed login branding editor | Essentials |
 | Passwords | Password policy (15+ characters with no class rules, decision 9), password history | Essentials |
-| Passwordless | Passkeys (up to 20 per user) and email one-time codes | Essentials |
+| Passwordless | Passkeys (up to 20 per user). Email one-time codes only as MFA, not as a first factor (revised 2027-01-02, 13.1 item 1) | Essentials |
 | MFA | Authenticator app (TOTP) and email codes. SMS off | TOTP: Lite; email codes: Essentials |
 | Google sign-in | Google as a social identity provider on every pool, shown on managed login | Lite |
 | Email verification, password reset, email change | Built in, sent by the pool's regional SES | Lite |
@@ -320,12 +320,13 @@ the same way, so the flow tested there is the one prod runs.
 
 1. The invitee tells the administrator their country, which gives the location and so the pool
    (4.1).
-2. The administrator runs `python -m users.invite <location> <email>`, a one-off ECS task of the
-   `users` service in the region that serves that location (ap-south-1 for every location in stg
-   and prod while `served_from` is in force). It creates the user's `uid` (a random UUID) and their
-   record in `users` (email, location, `uid`, status `invited`), then calls `AdminCreateUser` on the
-   pool with the email, `email_verified = true` and `custom:uid` (5.3). Cognito emails a temporary
-   password through the pool's SES, using the pool's invitation template, which links to the
+2. The administrator runs `python -m users.invite <location> <email>` (the `invite-user.yml`
+   workflow does), a one-off ECS task of the `users` service in the region that serves that
+   location (ap-south-1 for every location in stg and prod while `served_from` is in force). It
+   creates the user's `uid` (a random UUID) and their record in `users` (email, location, `uid`,
+   status `invited`), then calls `AdminCreateUser` on the pool with the email,
+   `email_verified = true` and `custom:uid` (5.3). Cognito emails a temporary password through
+   the pool's SES, using the pool's invitation template, which links to the
    sign-in screen with the pool's location (`/Login?location=<location>`, 4.1;
    `invite_sign_in_urls` in `infra-live-identity/terraform/main.tf`).
 3. The invitee signs in on managed login with the temporary password, sets their own password, can
@@ -344,9 +345,9 @@ one exists. So Google is only another way for an invited user to sign in.
 
 ### 4.3 Sign-in
 
-Managed login offers password, passkey, email code and Google, followed by MFA when the user has set
-it up. On Plus, adaptive authentication asks for MFA or blocks the sign-in when the risk is high.
-Managed login then redirects with an authorization code:
+Managed login offers password, passkey and Google, followed by MFA (the email code) when the user
+has set it up. On Plus, adaptive authentication asks for MFA or blocks the sign-in when the risk is
+high. Managed login then redirects with an authorization code:
 
 - **Web:** to `https://<app-domain>/auth/callback`, where the edge token handler (5.1) exchanges the
   code and sets `HttpOnly` cookies. **The web app's JavaScript never sees a token.** It learns who is
@@ -1428,8 +1429,9 @@ as are the e2e data's `auth` builders and stubs and the `admin` scenario.
 and the identity stacks applied to dev).
 
 - **Decision 13.1 item 1: optional** (decided 2026-12-29). Every pool has
-  `mfa_configuration = "OPTIONAL"` and signs in with a password, a passkey or an emailed code
-  (`first_auth_factors`, `infra-live-identity/terraform/main.tf`); the app clients add
+  `mfa_configuration = "OPTIONAL"` and signs in with a password or a passkey
+  (`first_auth_factors`, `infra-live-identity/terraform/main.tf`; the emailed code as a first
+  factor was dropped on 2027-01-02, see 13.1 item 1); the app clients add
   `ALLOW_USER_AUTH` (choice-based sign-in) next to SRP when a first factor other than the password
   is on (`modules/cognito/main.tf`), and still never `ALLOW_REFRESH_TOKEN_AUTH`.
 - **The settings: "Sign-in and security"** in both apps' Account settings
@@ -1467,7 +1469,7 @@ and the identity stacks applied to dev).
   Google OAuth client (each location's managed login domain's `/oauth2/idpresponse` as a
   redirect URI), set the `COGNITO_GOOGLE_CLIENT_ID` variable and `COGNITO_GOOGLE_CLIENT_SECRET`
   secret for the identity stack's workflow, and apply it.
-- **To confirm in dev** (the done-when): managed login offers the passkey and the email code
+- **To confirm in dev** (the done-when): managed login offers the password and the passkey
   with `ALLOW_USER_AUTH` on the clients; how a user with the email code on is asked for it at a
   password sign-in, and whether a passkey sign-in skips it (13.1 item 1's question); that
   `/passkeys/add` takes `client_id` and `redirect_uri` as built and returns to both apps (on
@@ -1874,8 +1876,17 @@ is in 13.2.
      through recovery rather than failover; the recovery is tested in dev in phase 4b.
 6. **Sign-up — decided 2026-12-27: invite-only in every environment.** Every pool in local, dev,
    sbx, stg and prod is invite-only (4.2), with no self sign-up; Google works only for an invited
-   user (4.11). The administrator invites each user with `users.invite` (4.2); there's no allow-list
-   collection and no sign-up code in buddy-app.
+   user (4.11). The administrator invites each user with `users.invite` (4.2), run by the
+   `invite-user.yml` workflow, one invitee per run; there's no allow-list collection and no
+   sign-up code in buddy-app.
+   - **Revisit before public launch (noted 2027-01-02).** One operator inviting one email per
+     run suits a closed beta, not a public product. Before launch, choose how people get in:
+     a bulk `users.invite` for a waitlist, an in-app waitlist the operator approves in batches,
+     or self sign-up. Self sign-up would mean turning off `AllowAdminCreateUserOnly`, a trigger
+     (Post confirmation, say) making the account record and `custom:uid` that `users.invite`
+     makes today, the Pre sign-up trigger's Google rule (4.11) changed, and sign-up abuse
+     controls (the WAF, Plus's compromised-credential detection, rate limits). Until then,
+     invite-only stands.
    - **Before the first invitation in prod (phase 4a):** invitees are real users, so GDPR applies in
      full. The privacy notice, processor agreements and records of processing (PRIV-03), the DPIA
      and the breach runbook exist ([compliance.md](compliance.md) 3.1). For `eu`, the EU representative is appointed
@@ -1928,8 +1939,14 @@ is in 13.2.
    - **Passkey or MFA required** for every user after the first sign-in.
 
    Before choosing, check in dev how Cognito combines required MFA with passwordless sign-in
-   (passkeys and email codes): which sign-in methods a pool still offers, and whether a passkey
+   (passkeys): which sign-in methods a pool still offers, and whether a passkey
    counts as the second factor.
+
+   **Revised 2027-01-02: no emailed code as a first factor.** With `EMAIL_OTP` in
+   `first_auth_factors`, managed login (tried on the `local` pools) sent a code as soon as the
+   email was entered, with no way to choose the password, so a user's password was never asked
+   for. The pools now sign in with a password or a passkey; the email code stays as MFA, for
+   users who turn it on in Account settings.
 
    If replicas are added later (decision 5), every user who sets up TOTP must also be offered email
    codes, since a replica doesn't support TOTP.

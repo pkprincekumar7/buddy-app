@@ -69,9 +69,11 @@ module "pool" {
 
   # Phase 3 (docs/cognito-auth-plan.md 13.1, decided 2026-12-29): MFA optional, each user
   # choosing it (the apps offer email codes; TOTP is on in the pool but not offered yet), and
-  # sign-in with a password, a passkey or an emailed code.
+  # sign-in with a password or a passkey. No emailed code as a first factor (revised
+  # 2027-01-02): with it, managed login sent a code after the email and never asked for the
+  # password. The email code stays as MFA, for those who turn it on.
   mfa_configuration  = "OPTIONAL"
-  first_auth_factors = ["PASSWORD", "WEB_AUTHN", "EMAIL_OTP"]
+  first_auth_factors = ["PASSWORD", "WEB_AUTHN"]
 
   # The pool sends through SES only once the identity's DKIM records exist and its policy
   # lets Cognito send.

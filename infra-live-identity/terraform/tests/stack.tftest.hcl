@@ -59,9 +59,9 @@ run "one_pool_per_location_of_the_region" {
   assert {
     condition = alltrue([for l, p in module.pool : (
       p.mfa_configuration == "OPTIONAL"
-      && join(",", sort(tolist(p.first_auth_factors))) == "EMAIL_OTP,PASSWORD,WEB_AUTHN"
+      && join(",", sort(tolist(p.first_auth_factors))) == "PASSWORD,WEB_AUTHN"
     )])
-    error_message = "Phase 3 (13.1): every pool has optional MFA and signs in with a password, a passkey or an emailed code."
+    error_message = "Phase 3 (13.1): every pool has optional MFA and signs in with a password or a passkey, not an emailed code."
   }
 }
 

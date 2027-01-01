@@ -1,0 +1,150 @@
+name: Invite User
+# No email in the run's name: this repository is public.
+run-name: Invite User (${{ inputs.location }}, ${{ inputs.environment }})
+
+# Invites one person to an environment (docs/cognito-auth-plan.md 4.2): runs
+# `python -m users.invite <location> <email>` once, as a one-off task of the users
+# service in the region that serves the location, as docs/infra-operations.md
+# ("Inviting users to an environment") does by hand. The task makes the account record
+# and the Cognito user, and Cognito emails the temporary password.
+#
+# The email stays out of the logs: the steps read it from the event file (never from a
+# step's env:, whose values a log prints before anything can mask them) and mask it
+# first. It still reaches the task's command override, so it's in the account's
+# CloudTrail RunTask record, as by hand.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment to invite into"
+        required: true
+        default: "dev"
+        type: choice
+        options:
+          - dev
+          - sbx
+          - stg
+          - prod
+      # Free text, checked against shared/routing.json's locations in the validate job.
+      location:
+        description: "The invitee's location, from their country (shared/routing.json): in, apac, me, eu, us or br"
+        required: true
+        default: "in"
+        type: string
+      email:
+        description: "The invitee's email address (kept out of the logs)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# One invitation at a time per environment. Not the deploy lock: an invite runs a task
+# beside the services and changes none of them.
+concurrency:
+  group: invite-user-superpower-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  # Checks the inputs before any environment's secrets are loaded (SEC-07), and works out
+  # the serving region: served_from for stg and prod, else the location's own region.
+  validate:
+    name: Validate Inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      region: ${{ steps.check.outputs.region }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check inputs
+        id: check
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          LOCATION:    ${{ inputs.location }}
+        run: |
+          set -euo pipefail
+          EMAIL=$(jq -r '.inputs.email // ""' "$GITHUB_EVENT_PATH")
+          if [ -n "$EMAIL" ]; then
+            echo "::add-mask::$EMAIL"
+            echo "::add-mask::${EMAIL,,}"
+          fi
+          source scripts/workflow-inputs.sh
+          check_environment "$ENVIRONMENT"
+          check_invite_email "$EMAIL"
+          REGION=$(serving_region "$ENVIRONMENT" "$LOCATION")
+          echo "Inviting into $LOCATION in $ENVIRONMENT, served from $REGION."
+          echo "region=$REGION" >> "$GITHUB_OUTPUT"
+
+  invite:
+    permissions:
+      contents: read
+      id-token: write
+    name: Invite (${{ inputs.location }}, ${{ needs.validate.outputs.region }})
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate required variables
+        env:
+          ROLE_ARN: ${{ vars.ROLE_ARN }}
+          APP_NAME: ${{ vars.APP_NAME }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          missing=()
+          [[ -z "$ROLE_ARN" ]] && missing+=("ROLE_ARN (variable)")
+          [[ -z "$APP_NAME" ]] && missing+=("APP_NAME (variable)")
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "ERROR: Required GitHub environment variables are not set: ${missing[*]}"
+            echo "Add them to the '${ENVIRONMENT}' GitHub environment and re-run."
+            exit 1
+          fi
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.ROLE_ARN }}
+          role-session-name: invite-user-${{ inputs.environment }}
+          aws-region: ${{ needs.validate.outputs.region }}
+
+      # The task definition, subnets and security group are the running users service's;
+      # the names come from the deploy manifest in SSM (scripts/ecs-services.sh).
+      - name: Run users.invite
+        env:
+          SSM_BASE: /${{ vars.APP_NAME }}/${{ inputs.environment }}/backend/${{ needs.validate.outputs.region }}
+          REGION:   ${{ needs.validate.outputs.region }}
+          LOCATION: ${{ inputs.location }}
+        run: |
+          set -euo pipefail
+          EMAIL=$(jq -r '.inputs.email // ""' "$GITHUB_EVENT_PATH")
+          echo "::add-mask::$EMAIL"
+          echo "::add-mask::${EMAIL,,}"
+          source scripts/ecs-services.sh
+
+          CLUSTER=$(get_ssm "$SSM_BASE/ecs_cluster_name")
+          if [ -z "$CLUSTER" ]; then
+            echo "ERROR: ECS cluster name not found in SSM under $SSM_BASE. Apply terraform-live-backend and deploy the backend in $REGION first."
+            exit 1
+          fi
+          ENTRY=$(resolve_services "$SSM_BASE" users | jq -c '.[0]')
+          COMMAND=$(jq -cn --arg l "$LOCATION" --arg e "$EMAIL" '["python", "-m", "users.invite", $l, $e]')
+          run_one_off "$CLUSTER" "$ENTRY" "$REGION" "$COMMAND"
+          {
+            echo "### Invited into \`$LOCATION\`"
+            echo
+            echo "Cognito has emailed the temporary password (valid 7 days). The new account's \`uid\` is in the users service's CloudWatch log group (\`invited uid=…\`)."
+          } >> "$GITHUB_STEP_SUMMARY"

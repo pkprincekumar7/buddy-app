@@ -67,7 +67,7 @@ The suppressions in place:
 | Cognito.3 (password policy) | stg and prod | Accepted deviation: 15+ characters with no character-class rules, as NIST SP 800-63B-4 advises (plan decision 9). The control's parameters can't be set through Terraform without AWS Organizations, so it's a rule |
 
 **Cognito.5** (MFA on pools with password-only sign-in) isn't suppressed. The pools offer
-passwords, passkeys and email codes, so they aren't password-only, and AWS says the control
+passwords and passkeys, so they aren't password-only, and AWS says the control
 doesn't apply to passwordless sign-in; whether optional MFA passes isn't documented. Check it in
 the first stg review: if it fails, decide with compliance.md 17 (optional or required MFA)
 whether to require MFA or add a rule with the reason.

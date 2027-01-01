@@ -31,11 +31,16 @@
 # pools, their ledger and their SSM parameters only, nothing of dev's. Every other service
 # keeps Moto's fake credentials. The e2e scripts refuse this mode (scripts/e2e/stack.py).
 
+# Assuming the role is an STS call, which botocore would otherwise send to AWS_ENDPOINT_URL
+# (Moto, set for every service), getting Moto's fake credentials back; so each service below
+# names STS's own endpoint (AWS_ENDPOINT_URL_STS). It must be the region botocore signs the call
+# for, and that's the region of the first client in the process to use the profile, kept for
+# the process's life: us-east-1 in moto-setup (its SSM read; its Moto clients carry their own
+# fake keys), ap-south-1 in users and users-worker (every client: the pools, the ledger and
+# their Moto ones). Any other region's endpoint refuses it (SignatureDoesNotMatch, "Credential
+# should be scoped to a valid region"). The Cognito and ledger clients go to AWS's own
+# endpoints by themselves (users.app.identity, .ledger).
 x-cognito-aws: &cognito-aws
-  # Assuming the role is an STS call, which botocore would otherwise send to AWS_ENDPOINT_URL
-  # (Moto, set for every service), getting Moto's fake credentials back. The Cognito and
-  # ledger clients go to AWS's own endpoints by themselves (users.app.identity, .ledger).
-  AWS_ENDPOINT_URL_STS: https://sts.ap-south-1.amazonaws.com
   AWS_ACCESS_KEY_ID: ""
   AWS_SECRET_ACCESS_KEY: ""
   AWS_PROFILE: ${LOCAL_COGNITO_AWS_PROFILE:?set LOCAL_COGNITO_AWS_PROFILE in .env (docs/getting-started.md, mode 2)}
@@ -44,6 +49,7 @@ services:
   moto-setup:
     environment:
       <<: *cognito-aws
+      AWS_ENDPOINT_URL_STS: https://sts.us-east-1.amazonaws.com
       LOCAL_IDENTITY: aws
       APP_NAME: superpower
     volumes:
@@ -53,6 +59,7 @@ services:
   users:
     environment:
       <<: *cognito-aws
+      AWS_ENDPOINT_URL_STS: https://sts.ap-south-1.amazonaws.com
       IDENTITY_ENDPOINT_URL: ""
     volumes:
       - ${LOCAL_COGNITO_AWS_DIR:-${HOME}/.aws-superpower}:/home/appuser/.aws:ro
@@ -60,6 +67,7 @@ services:
   users-worker:
     environment:
       <<: *cognito-aws
+      AWS_ENDPOINT_URL_STS: https://sts.ap-south-1.amazonaws.com
       IDENTITY_ENDPOINT_URL: ""
     volumes:
       - ${LOCAL_COGNITO_AWS_DIR:-${HOME}/.aws-superpower}:/home/appuser/.aws:ro

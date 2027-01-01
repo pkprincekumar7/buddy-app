@@ -167,6 +167,35 @@ check_identity_live() {
   return 1
 }
 
+# check_location VALUE → error unless VALUE is one of routing.json's locations (in, apac,
+# me, eu, us, br: each region's `locations`), the pool a user is invited into.
+check_location() {
+  jq -e --arg l "$1" '[.regions[].locations[]] | index($l)' "$WORKFLOW_INPUTS_ROUTING" >/dev/null && return 0
+  echo "::error::location must be one of $(jq -r '[.regions[].locations[]] | join(", ")' "$WORKFLOW_INPUTS_ROUTING"), not '$1'."
+  return 1
+}
+
+# serving_region ENVIRONMENT LOCATION → the region whose backend serves LOCATION in
+# ENVIRONMENT: routing.json's served_from for that environment (stg and prod:
+# ap-south-1), else the region that holds the location. LOCATION is checked first.
+serving_region() {
+  check_location "$2" || return 1
+  jq -r --arg e "$1" --arg l "$2" \
+    '.served_from[$e] // (.regions | to_entries[] | select(.value.locations | index($l)) | .key)' \
+    "$WORKFLOW_INPUTS_ROUTING"
+}
+
+# check_invite_email VALUE → error unless VALUE looks like one email address: no spaces or
+# control characters, one @, a dot in the domain, at most 254 characters. users.invite
+# checks it again. The error never repeats the value: an invitee's email stays out of a
+# public repository's logs (invite-user.yml).
+check_invite_email() {
+  local re='^[^@[:space:][:cntrl:]]+@[^@[:space:][:cntrl:]]+\.[^@[:space:][:cntrl:]]+$'
+  [[ ${#1} -le 254 && "$1" =~ $re ]] && return 0
+  echo "::error::the email input isn't one email address (it isn't repeated here)."
+  return 1
+}
+
 # check_bootstrap_region VALUE REGIONS_JSON → error unless VALUE is "auto" or
 # one of REGIONS_JSON (which check_regions has already checked).
 check_bootstrap_region() {

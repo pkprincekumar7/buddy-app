@@ -4,7 +4,7 @@ The quality gate in one page (triggers, jobs, what runs in parallel and in seque
 
 ## GitHub Actions workflows
 
-Seventeen workflows live under [`.github/workflows/`](../.github/workflows/). Deployment and infrastructure workflows authenticate to AWS via **OIDC** — no long-lived access keys are stored anywhere in GitHub.
+Nineteen workflows live under [`.github/workflows/`](../.github/workflows/). Deployment and infrastructure workflows authenticate to AWS via **OIDC** — no long-lived access keys are stored anywhere in GitHub.
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
@@ -26,6 +26,7 @@ Seventeen workflows live under [`.github/workflows/`](../.github/workflows/). De
 | `build-android-apk.yml` | Manual | Builds a React Native (Expo) Android APK (arm64-v8a only) for the selected environment (`dev`, `sbx`, `stg`, `prod`) and points `latest.json` (what `/api/v1/downloads/apk` serves) at it. A first `validate` job, with no environment, refuses `prod` unless the run is on the default branch (`main`); it doesn't check that CI passed on the commit, so merge only green commits |
 | `build-ios-ipa.yml` | Manual | Builds a React Native (Expo) iOS IPA for the selected environment, on a fixed `xcode-27` image with Xcode 27.3 pinned (`DEVELOPER_DIR`), as `maestro.yml` and local builds use. The same `validate` job: `prod` only from the default branch |
 | `restart-live-backend.yml` | Manual | Force-restarts ECS tasks on their current task definition, without a new build: picks up rotated Secrets Manager values. The collector, whose image Terraform pins, goes onto its latest revision instead: this is how a change to `otel_collector_image` or its config rolls out. A changed env var or size from Terraform isn't picked up: `terraform-live-backend` apply registers it, `deploy-live-backend` rolls it out. `service`: `all` or a comma-separated list, resolved from the `ecs_services` SSM list; services restart in parallel. Then a `smoke` job checks the public path: `/api/health` through CloudFront, the edge function and the ALB, and a 401 for `/api/v1/users/me` with no token (`scripts/smoke.sh`, see [Smoke tests after a deploy](#smoke-tests-after-a-deploy)). |
+| `invite-user.yml` | Manual | Invites one person to an environment (`environment`, `location`, `email`): runs `python -m users.invite` once as a one-off task of the running `users` service in the region that serves the location (`served_from` in stg and prod, else the location's own region; `scripts/workflow-inputs.sh`, `run_one_off` in `scripts/ecs-services.sh`), and fails unless it exits 0. Cognito emails the temporary password. The email stays out of the logs and the run's name, since the repository is public: the steps read it from the event file and mask it. It's still in the task's command override, so in the account's CloudTrail `RunTask` record. Needs `ROLE_ARN` and `APP_NAME`, and the backend deployed in that region ([infra-operations.md](infra-operations.md), "Inviting users to an environment") |
 
 ### Smoke tests after a deploy
 

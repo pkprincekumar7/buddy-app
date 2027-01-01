@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 #
-# Shared helpers for the deploy / restart / promote backend workflows (TF-01), and the
-# task-definition clean-up after a destroy (terraform-live-backend).
+# Shared helpers for the deploy / restart / promote backend workflows (TF-01), the
+# task-definition clean-up after a destroy (terraform-live-backend), and one-off command
+# tasks (run_one_off: invite-user).
 # Source it:  source scripts/ecs-services.sh
 #
 # The list of ECS services comes from the SSM parameter terraform-live-backend
@@ -571,4 +572,59 @@ delete_task_definitions() {
     done <<<"$batches"
   done <<<"$families"
   echo "Deleted $count task definition revision(s) in $nfamilies $app-*-$env famil$([ "$nfamilies" = 1 ] && echo y || echo ies) ($region)."
+}
+
+# run_one_off CLUSTER SERVICE_ENTRY_JSON REGION COMMAND_JSON → runs COMMAND_JSON (a JSON
+# array, e.g. ["python","-m","users.invite","in","someone@example.com"]) once, in a task of
+# the service's running revision with its subnets and security group, waits for it to stop
+# and fails unless the service's container exited 0 (invite-user.yml; by hand in
+# docs/infra-operations.md, "Inviting users to an environment"). The running revision, not
+# the family's latest: after an apply without a deploy, that one names a :latest image that
+# isn't built. The command is never printed: it can hold an invitee's email.
+run_one_off() {
+  local cluster="$1" entry="$2" region="$3" command="$4" service container described
+  local taskdef network overrides task stopped code reason
+  service=$(jq -r '.service // empty' <<<"$entry" 2>/dev/null) || service=""
+  container=$(jq -r '.container // empty' <<<"$entry" 2>/dev/null) || container=""
+  if [ -z "$service" ] || [ -z "$container" ]; then
+    echo "ERROR: no service entry with a service and a container to run the task from." >&2
+    return 1
+  fi
+  if ! jq -e 'type == "array" and length > 0 and all(.[]; type == "string")' <<<"$command" >/dev/null 2>&1; then
+    echo "ERROR: the task's command must be a JSON array of strings." >&2
+    return 1
+  fi
+  described=$(aws ecs describe-services --region "$region" --cluster "$cluster" --services "$service" \
+    --query 'services[0].{taskDefinition: taskDefinition, networkConfiguration: networkConfiguration}' \
+    --output json) || return 1
+  taskdef=$(jq -r '.taskDefinition // empty' <<<"$described")
+  network=$(jq -c '.networkConfiguration // empty' <<<"$described")
+  if [ -z "$taskdef" ] || [ -z "$network" ]; then
+    echo "ERROR: $service isn't running in $cluster ($region): deploy the backend first." >&2
+    return 1
+  fi
+  overrides=$(jq -cn --arg c "$container" --argjson cmd "$command" \
+    '{containerOverrides: [{name: $c, command: $cmd}]}')
+  task=$(aws ecs run-task --region "$region" --cluster "$cluster" --task-definition "$taskdef" \
+    --launch-type FARGATE --network-configuration "$network" --overrides "$overrides" \
+    --started-by one-off --query 'tasks[0].taskArn' --output text) || return 1
+  if [ -z "$task" ] || [ "$task" = "None" ]; then
+    echo "ERROR: ECS started no task for $service in $cluster ($region)." >&2
+    return 1
+  fi
+  echo "Started $task on ${taskdef##*/}."
+  # The waiter gives up after 10 minutes; a one-off command takes well under one.
+  aws ecs wait tasks-stopped --region "$region" --cluster "$cluster" --tasks "$task" || {
+    echo "ERROR: $task didn't stop within the waiter's 10 minutes: check it in the ECS console." >&2
+    return 1
+  }
+  stopped=$(aws ecs describe-tasks --region "$region" --cluster "$cluster" --tasks "$task" \
+    --query 'tasks[0]' --output json) || return 1
+  code=$(jq -r --arg c "$container" '[.containers[]? | select(.name == $c) | .exitCode][0] // "none"' <<<"$stopped")
+  reason=$(jq -r '.stoppedReason // ""' <<<"$stopped")
+  if [ "$code" != "0" ]; then
+    echo "ERROR: $container exited with $code${reason:+ ($reason)}: its output is in the service's CloudWatch log group." >&2
+    return 1
+  fi
+  echo "$container exited 0."
 }
