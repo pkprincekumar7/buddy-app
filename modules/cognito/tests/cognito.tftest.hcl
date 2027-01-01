@@ -59,6 +59,10 @@ run "pool_is_invite_only_with_the_uid_and_both_triggers" {
     error_message = "The SMS invitation text is set, with {username} and {####}: it's never sent, but CreateUserPool refuses an empty one."
   }
   assert {
+    condition     = [for m in aws_cognito_user_pool.this.account_recovery_setting[0].recovery_mechanism : m.name if m.priority == 1] == ["verified_email"] && length(aws_cognito_user_pool.this.account_recovery_setting[0].recovery_mechanism) == 2 && contains([for m in aws_cognito_user_pool.this.account_recovery_setting[0].recovery_mechanism : m.name], "verified_phone_number")
+    error_message = "Password reset goes to the verified email first, with verified_phone_number second: Cognito refuses email MFA while email is the only recovery mechanism."
+  }
+  assert {
     condition     = one([for s in aws_cognito_user_pool.this.schema : s if s.name == "uid"]).attribute_data_type == "String" && one([for s in aws_cognito_user_pool.this.schema : s if s.name == "uid"]).mutable == false && one(one([for s in aws_cognito_user_pool.this.schema : s if s.name == "uid"]).string_attribute_constraints).min_length == "36"
     error_message = "custom:uid is an immutable 36-character string (5.3)."
   }
