@@ -73,7 +73,7 @@ services:
 
   local-signin:
     # The frontend image's Node (frontend/Dockerfile's build stage), pinned the same way.
-    image: node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75
+    image: node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
     pull_policy: missing
     user: node
     command: ["/bin/sh", "-c", ". /cognito/cognito.env; exec node /app/server.js"]
