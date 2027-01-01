@@ -157,8 +157,8 @@ run "google_maps_only_email" {
     error_message = "With Google configured, every client offers it."
   }
   assert {
-    condition     = alltrue([for c in aws_cognito_user_pool_client.this : c.write_attributes == toset(["email", "email_verified"])])
-    error_message = "Every mapped attribute but the username is writable by every client, as Cognito requires of a mapping."
+    condition     = alltrue([for c in aws_cognito_user_pool_client.this : c.write_attributes == toset(["email"])])
+    error_message = "With Google too, clients write only the email: CreateUserPoolClient refuses email_verified as a write attribute."
   }
 }
 

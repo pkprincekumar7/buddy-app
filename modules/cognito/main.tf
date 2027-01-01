@@ -11,12 +11,12 @@ locals {
   pool_name = "${var.name_prefix}-${var.location}"
   google    = var.google_client_id != ""
   # Every client reads the uid; none may write it (5.3). custom:onboarded isn't listed at all:
-  # only users sets it, with an admin call (4.8). Email is writable for 4.7. With Google,
-  # email_verified too: Cognito writes every mapped attribute (the google provider below) on
-  # each federated sign-in, and a mapped attribute must be writable by the app client. Without
-  # Google nothing maps it, so it stays read-only.
+  # only users sets it, with an admin call (4.8). Email is writable for 4.7, and it's the only
+  # one: CreateUserPoolClient refuses email_verified as a write attribute ("Invalid write
+  # attributes"), Google or not. Google's mapping of email_verified (the google provider below)
+  # is Cognito's own write on a federated sign-in, not the app client's.
   read_attributes  = ["email", "email_verified", "custom:uid"]
-  write_attributes = local.google ? ["email", "email_verified"] : ["email"]
+  write_attributes = ["email"]
   # Any first factor but the password needs choice-based sign-in (USER_AUTH).
   choice_based = length(setsubtract(var.first_auth_factors, ["PASSWORD"])) > 0
 }
