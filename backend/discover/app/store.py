@@ -1,4 +1,4 @@
-"""`discover.personalities`: one personality per child (docs/auth-users-split.md, 12.1).
+"""`discover.personalities`: one personality per child (docs/backend-design.md, 12.1).
 
 `_id` is the child id, so the unique `{location, _id}` index (the future shard key, 14)
 also allows one personality per child. No document means `not_started`. The job lock is

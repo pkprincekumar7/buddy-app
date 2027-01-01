@@ -1,4 +1,4 @@
-"""A growth area's two generations (docs/auth-users-split.md, 8; API: POST …/generation).
+"""A growth area's two generations (docs/backend-design.md, 8; API: POST …/generation).
 
 | kind | job type | writes | once? |
 |---|---|---|---|

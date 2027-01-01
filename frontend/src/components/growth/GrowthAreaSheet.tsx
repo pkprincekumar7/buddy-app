@@ -12,6 +12,7 @@ import type {
   RecommendationSource,
 } from '@/lib/growthAreaData';
 import ReturnFocus from '@/components/shared/ReturnFocus';
+import AiNotice from '@/components/shared/AiNotice';
 
 /**
  * The per-area overlay over the Growth Map, as the prototype has it:
@@ -520,6 +521,8 @@ function Recommendation({
 }
 
 interface GrowthAreaSheetProps {
+  /** The child the area is for: where an AI report (AiNotice) is filed. */
+  childId: string;
   area: GrowthArea;
   childName: string;
   childGender: string;
@@ -557,6 +560,7 @@ interface GrowthAreaSheetProps {
 }
 
 export default function GrowthAreaSheet({
+  childId,
   area,
   childName,
   childGender,
@@ -927,6 +931,9 @@ export default function GrowthAreaSheet({
                     recommendations.map((rec, i) => (
                       <Recommendation key={i} rec={rec} index={i} childName={who} />
                     ))}
+                  {recsPhase === 'ready' && recommendations.length > 0 && (
+                    <AiNotice childId={childId} section="growth_recommendations" areaId={area.id} />
+                  )}
                 </div>
               </div>
             )}
@@ -1007,6 +1014,13 @@ export default function GrowthAreaSheet({
                 {qIdx + 1} / {questions.length}
               </div>
             </div>
+            <AiNotice
+              childId={childId}
+              section="growth_questions"
+              areaId={area.id}
+              item={currentQuestion.id}
+              className="mt-3"
+            />
 
             <div style={{ marginTop: 22, minHeight: 150 }}>
               <motion.div

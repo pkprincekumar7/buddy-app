@@ -24,7 +24,7 @@ the app reads fails first. Tag `smoke`.
 | newParent | Home offers Start Your Journey | `newParent-home-offers-start.yaml` | pass | pass |
 | everythingDone | Home offers Continue Your Journey and shows the child view news | `everythingDone-home-shows-child-view-news.yaml` | pass | pass |
 | tenChildren | Home offers each of the ten children | `tenChildren-home-offers-each-child.yaml` | pass | pass |
-| admin | an admin lands on the admin page with the allowed emails | `admin-lists-allowed-emails.yaml` | pass | pass |
+| firstRun | the first sign-in opens the first-run step | `firstRun-opens-first-run.yaml` | | |
 | childInSetup | the chat picks up with the first question | `childInSetup-chat-asks-first-question.yaml` | pass | pass |
 | childDiscovered | the profile shows the personality | `childDiscovered-profile-shows-personality.yaml` | pass | pass |
 | childMidway | Life Pathway opens with no plan | `childMidway-life-pathway-no-plan.yaml` | pass | pass |
@@ -40,8 +40,8 @@ Tagged `smoke` too: the smoke set is the scenarios above plus these.
 
 | ID | Checks | Flow | iOS | Android |
 |---|---|---|---|---|
-| AUTH-01 | signing in sends the email and password and opens Home | `auth/AUTH-01-sign-in-opens-home.yaml` | pass | pass |
-| AUTH-01 | a wrong password says so and stays on Login | `auth/AUTH-01-wrong-password-says-so.yaml` | pass | pass |
+| AUTH-01 | the country picks the location; signing in sends it with the email and password and opens Home | `auth/AUTH-01-sign-in-opens-home.yaml` | | |
+| AUTH-02 | a refused sign-in (wrong password) says so and stays on Login | `auth/AUTH-02-wrong-password-says-so.yaml` | | |
 | ONB-01 | adding a child saves what was entered and opens the chat | `onboarding/ONB-01-new-child-opens-chat.yaml` | pass | pass |
 | ONB-04 / ONB-06 | the chat's seven answers are saved once, then the journey's orb opens | `onboarding/ONB-04-chat-answers-saved-once.yaml` | pass | pass |
 | NAV-01 | Home's orb opens the six circles | `nav/NAV-01-home-orb-circles.yaml` | pass | pass |
@@ -89,14 +89,23 @@ tagged `smoke`.
 | TRN-04 / TRN-07 | Log today counts a day and saves it once, on the current version | `transform/TRN-04-log-a-day-saved-once.yaml` | pass | pass |
 | TRN-05 | with a plan, the popup opens on the dashboard; Done for now; nothing generated | `transform/TRN-05-plan-opens-dashboard.yaml` | pass | pass |
 | REL-02 | two patterns (one un-watched first) and a span; Start tracking saves them once | `release/REL-02-watch-patterns-saved.yaml` | pass | pass |
+| ALL-06 | AI content labelled; Report, a reason, Send report sends one report | `release/ALL-06-report-ai-content.yaml` | pass | pass |
 | CON-01 / CON-03 | the child's own wins listed; one tapped loads the card; the visit recorded once | `connect/CON-01-wins-load-the-card.yaml` | pass | pass |
 | CON-02 | WhatsApp: the card and join link, a second chat, Send names both, Done closes | `connect/CON-02-whatsapp-share.yaml` | pass | pass |
 | ACC-01 | Save waits for a change, then sends only what changed | `account/ACC-01-save-sends-only-changes.yaml` | pass | pass |
 | ACC-01 | an emptied first name is asked for; nothing sent | `account/ACC-01-first-name-required.yaml` | pass | pass |
 | ACC-02 | the header's voice toggle saves the preference once | `account/ACC-02-voice-preference-saved.yaml` | pass | pass |
-| ACC-03 | Sign out of all devices asks first, then signs out everywhere, once | `account/ACC-03-sign-out-everywhere.yaml` | pass | pass |
-| ACC-04 | Delete account: another email keeps it off; the account's (any case, trimmed) deletes once and signs out | `account/ACC-04-delete-account.yaml` | pass | pass |
+| ACC-03 | Sign out of all devices asks first, then signs out everywhere, once | `account/ACC-03-sign-out-everywhere.yaml` | | |
+| ACC-04 | Delete account: another email keeps it off; the account's (any case, trimmed) deletes once and signs out | `account/ACC-04-delete-account.yaml` | | |
 | ACC-05 | a child's × asks first; Yes, delete sends it once; Home then has one child | `account/ACC-05-delete-a-child.yaml` | pass | pass |
+| ACC-06 | changing the sign-in email sends a code to the new address, then checks it; the new email is shown | `account/ACC-06-change-email.yaml` | | |
+| ACC-07 | Download my data fetches the export once and offers it as a `.json` file through the share sheet | `account/ACC-07-download-my-data.yaml` | | |
+| ACC-08 | withdrawing consent for the children's data asks first; Cancel sends nothing | `account/ACC-08-withdraw-cancel-sends-nothing.yaml` | pass | |
+| ACC-08 | Withdraw consent sends it once and opens the first-run step | `account/ACC-08-withdraw-child-data.yaml` | pass | |
+| ACC-12 | Withdraw permission to use AI sends it once, deletes nothing, and opens the first-run step | `account/ACC-12-withdraw-ai-processing.yaml` | pass | pass |
+| ACC-13 | Questions and complaints shows the contact person and the 30-day grievance period | `account/ACC-13-contact-and-grievance-period.yaml` | pass | pass |
+| ACC-10 | the email code at sign-in turns on and off (`PUT /users/me/mfa`, each sent once); Add a passkey opens managed login, which the test build hasn't, so it's checked in dev | `account/ACC-10-email-code-at-sign-in.yaml` | pass | |
+| ACC-11 | Home's prompt to add a passkey: no flow, since the test build has no managed login and never shows it (Jest: `src/__tests__/passkeyPrompt.test.tsx`; checked in dev) | — | | |
 
 Not device flows: ONB-02 (a photo: the picker is the OS's), ONB-05 (voice: the microphone),
 ONB-07 and ONB-08 (no writes; the web suite and Jest), the failed-save and Try again cases
@@ -126,29 +135,26 @@ focus) and ALL-05 (console errors) are the web's; each other page's error (the j
 profile, the chat, child view's circles) is the web suite's `states/errors.spec.ts`, and the
 mobile pages share the same pattern as the three here.
 
-## Auth and admin (full suite)
+## Sign-in and the first-run step (full suite)
 
-Phase 5. Not tagged `smoke` (AUTH-01's two flows are in the smoke set above).
+Phase 5; rewritten for Amazon Cognito (docs/cognito-auth-plan.md, phase 2d). Not tagged `smoke`
+(AUTH-01's and AUTH-02's sign-in flows are in the smoke set above). The test build signs in with
+the dev-only password form (`LOCAL_SIGNIN=1`, `.env.e2e`) against the stand-in's `/auth/*`, as
+the local stack's sign-in answers; release builds use managed login, which no flow drives.
 
 | ID | Checks | Flow | iOS | Android |
 |---|---|---|---|---|
-| AUTH-02 | a new account is sent as entered (India: `IN`) and opens Home with Start Your Journey | `auth/AUTH-02-register-opens-home.yaml` | pass | pass |
-| AUTH-02 | passwords that differ are refused before sending | `auth/AUTH-02-passwords-differ-not-sent.yaml` | pass | pass |
-| AUTH-02 | an email not on the allowlist is told so, and stays on Register | `auth/AUTH-02-email-not-allowed.yaml` | pass | pass |
-| AUTH-05 | an expired token is refreshed once, silently, and the request sent again | `auth/AUTH-05-expired-token-refreshed.yaml` | pass | pass |
-| AUTH-06 | mid-use, a refused refresh signs out to Login | `auth/AUTH-06-refused-refresh-signs-out.yaml` | pass | pass |
-| AUTH-06 | a locked account (403 `account_locked`) is signed out and told why | `auth/AUTH-06-locked-account-told.yaml` | pass | pass |
-| ADM-01 | Look up an email sends it and shows the match | `admin/ADM-01-look-up-an-email.yaml` | pass | pass |
-| ADM-01 | Add email sends it once and closes | `admin/ADM-01-add-an-email.yaml` | pass | pass |
-| ADM-01 | Remove asks first, then deletes by the email's key | `admin/ADM-01-remove-asks-first.yaml` | pass | pass |
-| ADM-02 | Lock user asks first, then locks the account in its own region (`location=IN`) | `admin/ADM-02-lock-asks-first.yaml` | pass | pass |
-| ADM-02 | Make admin asks first, then saves the role | `admin/ADM-02-make-admin-asks-first.yaml` | pass | pass |
+| AUTH-01 | after signing out, Login remembers the country; "Signed up in another region?" shows the picker again | `auth/AUTH-01-country-remembered.yaml` | pass | |
+| AUTH-03 | the first-run step: only the location's countries, each statement asked for, then the AI permission on its own screen, the step sent as entered, one refresh, then Home | `auth/AUTH-03-first-run-opens-home.yaml` | | |
+| AUTH-05 | an expired token is refreshed once, silently, and the request sent again | `auth/AUTH-05-expired-token-refreshed.yaml` | | |
+| AUTH-06 | mid-use, a refused refresh signs out to Login | `auth/AUTH-06-refused-refresh-signs-out.yaml` | | |
+| AUTH-06 | a refresh the sign-in can't make (503) keeps the session: the page's load fails, not Login, and Try again loads it | `auth/AUTH-06-refresh-unavailable-keeps-session.yaml` | pass | |
 
-Not device flows: AUTH-03 (Google: the web suite stubs Google's script; the app's native
-sign-in needs Google itself), AUTH-04 (web URLs; the app has no deep links), AUTH-07 (Sign out
-is NAV-05; a second account's cache is the web suite's), AUTH-08 (an admin lands on Admin: the
-`admin` smoke flow; the other half is web URLs), the short-password and 422 cases and the
-admin's refusals (their messages are unit tested), and each Cancel (NAV-04's pattern).
+Not device flows: AUTH-02's cancelled managed login and the unknown region (their messages are
+unit tested, `src/__tests__/signIn.test.ts`), AUTH-03's `403 onboarding_required` coming back
+(`src/__tests__/services.test.ts`, `AuthContext.test.tsx`), AUTH-04 (web URLs: the app's URL scheme
+only brings managed login back to it, it opens no screen from a link), AUTH-07 (Sign out is NAV-05 and AUTH-01's remembered country; a second account's
+cache is the web suite's) and AUTH-08 (the app has no Admin screen at all).
 
 ## Generations, Discover and the powers (full suite)
 

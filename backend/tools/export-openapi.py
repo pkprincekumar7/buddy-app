@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Export a service's OpenAPI specification to stdout.
 
-Run via:  python backend/tools/export-openapi.py --service auth > backend/openapi/auth.json
+Run via:  python backend/tools/export-openapi.py --service users > backend/openapi/users.json
 
 A service's spec is its public app only (`<service>.app.main:app`); the internal app on
-port 8001 is never published (docs/auth-users-split.md, 13.2).
+port 8001 is never published (docs/backend-design.md, 13.2).
 
 Used by check.sh and CI (each "spec up to date" check and the Spectral lint) without a
 running server. app.openapi() builds the spec from the route definitions only — no startup

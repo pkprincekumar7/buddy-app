@@ -1,4 +1,4 @@
-"""The circle rules for release's routes (docs/auth-users-split.md, 7.5, 12.3, 12.4).
+"""The circle rules for release's routes (docs/backend-design.md, 7.5, 12.3, 12.4).
 
 The same shape as transform's (`transform/app/access.py`), with transform as the owner of
 the unlock:
@@ -92,9 +92,9 @@ def _tombstones(child_id: str, user_id: str) -> list[str]:
 
 
 async def child_for(
-    runtime: Runtime, child_id: str, *, location: str, owner: str | None
+    runtime: Runtime, child_id: str, *, location: str, owner: str
 ) -> dict[str, Any]:
-    """The child's copy if it exists, isn't deleted and (with `owner`) is theirs; else 404."""
+    """The child's copy if it exists, isn't deleted and is `owner`'s; else 404."""
     copy = await runtime.db[CHILD_ACCESS].find_one({"_id": child_id, "location": location})
     if copy is None:
         if await is_tombstoned(runtime.db, [tombstone_key("child", child_id)]):
@@ -126,7 +126,7 @@ async def child_for(
             fields={**fields, "schema_version": SCHEMA_VERSION},
             tombstones=_tombstones(copy["_id"], copy["user_id"]),
         )
-    if copy["is_deleted"] or (owner is not None and copy["user_id"] != owner):
+    if copy["is_deleted"] or copy["user_id"] != owner:
         raise not_found()
     return copy
 

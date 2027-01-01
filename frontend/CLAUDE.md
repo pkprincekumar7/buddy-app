@@ -86,6 +86,12 @@ a file against this same list.
 - Service calls are wrapped per area in `src/api/<area>.ts` (`children`, `grow`, `transform`…),
   which pages and hooks import; an error response becomes an `ApiError` (`src/api/errors.ts`)
   whose `code` is the service's `detail.code`.
+- **The page never holds a token** (`docs/cognito-auth-plan.md` 5.1). Signing in and out are page
+  visits to the edge's `/auth/*` (`src/lib/signIn.ts`: a full-page `GET /auth/signin?location=`, a
+  form `POST /auth/signout`), never `fetch` calls; who is signed in comes from
+  `GET /api/v1/users/me` (`src/lib/AuthContext.tsx`); a 401 gets one `POST /auth/refresh` and a
+  retry (`src/api/client.ts`, `serviceFetch` in `src/api/services.ts`). There is no `auth`
+  client: that service is deleted (`docs/cognito-auth-plan.md` phase 2a).
 
 ## Routing
 
@@ -94,9 +100,10 @@ the layout. Everything else is declared by hand in `src/App.tsx`: `/`, each page
 `/<Name>/:childId` route (`/Onboarding`, `/ConversationalOnboarding`, `/PersonalityJourney` and its
 `/DimensionCircles`, `/PersonalityProfile`, `/LifePathway`, `/Observations`, `/Connect`),
 `/Kids/:childId/:area` (the lazy `KidsMode`), `/GrowthAreas/:childId` and the redirects from its old
-`Activity`, `Game` and `GreatInsights` sub-routes, the admins' routes (`AdminRoutes`: `/Admin`, and
-`/AccountSettings` again, since admins don't get `PAGES`), and `/Login` and `/Register`. Look in
-both places before adding or renaming a route.
+`Activity`, `Game` and `GreatInsights` sub-routes, and `/Login` (the sign-in screen). An account
+whose first-run step isn't done sees only `pages/FirstRun.tsx`, whatever the route. There are no
+admin routes (`docs/cognito-auth-plan.md` 4.10). Look in both places before adding or renaming a
+route.
 
 ## Stage splashes and intros
 
@@ -142,9 +149,9 @@ both places before adding or renaming a route.
   `AccomplishmentCards.tsx`, `Observations.tsx`, `Connect.tsx`). Never add a clickable `div`/`span`
   without all three — or use a native `<button>` instead, which needs none of them.
 - Prefer the existing Radix wrappers for any new modal/dialog — `src/components/ui/dialog.tsx`
-  (used by `AdminAllowedEmails.tsx`, `lifepathway/StartJourneyModal.tsx`, `connect/shared.tsx`)
+  (used by `lifepathway/StartJourneyModal.tsx`, `connect/shared.tsx`)
   or, for a confirmation, `ui/alert-dialog.tsx` (used by `ConfirmModal` in
-  `shared/StartOverButton.tsx`, by `AccountSettings.tsx` and by `AdminAllowedEmails.tsx`). They
+  `shared/StartOverButton.tsx`, by `AccountSettings.tsx` and by `account/DataSection.tsx`). They
   give Escape, focus trap and focus return for free. The remaining overlays (`GrowthAreaSheet.tsx`,
   `kids/GameDialog.tsx`, `Layout.tsx`'s profile panel) are hand-rolled with a manual `keydown`
   listener for Escape and no focus trap, as is Observations' "Tracking started" overlay
@@ -166,7 +173,7 @@ both places before adding or renaming a route.
   the input's `id`, or `aria-labelledby`/`aria-label` when a visible `<label>` isn't used. A
   placeholder alone is not a label (it disappears on input and isn't reliably announced by screen
   readers). Check this explicitly on any new form field, not just the existing hand-rolled forms
-  in `Login.tsx`/`Register.tsx`/onboarding.
+  in `Login.tsx`/`FirstRun.tsx`/onboarding.
 - Don't introduce a new text/background color pairing without checking contrast against WCAG AA
   (4.5:1 for normal text, 3:1 for large text) — this matters especially for anything using the
   custom CSS-variable color tokens in `src/index.css` at partial opacity, since a token that reads
@@ -194,7 +201,7 @@ the plan behind it.
   - Use the existing helpers rather than new ones: `stubMedia`, `spoken`,
     `stubSpeechRecognition`, `axe` and others in `e2e/helpers/page.ts`; `holdVideos` in
     `e2e/nav.spec.ts` for a stage video that must not end yet.
-  - The coverage floor in `e2e/coverage-floor.mjs` (92% of lines in `src/`) is a ratchet: raise
+  - The coverage floor in `e2e/coverage-floor.mjs` (93% of lines in `src/`) is a ratchet: raise
     it when coverage rises, never lower it to make a change pass — add the tests instead.
   - Run with `SLOWMO=0` (the local default pauses 800 ms per step). On a loaded machine, use
     `--workers=4`; timeouts there are load, not failures, so rerun before debugging them.
@@ -205,7 +212,7 @@ the plan behind it.
 
 - There is no form library: `react-hook-form` is not a dependency and there is no `ui/form.tsx`.
   `zod` is used only for env-var validation in `src/lib/env.ts`. Every form (`Login.tsx`,
-  `Register.tsx`, `AdminAllowedEmails.tsx`, `ChildProfileStep.tsx`, `Observations.tsx`) is
+  `FirstRun.tsx`, `account/EmailSection.tsx`, `ChildProfileStep.tsx`, `Observations.tsx`) is
   hand-rolled with per-field `useState`, and the mobile app ports them the same way. Adding a
   form library is a decision for both apps, not one form.
 - Surface validation/submission errors via the existing conventions only: an inline `error` string
@@ -239,7 +246,7 @@ the plan behind it.
   ts-ignore/expect-error comment as a shortcut past a type error; fix the underlying type instead.
 - Catch blocks type their variable as `unknown` under `strict`, but most existing call sites
   blindly cast it (`e as Error | undefined`, `e as { status?: number; detail?: unknown }`, etc. —
-  see `Login.tsx`, `Register.tsx`, `AuthContext.tsx`, and the `httpErrorMessage(err as Error, …)`
+  see `AccountSettings.tsx` and the `httpErrorMessage(err as Error, …)`
   calls in the hooks) instead of narrowing with a runtime check. Prefer the
   `instanceof ApiError` pattern (`ApiError` in `src/api/errors.ts`, narrowed as in
   `src/lib/apiError.ts` and `src/api/*.ts`) over an unchecked `as` cast on an `unknown` catch
@@ -292,6 +299,3 @@ Microsoft's TypeScript 7 extension (`TypeScriptTeam.native-preview`).
   `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI) only sees full paths
   (`frontend/src/components/shared/ReturnFocus.tsx`); it skips short ones such as
   `src/api/services.ts`, since they could belong to either app. Write new references in full.
-- **`rotate-secret` says a new `GOOGLE_CLIENT_ID` also means updating `VITE_GOOGLE_CLIENT_ID` and
-  redeploying the web app.** If the build stops reading that variable, fix the skill by hand: the
-  check can't see it.

@@ -173,7 +173,6 @@ jobs:
           APP_NAME:              ${{ vars.APP_NAME }}
           SUBDOMAIN:             ${{ vars.SUBDOMAIN }}
           DOMAIN_NAME:           ${{ vars.DOMAIN_NAME }}
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
           TARGET_ENV: ${{ inputs.target_env }}
         run: |
           missing=()
@@ -181,7 +180,6 @@ jobs:
           [[ -z "$APP_NAME"              ]] && missing+=("APP_NAME (variable)")
           [[ -z "$SUBDOMAIN"             ]] && missing+=("SUBDOMAIN (variable)")
           [[ -z "$DOMAIN_NAME"           ]] && missing+=("DOMAIN_NAME (variable)")
-          [[ -z "$VITE_GOOGLE_CLIENT_ID" ]] && missing+=("VITE_GOOGLE_CLIENT_ID (variable)")
           if [[ ${#missing[@]} -gt 0 ]]; then
             echo "ERROR: Required GitHub environment secrets/variables are not set: ${missing[*]}"
             echo "Add them to the '${TARGET_ENV}' GitHub environment and re-run."
@@ -262,8 +260,7 @@ jobs:
       - name: Build
         working-directory: frontend
         env:
-          VITE_API_URL:          ${{ env.VITE_API_URL }}
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_API_URL: ${{ env.VITE_API_URL }}
         run: npm run build
 
       # The commit this build is, for the smoke test and support. Unhashed, so it's

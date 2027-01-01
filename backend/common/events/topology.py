@@ -1,4 +1,4 @@
-"""Topics, queues and subscriptions, derived from the catalogue (docs/auth-users-split.md, 7.2).
+"""Topics, queues and subscriptions, derived from the catalogue (docs/backend-design.md, 7.2).
 
 - One topic per producing service: `{prefix}-{service}-events`.
 - One queue per consuming service, `{prefix}-{service}-events`, with a DLQ after 5 receives.

@@ -1,29 +1,26 @@
-"""Location ↔ AWS region ↔ Atlas zone lookups shared by every service.
+"""Location ↔ AWS region lookups shared by every service.
 
 The tables live in shared/routing.json, the single source of truth also used by the
 edge and both frontends, and are generated into regions_data.py by
 `node scripts/sync-routing.mjs` (CI fails if stale). Workers and outbox relays use them
-to handle only their own region's locations (docs/auth-users-split.md, 4.1 and 7.3).
+to handle only their own region's locations (docs/backend-design.md, 4.1 and 7.3).
 
-An environment in SERVED_FROM runs in one region only, which handles every location (prod
-until the Atlas Global Cluster: production-readiness review, DEC-01 A). The edge routes every
+An environment in SERVED_FROM runs in one region only, which handles every location (stg and
+prod until their other regions' Atlas clusters are made, one per region: production-readiness
+review, DEC-01). The edge routes every
 location there too (infra-live-edge/terraform/routing.tf).
 """
 
 import re
-from collections.abc import Mapping
-from typing import Any
 
-from common.regions_data import ATLAS_ZONE_FOR_REGION, REGION_TO_LOCATIONS, SERVED_FROM
+from common.regions_data import REGION_TO_LOCATIONS, SERVED_FROM
 
 LOCATION_RE = re.compile(r"^[a-z0-9_-]{1,16}\Z")  # \Z: $ would allow a trailing "\n"
 
 __all__ = [
-    "ATLAS_ZONE_FOR_REGION",
     "LOCATION_RE",
     "REGION_TO_LOCATIONS",
     "SERVED_FROM",
-    "location_from_claims",
     "locations_for_region",
 ]
 
@@ -55,13 +52,3 @@ def locations_for_region(aws_region: str, app_env: str = "") -> list[str] | None
             "add the region and its locations to shared/routing.json."
         )
     return locations
-
-
-def location_from_claims(claims: Mapping[str, Any]) -> str | None:
-    """The ``location`` claim of a verified token, or None if it's missing or malformed.
-
-    Every token auth issues carries a valid location, so callers treat None as an invalid
-    token, never as a default location.
-    """
-    location = claims.get("location")
-    return location if isinstance(location, str) and LOCATION_RE.match(location) else None

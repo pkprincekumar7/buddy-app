@@ -24,10 +24,12 @@ const TtsContext = createContext<TtsContextValue | null>(null);
  * consumer that only needed `user`/`isAuthenticated` (most of the app) was
  * re-rendering on each toggle purely because they shared one memoized object.
  * Must be nested inside AuthProvider — it reads isAuthenticated from it to
- * reset/reload the preference around login and logout.
+ * reset/reload the preference around login and logout, and waits for the
+ * first-run step: the preference route refuses an account before it.
  */
 export const TtsProvider = ({ children }: { children: ReactNode }) => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, needsFirstRun } = useAuth();
+  const canRead = isAuthenticated && !needsFirstRun;
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const ttsEnabledRef = useRef(true);
 
@@ -36,12 +38,14 @@ export const TtsProvider = ({ children }: { children: ReactNode }) => {
     ttsEnabledRef.current = ttsEnabled;
   }, [ttsEnabled]);
 
-  // Load tts_enabled from DB after login; reset to true on logout
+  // Load tts_enabled from DB after login (and again once the first-run step is
+  // done); reset to true on logout
   useEffect(() => {
     if (!isAuthenticated) {
       setTtsEnabled(true);
       return;
     }
+    if (!canRead) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -54,7 +58,7 @@ export const TtsProvider = ({ children }: { children: ReactNode }) => {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, canRead]);
 
   const toggleTts = useCallback(() => {
     const next = !ttsEnabledRef.current;

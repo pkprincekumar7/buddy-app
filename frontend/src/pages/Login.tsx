@@ -1,154 +1,62 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link } from 'react-router';
-import { motion, AnimatePresence } from 'framer-motion';
-import { useAuth } from '@/lib/AuthContext';
-import { account } from '@/api/account';
+import { useLocation, useSearchParams } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { COUNTRIES } from '@/lib/countries';
-import { httpErrorMessage } from '@/lib/apiError';
-import { MODAL_BACKDROP } from '@/lib/animations';
-import DualRingSpinner from '@/components/shared/DualRingSpinner';
+import { afterSignIn } from '@/lib/authPaths';
+import { deviceCountryGuess } from '@/lib/countryGuess';
+import {
+  initialChoice,
+  knownLocation,
+  rememberedChoice,
+  signInErrorMessage,
+  startSignIn,
+} from '@/lib/signIn';
+
+// The sign-in screen (docs/cognito-auth-plan.md 4.1): the country picks the location, and so
+// the user pool, then the browser goes to that location's managed login (lib/signIn.ts), which
+// offers password, passkey and Google. Accounts are by invitation (4.2), so there's no sign-up.
+// The invitation email links here with its pool's location (`/Login?location=eu`), and the
+// country starts on a guess from the browser (lib/countryGuess.ts), so a first sign-in usually
+// needs no choosing; the person can always change it (initialChoice in lib/signIn.ts).
+
+const countryName = (code: string): string => COUNTRIES.find((c) => c.code === code)?.label ?? code;
 
 export default function Login() {
-  const { checkAppState } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const location = useLocation();
+  const [params] = useSearchParams();
+  // Worked out once: with a country settled, the picker opens only on "Signed up in another
+  // region?".
+  const [initial] = useState(() =>
+    initialChoice(rememberedChoice(), knownLocation(params.get('location')), deviceCountryGuess()),
+  );
+  const [country, setCountry] = useState(initial.country);
+  const [choosing, setChoosing] = useState(initial.choosing);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [loadingMessage, setLoadingMessage] = useState('');
-  const googleBtnRef = useRef<HTMLDivElement | null>(null);
-  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+  const [leaving, setLeaving] = useState(false);
+  const authError = signInErrorMessage(params.get('auth_error'));
 
-  // Google new-user flow: when the backend returns country_code_required,
-  // we hold the id_token and show a country selector before retrying.
-  const [pendingGoogleToken, setPendingGoogleToken] = useState<string | null>(null);
-  const [googleCountry, setGoogleCountry] = useState('');
-  const [googleCountryBusy, setGoogleCountryBusy] = useState(false);
-
-  const onGoogleCountrySubmit = async () => {
-    if (!googleCountry || !pendingGoogleToken) return;
-    setError('');
-    setLoadingMessage('Completing sign-in…');
-    setGoogleCountryBusy(true);
-    try {
-      await account.google(pendingGoogleToken, googleCountry);
-      await checkAppState({ withLoading: false });
-    } catch (e) {
-      setError(httpErrorMessage(e as Error | undefined, { fallback: 'Google sign-in failed.' }));
-      setPendingGoogleToken(null);
-      setGoogleCountry('');
-    } finally {
-      setGoogleCountryBusy(false);
-    }
-  };
-
+  // Back from managed login with the browser's Back button (a page restored from the cache):
+  // the button works again.
   useEffect(() => {
-    if (!googleClientId) return;
-
-    const onCredential = async (response: { credential?: string }) => {
-      const idToken = response?.credential;
-      if (!idToken) return;
-      setError('');
-      setPendingGoogleToken(null);
-      setGoogleCountry('');
-      setLoadingMessage('Signing in with Google…');
-      setBusy(true);
-      try {
-        await account.google(idToken);
-        await checkAppState({ withLoading: false });
-      } catch (e) {
-        const apiErr = e as { status?: number; detail?: unknown } | null;
-        const detailCode =
-          apiErr?.detail !== null && typeof apiErr?.detail === 'object'
-            ? (apiErr.detail as Record<string, unknown>)['code']
-            : undefined;
-        if (apiErr?.status === 422 && detailCode === 'country_code_required') {
-          setPendingGoogleToken(idToken);
-        } else {
-          const msg = httpErrorMessage(e as Error | undefined, {
-            fallback: 'Google sign-in failed.',
-          });
-          setError(msg.includes('503') ? 'Google sign-in is not configured on the server.' : msg);
-        }
-      } finally {
-        setBusy(false);
-      }
+    const onShow = (ev: PageTransitionEvent) => {
+      if (ev.persisted) setLeaving(false);
     };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
 
-    const googleWindow = window as typeof window & {
-      google?: {
-        accounts?: {
-          id?: {
-            initialize: (o: Record<string, unknown>) => void;
-            renderButton: (el: HTMLElement, o: Record<string, unknown>) => void;
-          };
-        };
-      };
-    };
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[data-superpower-google-gsi]',
-    );
-    const script: HTMLScriptElement = existing ?? document.createElement('script');
-    if (!existing) {
-      script.src = 'https://accounts.google.com/gsi/client';
-      script.async = true;
-      script.defer = true;
-      script.dataset['superpowerGoogleGsi'] = 'true';
-      document.body.appendChild(script);
-    }
-
-    const init = () => {
-      if (!googleWindow.google?.accounts?.id) return;
-      const el = googleBtnRef.current;
-      if (!el) return;
-      el.replaceChildren();
-      googleWindow.google.accounts.id.initialize({
-        client_id: googleClientId,
-        callback: onCredential,
-        auto_select: false,
-      });
-      googleWindow.google.accounts.id.renderButton(el, {
-        theme: 'outline',
-        size: 'large',
-        width: 320,
-        text: 'continue_with',
-      });
-    };
-
-    const run = () => requestAnimationFrame(init);
-
-    if (googleWindow.google?.accounts?.id) {
-      run();
-    } else {
-      script.addEventListener('load', run, { once: true });
-    }
-  }, [googleClientId, checkAppState, pendingGoogleToken]);
-
-  const onSubmit = async (ev: FormEvent<HTMLFormElement>) => {
+  const onSubmit = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
-    setError('');
-    setLoadingMessage('Signing you in…');
-    setBusy(true);
-    try {
-      await account.login(email.trim(), password);
-      await checkAppState({ withLoading: false });
-    } catch (e) {
-      setError(
-        httpErrorMessage(e as Error | undefined, {
-          fallback: 'Sign-in failed.',
-          codeMessages: {
-            invalid_credentials: 'Invalid email or password.',
-            too_many_attempts:
-              'Too many sign-in attempts for this email. Wait 15 minutes, then try again.',
-          },
-          statusMessages: { 401: 'Invalid email or password.' },
-        }),
-      );
-    } finally {
-      setBusy(false);
+    if (!country) {
+      setError('Please choose your country.');
+      return;
     }
+    setLeaving(true);
+    // Only an in-app page is kept (afterSignIn), never the sign-in screen itself.
+    const from = afterSignIn(location.state, '');
+    startSignIn(country, from || undefined);
   };
 
   return (
@@ -158,145 +66,65 @@ export default function Login() {
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-primary-medium to-success">
             <span className="text-lg font-bold text-white">LP</span>
           </div>
-          <h1 className="text-2xl font-bold text-foreground">Sign in</h1>
+          <h1 className="text-2xl font-bold text-foreground">Sign in to Superpower</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Superpower — continue to your pathway
+            Accounts are by invitation. Sign in with the country you were invited from.
           </p>
         </div>
 
-        {!pendingGoogleToken && (
-          <>
-            <form
-              onSubmit={(ev) => {
-                void onSubmit(ev);
-              }}
-              className="space-y-4"
-            >
-              <div>
-                <Label htmlFor="login-email" className="mb-1 block text-foreground">
-                  Username (email)
-                </Label>
-                <input
-                  id="login-email"
-                  type="email"
-                  autoComplete="username"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="form-input"
-                />
-              </div>
-              <div>
-                <Label htmlFor="login-password" className="mb-1 block text-foreground">
-                  Password
-                </Label>
-                <input
-                  id="login-password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="form-input"
-                />
-              </div>
-              {error ? <p className="text-sm text-error-strong">{error}</p> : null}
-              <Button type="submit" variant="action" className="w-full" disabled={busy}>
-                {busy ? 'Signing in…' : 'Sign in'}
-              </Button>
-            </form>
-
-            {googleClientId ? (
-              <div className="mt-6 flex flex-col items-center gap-2">
-                <p className="text-xs text-muted-foreground">or</p>
-                <div ref={googleBtnRef} className="flex min-h-[40px] justify-center" />
-              </div>
-            ) : (
-              <p className="mt-4 text-center text-xs text-muted-foreground">
-                Google sign-in: set{' '}
-                <code className="bg-ghost-strong rounded px-1">VITE_GOOGLE_CLIENT_ID</code> and{' '}
-                <code className="bg-ghost-strong rounded px-1">GOOGLE_CLIENT_ID</code> on the API.
-              </p>
-            )}
-          </>
+        {authError && (
+          <p role="alert" className="mb-4 text-sm text-error-strong">
+            {authError}
+          </p>
         )}
 
-        {pendingGoogleToken ? (
-          <div className="bg-brand-sub mt-6 rounded-xl border border-primary/25 p-4">
-            <p className="mb-3 text-sm font-medium text-foreground">One more step</p>
-            <p className="mb-3 text-xs text-muted-foreground">
-              Select your country so we can store your data in the right region.
-            </p>
-            {error ? <p className="mb-3 text-sm text-error">{error}</p> : null}
-            <select
-              value={googleCountry}
-              onChange={(e) => setGoogleCountry(e.target.value)}
-              className="form-input mb-3 text-sm"
-            >
-              <option value="" disabled>
-                Select your country…
-              </option>
-              {COUNTRIES.map(({ code, label }) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <div className="flex gap-2">
-              <Button
-                onClick={() => {
-                  void onGoogleCountrySubmit();
-                }}
-                disabled={!googleCountry || googleCountryBusy}
-                className="flex-1 bg-primary-action text-sm hover:bg-primary-action/80"
-              >
-                {googleCountryBusy ? 'Signing in…' : 'Continue'}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setPendingGoogleToken(null);
-                  setGoogleCountry('');
+        <form onSubmit={onSubmit} className="space-y-4">
+          {choosing ? (
+            <div>
+              <Label htmlFor="signin-country" className="mb-1 block text-foreground">
+                Country
+              </Label>
+              <select
+                id="signin-country"
+                required
+                value={country}
+                onChange={(e) => {
+                  setCountry(e.target.value);
                   setError('');
                 }}
-                disabled={googleCountryBusy}
-                className="text-sm"
+                className="form-input"
               >
-                Cancel
-              </Button>
+                <option value="" disabled>
+                  Select your country…
+                </option>
+                {COUNTRIES.map(({ code, label }) => (
+                  <option key={code} value={code}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Your country decides where your account is kept, to follow local privacy laws.
+              </p>
             </div>
-          </div>
-        ) : null}
-
-        <p className="mt-8 text-center text-sm text-muted-foreground">
-          New here?{' '}
-          <Link to="/Register" className="font-medium text-primary hover:text-primary">
-            Create an account
-          </Link>
-        </p>
+          ) : (
+            <p className="text-center text-sm text-muted-foreground">
+              Signing in from <span className="text-foreground">{countryName(country)}</span>.{' '}
+              <button
+                type="button"
+                onClick={() => setChoosing(true)}
+                className="font-medium text-primary underline-offset-2 hover:underline"
+              >
+                Signed up in another region?
+              </button>
+            </p>
+          )}
+          {error ? <p className="text-sm text-error-strong">{error}</p> : null}
+          <Button type="submit" variant="action" className="w-full" disabled={leaving}>
+            {leaving ? 'Opening sign-in…' : 'Continue to sign in'}
+          </Button>
+        </form>
       </div>
-
-      {/* Full-screen loading overlay — fades in over the whole page during sign-in */}
-      <AnimatePresence>
-        {(busy || googleCountryBusy) && (
-          <motion.div
-            {...MODAL_BACKDROP}
-            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-8 bg-background/95 backdrop-blur-xs"
-          >
-            <DualRingSpinner />
-
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.15, duration: 0.4, ease: 'easeOut' }}
-              className="space-y-1 text-center"
-            >
-              <p className="text-base font-semibold text-foreground">{loadingMessage}</p>
-              <p className="text-sm text-muted-foreground">Please wait a moment…</p>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

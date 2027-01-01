@@ -10,14 +10,6 @@ module.exports = {
     'onboarding-veil': [3, 4, 12], // .onboarding-intro-veil gradient
     'onboarding-pill': [12, 20, 48], // .onboarding-input-pill background
     starfield: [190, 235, 255], // Starfield.tsx star fill
-    // auth — inline literals in the web page(s), see src/components/*/palette.ts
-    'auth-google-button-bg': [255, 255, 255],
-    'auth-google-button-border': [218, 220, 224],
-    'auth-google-button-text': [60, 64, 67],
-    'auth-google-g-blue': [66, 133, 244],
-    'auth-google-g-green': [52, 168, 83],
-    'auth-google-g-yellow': [251, 188, 5],
-    'auth-google-g-red': [234, 67, 53],
     // connect — inline literals in the web page(s), see src/components/*/palette.ts
     'connect-ig-share-tile-from': [48, 24, 54],
     'connect-tw-share-tile-from': [24, 32, 44],

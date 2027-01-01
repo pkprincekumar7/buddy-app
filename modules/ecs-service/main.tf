@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # ecs-service — one Fargate service: task definition, service, autoscaling
 # target and policies, and its alarms (TF-01). Used once per entry in
-# infra-live-backend's services.tf (auth, admin, the API and the worker), so
+# infra-live-backend's services.tf (each HTTP service, worker and the collector), so
 # they can't drift apart in deployment, logging or scaling plumbing; what
 # differs (container, load balancer, scaling policies) is passed in.
 #

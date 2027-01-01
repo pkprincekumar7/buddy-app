@@ -7,6 +7,7 @@ import { useChildren } from '@/hooks/useChildren';
 import { childPath } from '@/lib/childPaths';
 import PageLoader from '@/components/shared/PageLoader';
 import ChildViewNews from '@/components/home/ChildViewNews';
+import PasskeyPrompt from '@/components/home/PasskeyPrompt';
 import {
   Sparkles,
   ArrowRight,
@@ -154,6 +155,10 @@ export default function Home() {
 
   return (
     <div className={cn('min-h-screen bg-background', leaving && 'page-leaving')}>
+      {/* Once on this device, above everything so it's seen: the prompt to add a passkey
+          (13.1 item 1). */}
+      <PasskeyPrompt />
+
       {/* Hero */}
       <section className="relative overflow-hidden">
         {/* Ambient glows */}

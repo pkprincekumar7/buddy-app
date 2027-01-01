@@ -16,7 +16,6 @@ from typing import Any
 import httpx
 import pytest
 from grow_testkit import (
-    ADMIN,
     GROW_PRIVATE,
     LOCATION,
     OTHER,
@@ -118,6 +117,7 @@ def test_every_route_declares_a_policy_and_stays_on_its_app():
     internal = {r.path for r in api_routes(main.internal_app)}
     assert internal == {
         "/internal/ping",
+        "/internal/export/{location}/{user_id}",
         "/internal/grow/children/{id}/status",
         "/internal/grow/children/{id}/areas",
     }
@@ -559,7 +559,7 @@ def test_owners_down_are_503_and_missing_copies_read_through(mongo_uri):
 
 
 @pytest.mark.live_service
-def test_someone_elses_child_is_not_found_and_admins_only_read(mongo_uri):
+def test_someone_elses_child_is_not_found_and_onboarding_comes_first(mongo_uri):
     async def test(r: Running) -> None:
         theirs = r.owners.add_child(user_id=OTHER)
         await r.copy(theirs, user_id=OTHER)
@@ -571,21 +571,17 @@ def test_someone_elses_child_is_not_found_and_admins_only_read(mongo_uri):
                 method, _path(theirs, rest), json=body, headers=auth_header()
             )
             assert response.status_code == 404 and _code(response) == "child_not_found"
-        child = await r.ready_child(progress=progress(profile=True))  # no unlock check for admins
-        admin = auth_header(ADMIN)
-        no_location = await r.http.get(_path(child), headers=admin)
-        assert no_location.status_code == 422 and _code(no_location) == "location_required"
-        read = await r.http.get(_path(child), params={"location": LOCATION}, headers=admin)
-        assert read.status_code == 200 and read.json() == {"areas": []}
-        unknown = _path(str(uuid.uuid4()))
-        missing = await r.http.get(unknown, params={"location": LOCATION}, headers=admin)
-        assert missing.status_code == 404
-        # Refused reads are audited too: a probe for ids or locations leaves a trace.
-        audited = [(e.subject_id, e.outcome, e.status) for e in r.audit if e.privileged]
-        assert audited == [(None, "denied", 422), (PARENT, "allowed", 200), (None, "denied", 404)]
-        assert (
-            await r.http.put(_path(child, "/self_care"), json=_area(), headers=admin)
-        ).status_code == 404
+        # A parent who hasn't finished the first-run step (4.8) is refused before any read.
+        child = await r.ready_child()
+        early = auth_header(onboarded=False)
+        for method, rest, body in (
+            ("GET", "", None), ("PUT", "/self_care", _area()),
+            ("POST", "/self_care/generation", {"kind": "parent_questions"}),
+        ):  # fmt: skip
+            response = await r.http.request(method, _path(child, rest), json=body, headers=early)
+            assert response.status_code == 403 and _code(response) == "onboarding_required"
+        unlinked = await r.http.get(_path(child), headers=auth_header(None))
+        assert unlinked.status_code == 403 and _code(unlinked) == "account_not_linked"
 
     live(mongo_uri, test)
 
@@ -845,12 +841,13 @@ def test_no_cloudwatch_means_no_job_metrics():
 
 
 def _env(**extra: str) -> dict[str, str]:
-    from grow_testkit import JWT_PUBLIC, KID
-
     return {
         "APP_ENV": "local",  # pinned: from_env also reads the process environment
         "MONGODB_DB_NAME": "x",
-        "JWT_PUBLIC_KEYS": json.dumps({KID: JWT_PUBLIC}),
+        "COGNITO_POOLS": json.dumps(
+            {"in": "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Test"}
+        ),
+        "COGNITO_CLIENT_IDS": json.dumps(["test-client"]),
         "INTERNAL_SIGNING_KID": "g1",
         "INTERNAL_SIGNING_KEY": GROW_PRIVATE,
         "INTERNAL_PUBLIC_KEYS": "{}",

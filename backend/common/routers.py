@@ -1,4 +1,4 @@
-"""Deny by default: every route declares who may call it (docs/auth-users-split.md, 11.2).
+"""Deny by default: every route declares who may call it (docs/cognito-auth-plan.md 4.10).
 
 - `PolicyRouter` refuses to register a route without an access policy, at import time, and
   refuses to include a router (a plain APIRouter too) with any such route in it.
@@ -6,11 +6,11 @@
   app serves, through every included router, so it also catches routes added straight onto
   the app or through a plain APIRouter.
 - `api_routes(app)` lists those routes with their full paths, for tests that look at them.
-- `public()` is the policy for routes anyone may call (login, register, health).
+- `public()` is the policy for routes anyone may call (health, the speech and download links).
 
 A policy is a dependency marked by common.authz.mark_policy: `public()`, `signed_in()`,
-`require(...)` or `require_self_or(...)`, on the route, its router, an include_router call
-or a nested dependency.
+`signed_in_before_onboarding()` or `require_self(...)`, on the route, its router, an
+include_router call or a nested dependency.
 """
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ def _describe(route: APIRoute | EffectiveRoute) -> str:
 def _missing_policy(route: APIRoute | EffectiveRoute) -> MissingPolicyError:
     return MissingPolicyError(
         f"{_describe(route)} has no access policy: add public(), signed_in(), "
-        "require(...) or require_self_or(...)"
+        "signed_in_before_onboarding() or require_self(...)"
     )
 
 

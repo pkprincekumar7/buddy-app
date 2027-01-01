@@ -94,20 +94,41 @@ const CASES: DialogCase[] = [
     dialog: (p) => p.getByRole('alertdialog'),
   },
   {
-    name: "the admin's Add email",
-    path: '/Admin',
-    scenario: 'admin',
-    opener: (p) => p.getByRole('button', { name: 'Add email' }),
-    dialog: (p) => p.getByRole('dialog'),
-  },
-  {
-    name: "the admin's Remove",
-    path: '/Admin',
-    scenario: 'admin',
-    opener: (p) => p.getByRole('button', { name: 'Remove f***@example.test' }),
+    name: 'Withdraw consent',
+    path: '/AccountSettings',
+    opener: (p) => p.getByRole('button', { name: "Withdraw consent for my children's data" }),
     dialog: (p) => p.getByRole('alertdialog'),
   },
+  {
+    name: 'Withdraw the AI permission',
+    path: '/AccountSettings',
+    opener: (p) => p.getByRole('button', { name: 'Withdraw permission to use AI' }),
+    dialog: (p) => p.getByRole('alertdialog'),
+  },
+  {
+    name: 'Report AI content',
+    path: `/Observations/${C}`,
+    opener: (p) => p.getByRole('button', { name: 'Report AI content' }).first(),
+    dialog: (p) => p.getByRole('dialog', { name: 'Report this content' }),
+  },
 ];
+
+test("ALL-04 Escape in a report opened from Grow's sheet closes the report, not the sheet", async ({
+  page,
+}) => {
+  await page.goto(`/GrowthAreas/${C}`);
+  await page.getByRole('button', { name: /^Life Ambition/ }).click();
+  const sheet = page.getByRole('dialog', { name: /Life Ambition/ });
+  await sheet.getByRole('button', { name: 'Report AI content' }).first().click();
+  const report = page.getByRole('dialog', { name: 'Report this content' });
+  await expect(report).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(report).toHaveCount(0);
+  // A closed sheet stays while its 0.3 s exit fades: wait it out, or a sheet that closed reads
+  // as open (without the fix in AiNotice, this test passed until this wait was added).
+  await page.waitForTimeout(1000);
+  await expect(sheet).toBeVisible();
+});
 
 for (const dc of CASES) {
   test(`ALL-04 ${dc.name}: focus moves in, Escape closes, focus returns`, async ({ api, page }) => {

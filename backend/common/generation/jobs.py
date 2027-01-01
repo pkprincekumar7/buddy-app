@@ -1,4 +1,4 @@
-"""The generation job queue, kept in each generating service's own `jobs` (docs/auth-users-split.md, 4.1, 8).
+"""The generation job queue, kept in each generating service's own `jobs` (docs/backend-design.md, 4.1, 8).
 
 A job writes only to its own service's documents. Its target is the circle's document
 (a personality, a growth area, a plan) and the lock field on it: `active_job_id`, or

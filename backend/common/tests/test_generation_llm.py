@@ -40,13 +40,18 @@ class FakeOpenAI:
 
 
 class FakeAnthropic:
-    def __init__(self, text: str | None = '{"ok": 1}', stop: str = "end_turn") -> None:
+    def __init__(
+        self, text: str | None = '{"ok": 1}', stop: str = "end_turn", delay: float = 0
+    ) -> None:
         self.calls: list[dict[str, Any]] = []
-        self.text, self.stop = text, stop
+        self.text, self.stop, self.delay = text, stop, delay
         self.messages = types.SimpleNamespace(create=self._create)
+        self.closed = False
 
     async def _create(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
+        if self.delay:
+            await asyncio.sleep(self.delay)
         content = [types.SimpleNamespace(text=self.text)] if self.text is not None else []
         return types.SimpleNamespace(
             content=content,
@@ -54,31 +59,7 @@ class FakeAnthropic:
             usage=types.SimpleNamespace(input_tokens=5, output_tokens=3),
         )
 
-
-class FakeGemini:
-    """google-genai's async client (client.aio): models.generate_content."""
-
-    def __init__(
-        self, text: str | None = '{"ok": "g"}', delay: float = 0, finish: str = "STOP"
-    ) -> None:
-        self.text, self.delay, self.finish = text, delay, finish
-        self.calls: list[dict[str, Any]] = []
-        self.models = types.SimpleNamespace(generate_content=self._generate)
-        self.closed = False
-
-    async def _generate(self, **kwargs: Any) -> Any:
-        self.calls.append(kwargs)
-        if self.delay:
-            await asyncio.sleep(self.delay)
-        usage = types.SimpleNamespace(prompt_token_count=2, candidates_token_count=1)
-        finish = types.SimpleNamespace(value=self.finish)  # the SDK's FinishReason enum
-        return types.SimpleNamespace(
-            text=self.text,
-            usage_metadata=usage,
-            candidates=[types.SimpleNamespace(finish_reason=finish)],
-        )
-
-    async def aclose(self) -> None:
+    async def close(self) -> None:
         self.closed = True
 
 
@@ -102,6 +83,7 @@ def test_openai_is_first_and_logs_one_line_without_the_prompt(caplog):
     assert call["model"] == "gpt-5.4-mini" and 4.9 < call["timeout"] <= 5  # the budget left
     assert call["response_format"] == {"type": "json_object"}
     assert call["max_completion_tokens"] == 4096  # the cap; reasoning models reject max_tokens
+    assert call["store"] is False  # a child's data isn't kept for evals or distillation (C-04)
     assert "OUTPUT SCHEMA" in call["messages"][0]["content"]
     record = next(r for r in caplog.records if hasattr(r, "llm_call"))
     line = record.llm_call  # a top-level field of the JSON line (JOB-03's metric filters)
@@ -115,29 +97,29 @@ def test_openai_is_first_and_logs_one_line_without_the_prompt(caplog):
     assert "Mira" not in json.dumps(line)
 
 
-def test_anthropic_and_gemini():
+def test_anthropic():
     anthropic = FakeAnthropic()
     result = asyncio.run(_client(anthropic_client=anthropic).invoke("p"))
     assert (result.provider, result.data, result.output_tokens) == ("anthropic", {"ok": 1}, 3)
     assert anthropic.calls[0]["max_tokens"] == 4096
-    gemini = FakeGemini()
-    result = asyncio.run(_client(gemini_client=gemini).invoke("p"))
-    assert (result.provider, result.data, result.input_tokens) == ("gemini", {"ok": "g"}, 2)
-    call = gemini.calls[0]
-    assert (call["model"], call["contents"]) == ("gemini-3-flash", "p")
-    config = call["config"]
-    assert config["max_output_tokens"] == 4096
-    assert config["response_mime_type"] == "application/json"
-    assert "OUTPUT SCHEMA" not in config["system_instruction"]  # no schema asked for here
-    assert 4900 < config["http_options"]["timeout"] <= 5000  # milliseconds: the budget left
-    assert "retry_options" not in config["http_options"]  # google-genai then never retries
+
+
+def test_the_providers_are_only_those_whose_terms_allow_minors():
+    # Prompts carry a child's details. OpenAI's and Anthropic's terms allow services used by
+    # minors on conditions; Gemini's forbid services likely used by under-18s (C-04).
+    assert llm.PRIORITY == ("openai", "anthropic")
+    # A Gemini key in the environment configures nothing.
+    client = LlmClient(LlmConfig.from_env({"GEMINI_API_KEY": "g-test"}), circle="grow")
+    assert client.available() == {"openai": False, "anthropic": False}
+    with pytest.raises(LlmConfigError, match="no LLM provider"):
+        asyncio.run(client.invoke("p"))
 
 
 def test_a_preferred_provider_must_be_configured():
-    client = _client(openai_client=FakeOpenAI(), gemini_client=FakeGemini())
-    assert asyncio.run(client.invoke("p", provider="gemini")).provider == "gemini"
-    with pytest.raises(LlmConfigError, match="ANTHROPIC_API_KEY"):
-        asyncio.run(client.invoke("p", provider="anthropic"))
+    client = _client(anthropic_client=FakeAnthropic())
+    assert asyncio.run(client.invoke("p", provider="anthropic")).provider == "anthropic"
+    with pytest.raises(LlmConfigError, match="OPENAI_API_KEY"):
+        asyncio.run(client.invoke("p", provider="openai"))
     with pytest.raises(LlmConfigError, match="no LLM provider"):
         asyncio.run(_client().invoke("p"))
 
@@ -152,8 +134,6 @@ def test_a_preferred_provider_must_be_configured():
         ({"anthropic_client": FakeAnthropic(text=None)}, "no content"),
         ({"openai_client": FakeOpenAI(finish="length")}, "openai stopped at the output-token cap"),
         ({"anthropic_client": FakeAnthropic(stop="max_tokens")}, "anthropic stopped at the"),
-        ({"gemini_client": FakeGemini(finish="MAX_TOKENS")}, "gemini stopped at the"),
-        ({"gemini_client": FakeGemini(text=None)}, "no content"),
     ],
 )
 def test_unusable_answers_are_retryable_errors(clients, message, caplog):
@@ -165,9 +145,9 @@ def test_unusable_answers_are_retryable_errors(clients, message, caplog):
     assert "outcome=bad_response" in caplog.text
 
 
-def test_a_slow_gemini_call_times_out(caplog):
+def test_a_slow_call_times_out(caplog):
     client = LlmClient(
-        LlmConfig(timeout_seconds=0.05), circle="grow", gemini_client=FakeGemini(delay=0.3)
+        LlmConfig(timeout_seconds=0.05), circle="grow", anthropic_client=FakeAnthropic(delay=0.3)
     )
     with caplog.at_level("INFO", logger="common.generation.llm"), pytest.raises(TimeoutError):
         asyncio.run(client.invoke("p"))
@@ -238,10 +218,10 @@ def test_an_openai_outage_falls_back_to_anthropic_and_skips_openai_for_a_while(c
 
 
 def test_an_unusable_answer_falls_back_without_tripping_the_breaker():
-    openai, gemini = FakeOpenAI(content="not json"), FakeGemini()
-    client = _client(openai_client=openai, gemini_client=gemini)
-    assert asyncio.run(client.invoke("p")).provider == "gemini"
-    assert asyncio.run(client.invoke("p")).provider == "gemini"
+    openai = FakeOpenAI(content="not json")
+    client = _client(openai_client=openai, anthropic_client=FakeAnthropic())
+    assert asyncio.run(client.invoke("p")).provider == "anthropic"
+    assert asyncio.run(client.invoke("p")).provider == "anthropic"
     assert len(openai.calls) == 2  # tried again: one bad answer isn't an outage
 
 
@@ -313,7 +293,6 @@ def test_config_from_env_and_real_sdk_clients():
         {
             "OPENAI_API_KEY": "sk-test",
             "ANTHROPIC_API_KEY": "sk-ant-test",
-            "GEMINI_API_KEY": "g-test",
             "OPENAI_MODEL": "m",
             "LLM_TIMEOUT_SECONDS": "12",
         }
@@ -324,10 +303,9 @@ def test_config_from_env_and_real_sdk_clients():
         12.0,
     )
     client = LlmClient(config, circle="grow")  # builds the SDK clients; no network
-    assert client.available() == {"openai": True, "anthropic": True, "gemini": True}
+    assert client.available() == {"openai": True, "anthropic": True}
     # The job retries a failed call; SDK retries on top would multiply its calls (JOB-02).
     assert (client._openai.max_retries, client._anthropic.max_retries) == (0, 0)
-    assert client._gemini._api_client._http_options.retry_options is None  # never retries
     asyncio.run(client.aclose())
     assert LlmClient(LlmConfig.from_env({}), circle="grow").available() == dict.fromkeys(
         llm.PRIORITY, False
@@ -338,23 +316,19 @@ def test_a_key_still_at_its_placeholder_is_unconfigured():
     # terraform-live-backend leaves an LLM key it has no value for at REPLACE_ME: calling a
     # provider with it would fail every time, and a fallback would try it (JOB-04).
     config = LlmConfig.from_env(
-        {"OPENAI_API_KEY": "REPLACE_ME", "ANTHROPIC_API_KEY": "sk-ant-test", "GEMINI_API_KEY": ""}
+        {"OPENAI_API_KEY": "REPLACE_ME", "ANTHROPIC_API_KEY": "sk-ant-test"}
     )
-    assert (config.openai_api_key, config.anthropic_api_key, config.gemini_api_key) == (
-        "",
-        "sk-ant-test",
-        "",
-    )
+    assert (config.openai_api_key, config.anthropic_api_key) == ("", "sk-ant-test")
     client = LlmClient(config, circle="grow")
-    assert client.available() == {"openai": False, "anthropic": True, "gemini": False}
+    assert client.available() == {"openai": False, "anthropic": True}
     asyncio.run(client.aclose())
 
 
 def test_aclose_closes_what_it_can():
-    openai, gemini = FakeOpenAI(), FakeGemini()
-    asyncio.run(_client(openai_client=openai, gemini_client=gemini).aclose())
-    assert openai.closed and gemini.closed
-    asyncio.run(_client(openai_client=FakeOpenAI()).aclose())  # no Gemini to close
+    openai, anthropic = FakeOpenAI(), FakeAnthropic()
+    asyncio.run(_client(openai_client=openai, anthropic_client=anthropic).aclose())
+    assert openai.closed and anthropic.closed
+    asyncio.run(_client(openai_client=FakeOpenAI()).aclose())  # no Anthropic to close
 
 
 # ── the hourly LLM limit ───────────────────────────────────────────────────────

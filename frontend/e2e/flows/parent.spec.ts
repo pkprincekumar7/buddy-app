@@ -5,6 +5,7 @@ import {
   aChild,
   aDoneKidActivity,
   aKidActivity,
+  aUserAccount,
   someKidQuests,
   someObservations,
   someWorlds,
@@ -37,6 +38,38 @@ test.describe('Release', () => {
       .toEqual([
         expect.objectContaining({ watching: [items[0]!.id, items[2]!.id], span: '2 months' }),
       ]);
+  });
+
+  test('ALL-06 AI content is labelled, and a report sends where it was shown, never the text', async ({
+    api,
+    page,
+  }) => {
+    const items = someObservations().items;
+    await page.goto(`/Observations/${C}`);
+    await expect(page.getByText('Made by AI. It can be wrong.')).toHaveCount(items.length);
+    await page.getByRole('button', { name: 'Report AI content' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Report this content' });
+    await expect(dialog.getByRole('button', { name: 'Send report' })).toBeDisabled();
+    await dialog.getByRole('radio', { name: "It's wrong or doesn't fit my child" }).check();
+    await dialog.getByRole('button', { name: 'Send report' }).click();
+    await expect(page.getByText('Thank you. We review every report.')).toBeVisible();
+    await expect(dialog).toBeHidden();
+    expect(api.sent('POST /children/{id}/ai-reports')).toEqual([
+      { section: 'observations', reason: 'inaccurate', area_id: null, item: items[0]!.id },
+    ]);
+  });
+
+  test("ALL-06 a report that can't be sent says so and keeps the dialog", async ({ api, page }) => {
+    api.fail('POST /children/{id}/ai-reports', 429, 'Too many requests');
+    await page.goto(`/Observations/${C}`);
+    await page.getByRole('button', { name: 'Report AI content' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Report this content' });
+    await dialog.getByRole('radio', { name: 'Something else' }).check();
+    await dialog.getByRole('button', { name: 'Send report' }).click();
+    await expect(
+      page.getByText("You've sent a lot of reports. Please try again later."),
+    ).toBeVisible();
+    await expect(dialog).toBeVisible();
   });
 
   test('REL-02 a pattern can be un-watched before saving', async ({ page }) => {
@@ -340,15 +373,11 @@ test.describe('Account settings', () => {
     await page.getByRole('button', { name: 'Sign out of all devices' }).click();
     const confirm = page.getByRole('alertdialog');
     await expect(confirm).toContainText('Sign out of all devices?');
-    // Signed out from the call on.
-    api.set('POST /auth/logout-all', () => {
-      api.set('GET /auth/me', { status: 401, body: { detail: 'Not authenticated' } });
-      api.set('POST /auth/refresh', { status: 401, body: { detail: 'Not authenticated' } });
-      return { status: 204, body: null };
-    });
     await confirm.getByRole('button', { name: 'Sign out everywhere' }).click();
+    // Every refresh token revoked, then this browser signs out at the edge.
     await expect(page).toHaveURL(/\/Login$/);
-    expect(api.callsTo('POST /auth/logout-all')).toHaveLength(1);
+    expect(api.callsTo('POST /users/me/signout-everywhere')).toHaveLength(1);
+    expect(api.edge.signOuts).toBe(1);
   });
 
   test('ACC-03 Cancel keeps you signed in', async ({ api, page }) => {
@@ -356,7 +385,58 @@ test.describe('Account settings', () => {
     await page.getByRole('button', { name: 'Sign out of all devices' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
-    expect(api.callsTo('POST /auth/logout-all')).toHaveLength(0);
+    expect(api.callsTo('POST /users/me/signout-everywhere')).toHaveLength(0);
+  });
+
+  test('ACC-09 Add a passkey visits managed login through the edge and comes back', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/AccountSettings');
+    await page.getByRole('link', { name: 'Add a passkey' }).click();
+    await expect(page).toHaveURL('/AccountSettings');
+    await expect(page.getByRole('heading', { name: 'Sign-in and security' })).toBeVisible();
+    expect(api.edge.passkeys).toBe(1);
+  });
+
+  test('ACC-10 the email code at sign-in turns on and off', async ({ api, page }) => {
+    await page.goto('/AccountSettings');
+    const toggle = page.getByRole('switch', { name: 'Email code at sign-in' });
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(toggle).toBeEnabled();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByText("We'll email you a code each time you sign in")).toBeVisible();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(api.sent('PUT /users/me/mfa')).toEqual([{ email: true }, { email: false }]);
+  });
+
+  test('ACC-10 a refused change says so and keeps the setting', async ({ api, page }) => {
+    api.fail('PUT /users/me/mfa', 429, 'Too many requests');
+    await page.goto('/AccountSettings');
+    const toggle = page.getByRole('switch', { name: 'Email code at sign-in' });
+    await expect(toggle).toBeEnabled();
+    await toggle.click();
+    await expect(
+      page.getByText('Too many changes. Please wait a while and try again.'),
+    ).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  });
+
+  test("ACC-10 a setting that can't be read offers to try again", async ({ api, page }) => {
+    // The load and the query's one retry (src/lib/query-client.ts) fail; Try again works.
+    api.set('GET /users/me/mfa', ({ count }) =>
+      count <= 2
+        ? { status: 503, body: { detail: { code: 'identity_unavailable', msg: 'No' } } }
+        : { body: { email: false } },
+    );
+    await page.goto('/AccountSettings');
+    const toggle = page.getByRole('switch', { name: 'Email code at sign-in' });
+    await expect(page.getByText("Couldn't load this setting.")).toBeVisible();
+    await expect(toggle).toBeDisabled();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(toggle).toBeEnabled();
   });
 
   test('ACC-04 deleting the account: type the email, DELETE, signed out', async ({ api, page }) => {
@@ -370,18 +450,14 @@ test.describe('Account settings', () => {
     await expect(confirm).toBeDisabled();
     await dialog.getByLabel('Your email').fill(' Parent@Example.test ');
     await expect(confirm).toBeEnabled();
-    api.set('DELETE /auth/account', () => {
-      api.set('GET /auth/me', { status: 401, body: { detail: 'Not authenticated' } });
-      api.set('POST /auth/refresh', { status: 401, body: { detail: 'Not authenticated' } });
-      return { status: 202, body: { status: 'deleting' } };
-    });
     await confirm.click();
     await expect(page).toHaveURL(/\/Login$/);
-    expect(api.sent('DELETE /auth/account')).toEqual([{ confirm_email: 'Parent@Example.test' }]);
+    expect(api.sent('DELETE /users/me')).toEqual([{ confirm_email: 'Parent@Example.test' }]);
+    expect(api.edge.signOuts).toBe(1);
   });
 
   test("ACC-04 the server's refusal is shown and the dialog stays", async ({ api, page }) => {
-    api.fail('DELETE /auth/account', 400, { code: 'confirmation_mismatch', msg: 'No' });
+    api.fail('DELETE /users/me', 400, { code: 'confirmation_mismatch', msg: 'No' });
     await page.goto('/AccountSettings');
     await page.getByRole('button', { name: 'Delete account' }).click();
     const dialog = page.getByRole('alertdialog');
@@ -396,7 +472,110 @@ test.describe('Account settings', () => {
     await page.getByRole('button', { name: 'Delete account' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
-    expect(api.callsTo('DELETE /auth/account')).toHaveLength(0);
+    expect(api.callsTo('DELETE /users/me')).toHaveLength(0);
+  });
+
+  test('ACC-06 changing the sign-in email: a code to the new address, then verified', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/AccountSettings');
+    await page.getByLabel('New email').fill(' new@example.test ');
+    await page.getByRole('button', { name: 'Send a code' }).click();
+    await expect(page.getByLabel('Code sent to new@example.test')).toBeVisible();
+    expect(api.sent('POST /users/me/email')).toEqual([{ email: 'new@example.test' }]);
+    await page.getByLabel('Code sent to new@example.test').fill('12345');
+    await page.getByRole('button', { name: 'Change email' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Enter the 6-digit code from the email.');
+    api.set('GET /users/me', { body: aUserAccount({ email: 'new-123456@example.test' }) });
+    await page.getByLabel('Code sent to new@example.test').fill('123456');
+    await page.getByRole('button', { name: 'Change email' }).click();
+    await expect(page.getByText('You sign in as new-123456@example.test.')).toBeVisible();
+    expect(api.sent('POST /users/me/email/verify')).toEqual([{ code: '123456' }]);
+  });
+
+  test('ACC-06 a wrong code and an email in use are told so', async ({ api, page }) => {
+    api.fail('POST /users/me/email', 409, { code: 'email_in_use', msg: 'No' });
+    await page.goto('/AccountSettings');
+    await page.getByLabel('New email').fill('taken@example.test');
+    await page.getByRole('button', { name: 'Send a code' }).click();
+    await expect(page.getByRole('alert')).toHaveText('That email already has an account here.');
+    api.set('POST /users/me/email', { status: 202, body: { status: 'code_sent' } });
+    api.fail('POST /users/me/email/verify', 422, { code: 'invalid_code', msg: 'No' });
+    await page.getByRole('button', { name: 'Send a code' }).click();
+    await page.getByLabel('Code sent to taken@example.test').fill('000000');
+    await page.getByRole('button', { name: 'Change email' }).click();
+    await expect(page.getByRole('alert')).toHaveText(
+      "That code isn't right. Check the email and try again.",
+    );
+  });
+
+  test('ACC-07 Download my data saves the export as a JSON file', async ({ api, page }) => {
+    await page.goto('/AccountSettings');
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download my data' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/^superpower-export-\d{4}-\d{2}-\d{2}\.json$/);
+    expect(api.callsTo('GET /users/me/export')).toHaveLength(1);
+  });
+
+  test("ACC-07 an export that can't be made says to try again", async ({ api, page }) => {
+    api.fail('GET /users/me/export', 503, { code: 'export_unavailable', msg: 'No' });
+    await page.goto('/AccountSettings');
+    await page.getByRole('button', { name: 'Download my data' }).click();
+    await expect(
+      page.getByText("Couldn't make the copy just now. Please try again in a minute."),
+    ).toBeVisible();
+  });
+
+  test('ACC-08 withdrawing consent asks first, then brings back the first-run step', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/AccountSettings');
+    await page.getByRole('button', { name: "Withdraw consent for my children's data" }).click();
+    const confirm = page.getByRole('alertdialog');
+    await expect(confirm).toContainText('Withdraw consent?');
+    api.set('GET /users/me', { body: aUserAccount({ onboarded: false, consents: [] }) });
+    await confirm.getByRole('button', { name: 'Withdraw consent' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeVisible();
+    expect(api.callsTo('DELETE /users/me/consents/child_data')).toHaveLength(1);
+  });
+
+  test('ACC-12 withdrawing the AI permission asks first, deletes nothing, then brings back the first-run step', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/AccountSettings');
+    await page.getByRole('button', { name: 'Withdraw permission to use AI' }).click();
+    const confirm = page.getByRole('alertdialog');
+    await expect(confirm).toContainText("Your children's data is kept.");
+    api.set('GET /users/me', { body: aUserAccount({ onboarded: false, consents: [] }) });
+    await confirm.getByRole('button', { name: 'Withdraw permission' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to Superpower' })).toBeVisible();
+    expect(api.callsTo('DELETE /users/me/consents/ai_processing')).toHaveLength(1);
+    expect(api.callsTo('DELETE /users/me/consents/child_data')).toHaveLength(0);
+  });
+
+  test('ACC-12 Cancel withdraws nothing', async ({ api, page }) => {
+    await page.goto('/AccountSettings');
+    await page.getByRole('button', { name: 'Withdraw permission to use AI' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('alertdialog')).toBeHidden();
+    expect(api.callsTo('DELETE /users/me/consents/ai_processing')).toHaveLength(0);
+  });
+
+  test('ACC-13 Account settings name who to write to and how soon they answer', async ({
+    page,
+  }) => {
+    await page.goto('/AccountSettings');
+    const section = page.getByRole('region', { name: 'Questions and complaints' });
+    await expect(section).toContainText('Grievance Officer');
+    await expect(section).toContainText('We answer within 30 days');
+    await expect(section.getByRole('link', { name: 'grievance@example.com' })).toHaveAttribute(
+      'href',
+      'mailto:grievance@example.com',
+    );
   });
 
   test('ACC-05 deleting a child: confirm, DELETE, gone from the menu', async ({ api, page }) => {

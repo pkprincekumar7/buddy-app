@@ -12,9 +12,8 @@ is internal (port 8001, Cloud Map only). Each endpoint is in docs/api.md:
 - `GET /internal/discover/children/{id}/status` (grow's confirm-before-deny) and
   `…/summary` (grow's and transform's read-through of `personality_inputs`).
 
-**Access** follows the circle rules (discover.app.access): the child's parent, or an admin
-with `children:read:any` reading with the owner's `?location=` (audited); unlocked once the
-conversation is completed. The HTTP runtime also publishes the job metrics from one leader
+**Access** follows the circle rules (discover.app.access): the child's parent only (an
+onboarded Cognito token, common.cognito); unlocked once the conversation is completed. The HTTP runtime also publishes the job metrics from one leader
 per region (discover.app.generation.report_jobs).
 """
 
@@ -37,6 +36,7 @@ from pymongo.errors import PyMongoError
 from common.audit import route_template
 from common.authz import Caller, current_caller, signed_in
 from common.events import Event, add_to_outbox
+from common.export import add_export_route
 from common.generation.jobs import JobRefused
 from common.internal_client import allow_callers
 from common.metrics import MetricsPublisher
@@ -51,7 +51,6 @@ from discover.app.runtime import SERVICE, Runtime
 from discover.app.store import KIND, PERSONALITIES
 
 LOCATION_PATTERN = r"^[a-z0-9_-]{1,16}$"
-READ_ANY = "children:read:any"
 # Confirm-before-deny for grow (12.4); the circles that copy the summary (7.5).
 STATUS_CALLERS = ("grow",)
 SUMMARY_CALLERS = ("grow", "transform")
@@ -174,10 +173,6 @@ def per_user(limit: str) -> Callable[..., Awaitable[None]]:
 
 
 ChildId = Annotated[str, Path(pattern=CHILD_ID_PATTERN, description="The child's id")]
-LocationQuery = Annotated[
-    str | None,
-    Query(pattern=LOCATION_PATTERN, description="The owner's location (admins only)"),
-]
 
 
 async def _parents_child(runtime: Runtime, caller: Caller, child_id: str) -> dict[str, Any]:
@@ -278,37 +273,14 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": SERVICE}
 
 
-async def _admin_child(
-    request: Request, runtime: Runtime, caller: Caller, child_id: str, location: str | None
-) -> dict[str, Any]:
-    """An admin's read (`children:read:any`): audited whether it's allowed or refused."""
-    try:
-        if location is None:
-            raise error(422, "location_required", "Pass ?location= (the owner's location)")
-        child = await child_for(runtime, child_id, location=location, owner=None)
-    except HTTPException as exc:
-        runtime.authorizer.record(
-            request, caller, READ_ANY, None, privileged=True, status=exc.status_code
-        )
-        raise
-    runtime.authorizer.record(request, caller, READ_ANY, child["user_id"], privileged=True)
-    return child
-
-
 @router.get(
     "",
     dependencies=[Depends(per_user("60/minute"))],
     description="The personality's status and, once `ready`, the `view_model` the Discover "
-    "pages render. An admin with `children:read:any` passes the owner's `?location=` "
-    "(audited).",
+    "pages render.",
 )
-async def get_personality(
-    request: Request, id: ChildId, runtime: Ready, caller: SignedIn, location: LocationQuery = None
-) -> Personality:
-    if caller.has(READ_ANY):
-        child = await _admin_child(request, runtime, caller, id, location)
-    else:
-        child = await _parents_child(runtime, caller, id)
+async def get_personality(id: ChildId, runtime: Ready, caller: SignedIn) -> Personality:
+    child = await _parents_child(runtime, caller, id)
     return _view(await _personality(runtime, child))
 
 
@@ -542,6 +514,11 @@ async def internal_summary(
         strengths=payload["strengths"],
         version=doc["version"],
     )
+
+
+add_export_route(
+    internal_router, service=SERVICE, collections=(PERSONALITIES,), ready=runtime_ready
+)
 
 
 internal_app.include_router(internal_router)

@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# Service discovery — Cloud Map and the internal-callers group (docs/auth-users-split.md, 13.2)
+# Service discovery — Cloud Map and the internal-callers group (docs/backend-design.md, 13.2)
 #
 # Internal calls go straight to the callee's tasks, found through Cloud Map DNS:
 # "<service>.<app>-<env>.internal" answers up to 8 healthy task IPs. The

@@ -1,4 +1,4 @@
-"""The observations' generation (docs/auth-users-split.md, 8; job type `generate_observations`).
+"""The observations' generation (docs/backend-design.md, 8; job type `generate_observations`).
 
 - `start`: one job per child, through common.generation.jobs.start_job, which takes the
   `active_job_id` lock, sets `status: generating` and inserts the job in one transaction.

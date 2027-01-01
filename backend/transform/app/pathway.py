@@ -1,4 +1,4 @@
-"""The Life Pathway: one area's six age milestones (docs/auth-users-split.md, 8, 12.1).
+"""The Life Pathway: one area's six age milestones (docs/backend-design.md, 8, 12.1).
 
 Ported from the web app: `lifePathwayAreaSchema` and `buildLifePathwayAreaPrompt`
 (`lib/lifePathwayPrompt.ts`), and `normalizeLifePathwayArea` (`lib/lifePathwayData.ts`), which

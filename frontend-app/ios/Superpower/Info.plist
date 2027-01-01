@@ -18,6 +18,19 @@
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<!-- Managed login's redirect (src/api/session.ts): ASWebAuthenticationSession catches it, and
+	     the scheme is registered too so the app is the one it opens. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.superpowerapp.auth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.superpowerapp</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleSignature</key>

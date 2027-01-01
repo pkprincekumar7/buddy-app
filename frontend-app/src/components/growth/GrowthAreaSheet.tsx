@@ -47,6 +47,7 @@ import {
   Pill,
   fadeUp,
 } from './shared';
+import AiNotice from '@/components/shared/AiNotice';
 
 export type { SetStatus } from './SetGate';
 
@@ -626,6 +627,8 @@ function Recommendation({
 }
 
 interface GrowthAreaSheetProps {
+  /** The child the area is for: where an AI report (AiNotice) is filed. */
+  childId: string;
   area: GrowthArea;
   childName: string;
   childGender: string;
@@ -663,6 +666,7 @@ interface GrowthAreaSheetProps {
 }
 
 export default function GrowthAreaSheet({
+  childId,
   area,
   childName,
   childGender,
@@ -1121,6 +1125,14 @@ export default function GrowthAreaSheet({
                                 childName={who}
                               />
                             ))}
+                          {recsPhase === 'ready' &&
+                          recommendations.length > 0 ? (
+                            <AiNotice
+                              childId={childId}
+                              section="growth_recommendations"
+                              areaId={area.id}
+                            />
+                          ) : null}
                         </View>
                       </View>
                     )}
@@ -1211,6 +1223,13 @@ export default function GrowthAreaSheet({
                           {qIdx + 1} / {questions.length}
                         </Text>
                       </View>
+                      <AiNotice
+                        childId={childId}
+                        section="growth_questions"
+                        areaId={area.id}
+                        item={currentQuestion.id}
+                        className="mt-3"
+                      />
 
                       <View style={{ marginTop: 22, minHeight: 150 }}>
                         <Animated.View

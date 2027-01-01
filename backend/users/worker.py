@@ -1,87 +1,95 @@
-"""users' worker: relays its outbox to its topic and consumes its queue.
+"""users' worker: account deletion's events (docs/cognito-auth-plan.md 4.9) — the outbox
+relay, which publishes `user.deletion_requested` (and `user.child_data_withdrawn`, 4.8); the `user.data_deleted` consumer, which
+finishes a deletion once every service has confirmed; the sweep, which retries a
+deletion's Cognito steps and reports a stuck one (users.app.deletion); and, hourly, the
+inactive-account rule, which warns and then deletes accounts unused for two years
+(users.app.inactivity).
 
     python -m users.worker
 
-Its one event is `user.deletion_requested` (10.3). The handler deletes the profile, writes
-a `user:` tombstone and queues `user.data_deleted`, in one transaction, so the
-confirmation is published only if the deletion committed. It's safe to run twice (7.4):
-the second run deletes nothing and confirms again, which auth's `$addToSet` ignores. It
-always confirms, even with no profile (a registration that failed half-way), or auth
-would wait forever.
-
-Needs the service's configuration plus EVENTS_TOPIC_ARN and EVENTS_QUEUE_URL.
+One per region. Needs the service's configuration plus EVENTS_TOPIC_ARN and
+EVENTS_QUEUE_URL.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 import signal
 import sys
 from typing import Any
 
-from pymongo.asynchronous.client_session import AsyncClientSession
-
-from common.events import (
-    Consumer,
-    Event,
-    ReceivedEvent,
-    Relay,
-    SnsPublisher,
-    add_to_outbox,
-    delete_user_events,
-    tombstone_key,
-    write_tombstone,
-)
+from common.events import Consumer, ReceivedEvent, Relay, SnsPublisher
 from common.heartbeat import heartbeat
 from common.metrics import outbox_metrics
-from common.telemetry import current_traceparent, setup_observability
+from common.regions import locations_for_region
+from common.telemetry import setup_observability
+from users.app import deletion, inactivity
 from users.app.runtime import SERVICE, Runtime
-from users.app.store import USERS
+
+SWEEP_SECONDS = 600.0
+INACTIVITY_SECONDS = 3600.0
+
+_logger = logging.getLogger(__name__)
 
 
-async def delete_user_data(runtime: Runtime, received: ReceivedEvent) -> None:
-    """Everything users holds for the account, then the confirmation, in one transaction."""
-    event = received.event
-    user_id, location = event.aggregate_id, event.location
-    confirmation = Event.new(
-        "user.data_deleted",
-        producer=SERVICE,
-        aggregate_id=user_id,
-        location=location,
-        # The account's authz_version, as the request carried it (4.1).
-        version=event.version,
-        region=runtime.settings.aws_region,
-        traceparent=current_traceparent(),
-    )
-
-    async def write(session: AsyncClientSession) -> None:
-        await runtime.db[USERS].delete_one({"_id": user_id, "location": location}, session=session)
-        await write_tombstone(
-            runtime.db,
-            tombstone_key("user", user_id),
-            location=location,
-            version=event.version,
-            session=session,
-        )
-        await delete_user_events(runtime.db, location=location, user_id=user_id, session=session)
-        await add_to_outbox(runtime.db, confirmation, session)
-
-    # with_transaction retries a transient conflict instead of failing the message.
-    async with runtime.client.start_session() as session:
-        await session.with_transaction(write)
+def region_locations(runtime: Runtime) -> list[str] | None:
+    """This region's locations; every location locally (one worker handles them all)."""
+    if runtime.settings.app_env == "local":
+        return None
+    return locations_for_region(runtime.settings.aws_region, runtime.settings.app_env)
 
 
 def build_consumer(runtime: Runtime) -> Consumer:
     consumer = Consumer(SERVICE, topic_prefix=runtime.settings.events_prefix)
 
-    @consumer.handler("user.deletion_requested")
-    async def on_deletion_requested(received: ReceivedEvent, _session: Any) -> None:
-        await delete_user_data(runtime, received)
+    @consumer.handler("user.data_deleted")
+    async def on_data_deleted(received: ReceivedEvent, _session: Any) -> None:
+        # Who confirmed comes from the topic (received.source_service), never the payload.
+        await deletion.confirm(deletion.Deleter.from_runtime(runtime), received)
 
     return consumer
 
 
-async def run(runtime: Runtime, stop: asyncio.Event, *, wait_seconds: int = 20) -> None:
+async def sweep(runtime: Runtime, stop: asyncio.Event, *, interval: float) -> None:
+    deleter = deletion.Deleter.from_runtime(runtime)
+    locations = region_locations(runtime)
+    while not stop.is_set():
+        try:
+            await deletion.sweep(deleter, locations)
+        except Exception:
+            _logger.exception("deletion sweep failed; retrying")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), interval)
+
+
+async def inactivity_rule(runtime: Runtime, stop: asyncio.Event, *, interval: float) -> None:
+    """Warns, then deletes, accounts unused for two years (users.app.inactivity)."""
+    deleter = deletion.Deleter.from_runtime(runtime)
+    # Locally every location with a pool: one worker handles them all.
+    served = region_locations(runtime)
+    pools = list(runtime.identity.pool_ids) if runtime.identity is not None else []
+    locations = served if served is not None else pools
+    while not stop.is_set():
+        try:
+            counts = await inactivity.run(deleter, runtime.mailer, locations)
+            if any(counts.values()):
+                _logger.info("users.inactivity.pass", extra=counts)
+        except Exception:
+            _logger.exception("inactive-account pass failed; retrying")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), interval)
+
+
+async def run(
+    runtime: Runtime,
+    stop: asyncio.Event,
+    *,
+    wait_seconds: int = 20,
+    sweep_interval: float = SWEEP_SECONDS,
+    inactivity_interval: float = INACTIVITY_SECONDS,
+) -> None:
     settings = runtime.settings
     if not settings.events_topic_arn or not settings.events_queue_url:
         raise RuntimeError("users' worker needs EVENTS_TOPIC_ARN and EVENTS_QUEUE_URL")
@@ -96,6 +104,8 @@ async def run(runtime: Runtime, stop: asyncio.Event, *, wait_seconds: int = 20) 
     await asyncio.gather(
         relay.run(stop),
         consumer.run(runtime.sqs, settings.events_queue_url, stop, wait_seconds=wait_seconds),
+        sweep(runtime, stop, interval=sweep_interval),
+        inactivity_rule(runtime, stop, interval=inactivity_interval),
         heartbeat(stop),
     )
 

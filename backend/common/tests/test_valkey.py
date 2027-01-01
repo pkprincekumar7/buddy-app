@@ -95,7 +95,7 @@ def test_settings_choose_iam_in_aws_and_the_url_alone_locally(monkeypatch, tmp_p
     client = deployed.valkey_client()
     kwargs = client.connection_pool.connection_kwargs
     assert isinstance(kwargs["credential_provider"], ElastiCacheIAMProvider)
-    # An unreachable Valkey fails fast, so requests fall back to auth (9.3).
+    # An unreachable Valkey fails fast, so rate limits fall back to per-task counts (9.3).
     assert kwargs["socket_connect_timeout"] == kwargs["socket_timeout"] == 2
     asyncio.run(client.aclose())
     # Blank values are unset, and a user needs the group its token is signed for.

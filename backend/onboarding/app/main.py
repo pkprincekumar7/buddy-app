@@ -9,8 +9,7 @@ is internal (port 8001, Cloud Map only). Each endpoint is in docs/api.md:
 - `GET /internal/onboarding/children/{id}/answers`: the circles' read-through for their
   `onboarding_inputs` copy.
 
-**Access** follows the circle rules (onboarding.app.access): the child's parent, or an
-admin with `children:read:any` reading with the owner's `?location=` (audited); unlocked
+**Access** follows the circle rules (onboarding.app.access): the child's parent only,
 once the profile step is done.
 
 **Events:** the first save publishes `onboarding.conversation_completed`, a later change
@@ -36,6 +35,7 @@ from pymongo.errors import DuplicateKeyError
 from common.audit import route_template
 from common.authz import Caller, current_caller, signed_in
 from common.events import Event, add_to_outbox, is_tombstoned, tombstone_key, write_guards
+from common.export import add_export_route
 from common.internal_client import allow_callers
 from common.models import ANSWER_FIELDS, CHILD_ID_PATTERN
 from common.routers import PolicyRouter, public
@@ -52,7 +52,6 @@ from onboarding.app.store import (
 )
 
 LOCATION_PATTERN = r"^[a-z0-9_-]{1,16}$"
-READ_ANY = "children:read:any"
 # Confirm-before-deny for discover (12.4); the circles that copy the answers (7.5).
 STATUS_CALLERS = ("discover",)
 ANSWERS_CALLERS = ("discover", "grow", "transform", "release")
@@ -153,10 +152,6 @@ def per_user(limit: str) -> Callable[..., Awaitable[None]]:
 
 
 ChildId = Annotated[str, Path(pattern=CHILD_ID_PATTERN, description="The child's id")]
-LocationQuery = Annotated[
-    str | None,
-    Query(pattern=LOCATION_PATTERN, description="The owner's location (admins only)"),
-]
 
 
 async def _transaction(
@@ -264,37 +259,15 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": SERVICE}
 
 
-async def _admin_child(
-    request: Request, runtime: Runtime, caller: Caller, child_id: str, location: str | None
-) -> dict[str, Any]:
-    """An admin's read (`children:read:any`): audited whether it's allowed or refused."""
-    try:
-        if location is None:
-            raise error(422, "location_required", "Pass ?location= (the owner's location)")
-        child = await child_for(runtime, child_id, location=location, owner=None)
-    except HTTPException as exc:
-        runtime.authorizer.record(
-            request, caller, READ_ANY, None, privileged=True, status=exc.status_code
-        )
-        raise
-    runtime.authorizer.record(request, caller, READ_ANY, child["user_id"], privileged=True)
-    return child
-
-
 @router.get(
     "",
     dependencies=[Depends(per_user("60/minute"))],
-    description="The child's answers once the conversation is finished, else `not_started`. "
-    "An admin with `children:read:any` passes the owner's `?location=` (audited).",
+    description="The child's answers once the conversation is finished, else `not_started` "
+    "(the child's parent only).",
 )
-async def get_onboarding(
-    request: Request, id: ChildId, runtime: Ready, caller: SignedIn, location: LocationQuery = None
-) -> Onboarding:
-    if caller.has(READ_ANY):
-        child = await _admin_child(request, runtime, caller, id, location)
-    else:
-        child = await child_for(runtime, id, location=caller.location, owner=caller.user_id)
-        await require_unlocked(runtime, child)
+async def get_onboarding(id: ChildId, runtime: Ready, caller: SignedIn) -> Onboarding:
+    child = await child_for(runtime, id, location=caller.location, owner=caller.user_id)
+    await require_unlocked(runtime, child)
     conversation = await runtime.db[CONVERSATIONS].find_one(
         {"_id": id, "location": child["location"], "user_id": child["user_id"]}
     )
@@ -425,6 +398,11 @@ async def internal_answers(
         **doc["answers"],
         version=doc["version"],
     )
+
+
+add_export_route(
+    internal_router, service=SERVICE, collections=(CONVERSATIONS,), ready=runtime_ready
+)
 
 
 internal_app.include_router(internal_router)

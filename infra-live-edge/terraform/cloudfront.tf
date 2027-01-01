@@ -16,10 +16,10 @@ locals {
   origin_request_cors_s3                = "88a5eaf4-2fd4-4709-b370-b4c650ea3fcf"
   origin_request_all_viewer_except_host = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
 
-  # The region that actually serves the jwt_validator Lambda@Edge's
-  # PUBLIC_PATHS (register, login, google, health, and refresh/logout when no
-  # location-bearing session is found). Picked at apply time via
-  # var.bootstrap_region; "auto" means the first region in backend_regions.
+  # The region whose ALB is the alb-backend origin itself: what /api/health reaches
+  # (the jwt_validator passes it untouched; every other /api/* request is re-routed by
+  # its token). Picked at apply time via var.bootstrap_region; "auto" means the first
+  # region in backend_regions.
   bootstrap_region = var.bootstrap_region == "auto" ? var.backend_regions[0] : var.bootstrap_region
 
   # The X-Origin-Verify value CloudFront sends: the incoming one during a
@@ -76,13 +76,10 @@ resource "aws_cloudfront_distribution" "frontend" {
 
   origin {
     origin_id = "alb-backend"
-    # This IS actually used at request time, unlike the uploads origins above:
-    # the jwt_validator Lambda@Edge (see lambda_edge.tf) only overrides
-    # request.origin for authenticated /api/* traffic it can resolve a
-    # location for. Its PUBLIC_PATHS (register, login, google, health, and
-    # refresh/logout when no location-bearing session is found) genuinely
-    # land here, for every visitor worldwide, regardless of where they are —
-    # see local.bootstrap_region above for which region that is.
+    # The jwt_validator Lambda@Edge (lambda_edge.tf) re-points request.origin to the
+    # token's region for every /api/* request but /api/health, which lands here (see
+    # local.bootstrap_region above). The origin also carries X-Origin-Verify, which the
+    # function copies when it re-points.
     domain_name = local.regional_alb_fqdns[local.bootstrap_region]
 
     # Lets the ALB's listener rule (infra-live-backend's aws_lb_listener_rule.
@@ -153,6 +150,34 @@ resource "aws_cloudfront_distribution" "frontend" {
     response_headers_policy_id = aws_cloudfront_response_headers_policy.assets.id
   }
 
+  # -- /auth/* behaviour: the web app's token handler ---------------------------
+  # Sign-in, callback, refresh and sign-out (docs/cognito-auth-plan.md 5.1). The
+  # token_handler Lambda@Edge answers every request itself, so the target origin is
+  # never reached; it's s3-frontend only because a behaviour must name one. Caching off,
+  # and every viewer cookie, query string and header goes to the function (refresh and
+  # sign-out read the cookies, the callback its query string, and the CSRF check Origin
+  # and Sec-Fetch-Site). origin-request rather than viewer-request for the longer
+  # timeout a cold start needs.
+
+  ordered_cache_behavior {
+    path_pattern           = "/auth/*"
+    target_origin_id       = "s3-frontend"
+    viewer_protocol_policy = "https-only"
+    allowed_methods        = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
+    cached_methods         = ["GET", "HEAD"]
+    compress               = false
+
+    cache_policy_id            = local.cache_policy_disabled
+    origin_request_policy_id   = local.origin_request_all_viewer_except_host
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.api_security.id
+
+    lambda_function_association {
+      event_type   = "origin-request"
+      lambda_arn   = aws_lambda_function.token_handler.qualified_arn
+      include_body = false
+    }
+  }
+
   # -- /api/* behaviour: proxy to ALB backend ---------------------------------
 
   ordered_cache_behavior {
@@ -175,7 +200,7 @@ resource "aws_cloudfront_distribution" "frontend" {
 
     # origin-request, not viewer-request: only an origin-request event can
     # change request.origin — in viewer-request CloudFront silently ignores
-    # it and every call lands on the bootstrap region's ALB.
+    # it and every call lands on the alb-backend origin's region.
     lambda_function_association {
       event_type   = "origin-request"
       lambda_arn   = aws_lambda_function.jwt_validator.qualified_arn

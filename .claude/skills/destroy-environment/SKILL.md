@@ -77,23 +77,29 @@ Then the checks:
 3. `terraform-live-all`: `action = destroy`, same inputs (prod: plus `confirm = destroy prod`).
    It runs frontend → edge → backend
    (every region in parallel), then deletes the task definitions and service-token keys.
+   The identity stack (`infra-live-identity/`: the user pools, so every account) is never
+   destroyed by a workflow and stays, so users can sign in again once the environment is back.
 4. Bringing it back means `terraform-live-all` with `apply` (and `deploy = true` outside prod;
    prod is then promoted from stg).
 
 **For good**, after the "for now" steps:
 1. **Scheduler** (dev, sbx, stg): `terraform-live-scheduler` with `plan-destroy`, then `destroy`.
    Otherwise its Lambda keeps starting the environment.
-2. **Outside the repo**, listed for the person (`docs/environments.md` §4–§7 in reverse): the
+2. **Identity stack** (only when its accounts are to go too): the manual sequence in
+   `docs/cognito-auth-plan.md` 6.2. No workflow destroys it: the pools and the deletion ledger
+   have `prevent_destroy`, and deleting a pool deletes every account and credential in it for
+   good. Confirm with the person before giving the steps.
+3. **Outside the repo**, listed for the person (`docs/environments.md` §4–§7 in reverse): the
    Atlas project and cluster (**this is the user data**, so take a backup or export first and
    confirm before deleting), the Google OAuth origin, the GitHub Environment, the buckets
    (uploads hold user files), the certificates and hosted zone records, the state files, and
    finally the deploy role and OIDC provider if the account hosts nothing else.
-3. **Code (optional), for a name that won't be used again:** remove it from every list in
+4. **Code (optional), for a name that won't be used again:** remove it from every list in
    `docs/environments.md` §3, the reverse of `/new-environment` step 3, including the promotion
    paths, the tfvars and the `tests/envs` files. Don't do this for dev, sbx, stg or prod:
    other code relies on those names. Run `./check.sh terraform scripts` and leave the changes uncommitted.
 
-**One region** (`docs/infra-operations.md`, "SSM Parameter Store" notes):
+**One region** (`docs/regions.md`, "Removing a region from an environment", and `docs/infra-operations.md`, "SSM Parameter Store" notes). Its identity stack and pools stay, so its locations stay live: in dev and sbx their API calls get a 503 once the edge stops routing there.
 1. Apply `terraform-live-edge` with `backend_regions` **without** the region, and the same
    `bootstrap_region` as the last edge apply. If the region being dropped *is* the bootstrap
    region, pick the new one with the person first. Login moves there. In prod, this apply needs
@@ -107,7 +113,8 @@ Then the checks:
    remaining regions as `target_aws_regions`, and the same `schedule_enabled` as its last apply,
    since the default is `false`) so the next start doesn't bring the region back.
 4. Recompute `mongodb_connection_budget` for the remaining regions if they share the cluster
-   (`docs/environments.md` §3.3). A larger share per region is now possible.
+   (`docs/environments.md` §3.3). A larger share per region is now possible. A region with its
+   own cluster (`region_capacity`, option B) is unaffected; remove the dropped region's entry.
 
 ## 4. Finish
 

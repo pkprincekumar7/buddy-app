@@ -17,6 +17,8 @@ interface PageCase {
   ready: (page: Page) => ReturnType<Page['getByText']>;
   scenario?: ScenarioName;
   childView?: boolean;
+  /** Home's passkey prompt shown (Api.passkeyPrompt), which the other pages' Home puts away. */
+  passkeyPrompt?: boolean;
   /** axe rules failing here for a known gap: checked by a test.fail of their own. */
   gaps?: string[];
 }
@@ -26,12 +28,24 @@ export const PAGES: PageCase[] = [
     name: 'Login',
     path: '/Login',
     scenario: 'signedOut',
-    ready: (p) => p.getByRole('heading', { name: 'Sign in' }),
+    ready: (p) => p.getByRole('heading', { name: 'Sign in to Superpower' }),
+  },
+  {
+    name: 'First-run step',
+    path: '/',
+    scenario: 'firstRun',
+    ready: (p) => p.getByRole('heading', { name: 'Welcome to Superpower' }),
   },
   {
     name: 'Home',
     path: '/',
     ready: (p) => p.getByRole('button', { name: 'Continue Your Journey' }),
+  },
+  {
+    name: 'Home, the passkey prompt',
+    path: '/',
+    passkeyPrompt: true,
+    ready: (p) => p.getByRole('region', { name: 'Sign in faster with a passkey' }),
   },
   {
     name: 'Home, no children',
@@ -90,12 +104,6 @@ export const PAGES: PageCase[] = [
     path: '/AccountSettings',
     ready: (p) => p.getByRole('heading', { name: 'Account settings' }),
   },
-  {
-    name: 'Admin',
-    path: '/Admin',
-    scenario: 'admin',
-    ready: (p) => p.getByText('f***@example.test'),
-  },
   { name: '404', path: '/no-such-page', ready: (p) => p.getByText(/404|not found/i).first() },
   {
     name: 'child view: Discover',
@@ -140,6 +148,7 @@ for (const pc of PAGES) {
     test.beforeEach(async ({ api, page }) => {
       if (pc.scenario) api.use(pc.scenario);
       if (pc.childView) await api.childView(page);
+      if (pc.passkeyPrompt) await api.passkeyPrompt(page);
       await page.goto(pc.path);
       await expect(pc.ready(page)).toBeVisible();
       await settled(page);

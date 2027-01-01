@@ -158,7 +158,7 @@ resource "aws_route_table_association" "public" {
 
 # ---------------------------------------------------------------------------
 # NAT Gateways — one per AZ for private subnet outbound internet access
-# (LLM API calls to OpenAI/Anthropic/Gemini traverse NAT; AWS service
+# (LLM API calls to OpenAI/Anthropic traverse NAT; AWS service
 # traffic uses VPC endpoints and never hits NAT)
 # ---------------------------------------------------------------------------
 

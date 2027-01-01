@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# OpenTelemetry collector — shared, per environment per region (docs/auth-users-split.md, 15.5)
+# OpenTelemetry collector — shared, per environment per region (docs/backend-design.md, 15.5)
 #
 # Every runtime exports its spans over OTLP/HTTP to
 # otel-collector.<app>-<env>.internal:4318 (Cloud Map), sampling 100% in the SDK.

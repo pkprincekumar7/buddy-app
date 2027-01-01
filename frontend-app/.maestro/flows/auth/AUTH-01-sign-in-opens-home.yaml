@@ -1,4 +1,5 @@
-# AUTH-01: signing in with email and password opens Home, with the email and password sent.
+# AUTH-01: the country picks the location, and signing in there opens Home, with the location,
+# email and password sent (the stand-in logs no password).
 appId: com.superpowerapp
 tags:
   - smoke
@@ -7,7 +8,22 @@ tags:
     file: ../../subflows/start.yaml
     env:
       SCENARIO: everythingDone
-- runFlow: ../../subflows/sign-in.yaml
+- runFlow:
+    file: ../../subflows/sign-in-form.yaml
+    env:
+      COUNTRY: India
+      PASSWORD: test-password
+- extendedWaitUntil:
+    notVisible:
+      id: login-email
+    timeout: 30000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: Not Now
+          optional: true
 - extendedWaitUntil:
     visible: Continue Your Journey
     timeout: 30000
@@ -15,6 +31,6 @@ tags:
     file: ../../scripts/stand-in.js
     env:
       ACTION: sent
-      ROUTE: POST /auth/login
-      EXPECTED: '[{"email":"parent@example.test","password":"test-password"}]'
+      ROUTE: POST /auth/signin
+      EXPECTED: '[{"location":"in","email":"parent@example.test","password":"***"}]'
 - runFlow: ../../subflows/finish.yaml

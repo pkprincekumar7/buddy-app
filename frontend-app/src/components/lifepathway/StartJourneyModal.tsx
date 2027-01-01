@@ -1247,6 +1247,7 @@ export default function StartJourneyModal({
 
                       {step === 4 && (
                         <DashboardStep
+                          childId={childId}
                           childName={childName}
                           childGender={childGender}
                           interest={interest}
@@ -1260,6 +1261,7 @@ export default function StartJourneyModal({
 
                       {step === 5 && (
                         <TrackStep
+                          childId={childId}
                           childName={childName}
                           childGender={childGender}
                           progress={progress}

@@ -16,6 +16,37 @@ mock_provider "aws" {
 
 mock_provider "time" {}
 
+# Each pool's JWKS (identity.tf), and the identity hand-off, whose client IDs must be JSON.
+mock_provider "http" {
+  mock_data "http" {
+    defaults = {
+      status_code   = 200
+      response_body = "{\"keys\":[{\"kid\":\"key-1\",\"kty\":\"RSA\",\"n\":\"AQAB\",\"e\":\"AQAB\"}]}"
+    }
+  }
+}
+
+# Which locations are live (identity.tf): every location's pool is applied.
+override_data {
+  target = data.aws_ssm_parameters_by_path.identity
+  values = { names = ["/superpower/stg/identity/apac/issuer", "/superpower/stg/identity/br/issuer", "/superpower/stg/identity/eu/issuer", "/superpower/stg/identity/in/issuer", "/superpower/stg/identity/me/issuer", "/superpower/stg/identity/us/issuer", "/superpower/stg/identity/ap-south-1/deletion_ledger_bucket"] }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_client_ids
+  values = { value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}", insecure_value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}" }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_issuer
+  values = { value = "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_TEST", insecure_value = "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_TEST" }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_domain
+  values = { value = "stg-auth-in.example.com", insecure_value = "stg-auth-in.example.com" }
+}
+
 variables {
   app_name                      = "superpower"
   environment                   = "stg"
@@ -27,7 +58,6 @@ variables {
   spa_bucket_name               = "superpower-stg-spa"
   assets_bucket_name            = "superpower-stg-assets"
   uploads_bucket_names          = { "ap-south-1" = "superpower-stg-uploads-ap-south-1", "eu-west-1" = "superpower-stg-uploads-eu-west-1", "us-east-1" = "superpower-stg-uploads-us-east-1" }
-  jwt_public_keys               = { "key-v1" = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkq\n-----END PUBLIC KEY-----\n" }
   origin_verify_secret          = "test-secret"
   ops_email                     = "ops@example.com"
 }

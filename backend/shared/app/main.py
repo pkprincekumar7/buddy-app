@@ -1,6 +1,6 @@
 """The shared service's two apps, run by `python -m common.serve shared`.
 
-Stateless and shared by every circle (docs/auth-users-split.md, 13.3). `app` is public
+Stateless and shared by every circle (docs/backend-design.md, 13.3). `app` is public
 (port 8000, ALB rules 130 and 140); each endpoint is in docs/api.md:
 
 - `POST /api/v1/speech/transcriptions`: a voice recording to text (today's
@@ -34,9 +34,9 @@ from common.limiter import RateLimits
 from common.routers import PolicyRouter, public
 from shared.app.runtime import SERVICE, Runtime
 
-# No database (13.3): the runtime is built when the token keys are set (common.serve reads
+# No database (13.3): the runtime is built when the Cognito pools are set (common.serve reads
 # this to check a stg or prod task has them).
-CONFIGURED_BY = "JWT_PUBLIC_KEYS"
+CONFIGURED_BY = "COGNITO_POOLS"
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
 # common.serve's cap on a request body: the recording plus the form's own parts.
 MAX_BODY_BYTES = MAX_AUDIO_BYTES + 512 * 1024
@@ -184,11 +184,6 @@ def _error(status: int, code: str, msg: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, "msg": msg})
 
 
-def _parents_only(caller: Caller) -> None:
-    if caller.role != "parent":
-        raise _error(403, "parents_only", "Only parents can use this.")
-
-
 # ── models ─────────────────────────────────────────────────────────────────────
 
 
@@ -254,12 +249,11 @@ def _audio_type(filename: str | None) -> str:
     tags=["speech"],
     dependencies=[Depends(per_user("10/minute"))],
     description="A voice recording (`audio`: webm, mp3, wav, m4a, ogg or mp4, ≤ 10 MB) to "
-    "text, parents only. Nothing is stored, and the audio isn't kept or logged.",
+    "text. Nothing is stored, and the audio isn't kept or logged.",
 )
 async def transcribe(
     runtime: Ready, caller: SignedIn, audio: Annotated[UploadFile, File()]
 ) -> Transcript:
-    _parents_only(caller)
     if runtime.openai is None:
         raise _error(503, "transcription_not_configured", "Speech-to-text isn't configured.")
     # The body cap (MAX_BODY_BYTES, common.body_limit) already refused anything much larger
@@ -308,10 +302,9 @@ def _newest_apk_link(s3: Any, bucket: str) -> str | None:
     "/downloads/apk",
     tags=["downloads"],
     dependencies=[Depends(per_user("10/minute"))],
-    description="A 5-minute link to the newest Android APK, parents only.",
+    description="A 5-minute link to the newest Android APK.",
 )
 async def apk_link(runtime: Ready, caller: SignedIn) -> ApkLink:
-    _parents_only(caller)
     bucket = runtime.settings.assets_bucket_name
     if runtime.s3 is None or not bucket:
         raise _error(503, "downloads_not_configured", "APK downloads aren't configured.")

@@ -17,11 +17,18 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import EmailSection from '@/components/account/EmailSection';
+import ContactSection from '@/components/account/ContactSection';
+import DataSection from '@/components/account/DataSection';
+import DeleteAccountSection from '@/components/account/DeleteAccountSection';
+import SecuritySection from '@/components/account/SecuritySection';
 import { useAuth } from '@/lib/AuthContext';
 import { httpErrorMessage } from '@/lib/apiError';
 
-// Account settings: the profile (names and address, GET / PATCH
-// /users/me/profile) and "Sign out of all devices" (POST /auth/logout-all).
+// Account settings, all through the users service: the profile (names and address, GET / PATCH
+// /users/me/profile), the sign-in email, the data export and the consent to the children's
+// data, "Sign out of all devices" (POST /users/me/signout-everywhere) and deleting the account
+// (DELETE /users/me). Signing out afterwards is the edge's (lib/signIn.ts).
 
 // The editable fields: the patch's.
 type Field = keyof ProfilePatch;
@@ -73,11 +80,6 @@ export default function AccountSettings() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [signingOutAll, setSigningOutAll] = useState(false);
-  // Deleting the account: the dialog, the email typed to confirm it, and the request.
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [confirmEmail, setConfirmEmail] = useState('');
-  const [deleteError, setDeleteError] = useState('');
-  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (profile) setDraft(draftOf(profile));
@@ -118,7 +120,9 @@ export default function AccountSettings() {
       await checkAppState({ withLoading: false }); // the header shows the new name
       toast.success('Profile saved.');
     } catch (e) {
-      toast.error(httpErrorMessage(e as Error | undefined, { fallback: 'Could not save.' }));
+      toast.error(
+        httpErrorMessage(e instanceof Error ? e : undefined, { fallback: 'Could not save.' }),
+      );
     } finally {
       setSaving(false);
     }
@@ -127,35 +131,21 @@ export default function AccountSettings() {
   const onSignOutAll = async () => {
     setSigningOutAll(true);
     try {
-      await account.logoutAll();
-      toast.success('Signed out on every device.');
-      await logout(true);
+      await account.signOutEverywhere();
+      logout(); // this device too: the page leaves for the sign-out
     } catch (e) {
       setSigningOutAll(false);
-      toast.error(httpErrorMessage(e as Error | undefined, { fallback: 'Could not sign out.' }));
+      toast.error(
+        httpErrorMessage(e instanceof Error ? e : undefined, { fallback: 'Could not sign out.' }),
+      );
     }
   };
 
-  // The auth service checks the email too (400 confirmation_mismatch); this only keeps the
-  // button off until it matches.
-  const emailMatches =
-    !!user?.email && confirmEmail.trim().toLowerCase() === user.email.trim().toLowerCase();
-  const onDeleteAccount = async () => {
-    setDeleteError('');
-    setDeleting(true);
-    try {
-      await account.deleteAccount(confirmEmail.trim());
-      toast.success('Your account is being deleted.');
-      await logout(true);
-    } catch (e) {
-      setDeleting(false);
-      setDeleteError(
-        httpErrorMessage(e as Error | undefined, {
-          fallback: 'Could not delete the account. Please try again.',
-          codeMessages: { confirmation_mismatch: "The email doesn't match your account." },
-        }),
-      );
-    }
+  // The children (and everything cached about them) are being deleted: nothing cached but
+  // the profile on this page may be shown again.
+  const onWithdrawn = async () => {
+    queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'profile' });
+    await checkAppState({ withLoading: false });
   };
 
   const set = (field: Field) => (value: string) =>
@@ -215,6 +205,16 @@ export default function AccountSettings() {
         </Button>
       </form>
 
+      {user && (
+        <EmailSection email={user.email} onChanged={() => checkAppState({ withLoading: false })} />
+      )}
+
+      <SecuritySection />
+
+      <DataSection onWithdrawn={onWithdrawn} />
+
+      <ContactSection />
+
       <section className="space-y-3 rounded-2xl bg-card p-6 border-edge">
         <h2 className="text-lg font-semibold text-foreground">Sign out of all devices</h2>
         <p className="text-sm text-muted-foreground">
@@ -245,66 +245,7 @@ export default function AccountSettings() {
         </AlertDialog>
       </section>
 
-      <section className="space-y-3 rounded-2xl bg-card p-6 border-edge">
-        <h2 className="text-lg font-semibold text-foreground">Delete account</h2>
-        <p className="text-sm text-muted-foreground">
-          Deletes this account and everything in it: your children, their answers, plans and
-          progress. It can&apos;t be undone.
-        </p>
-        <AlertDialog
-          open={deleteOpen}
-          onOpenChange={(open) => {
-            if (deleting) return;
-            setDeleteOpen(open);
-            setConfirmEmail('');
-            setDeleteError('');
-          }}
-        >
-          <AlertDialogTrigger asChild>
-            <Button variant="outline">Delete account</Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Delete your account?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Everything goes: your children, their answers, plans and progress. Type your email
-                to confirm.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <div>
-              <Label htmlFor="settings-delete-email" className="mb-1 block text-foreground">
-                Your email
-              </Label>
-              <input
-                id="settings-delete-email"
-                type="email"
-                autoComplete="off"
-                value={confirmEmail}
-                onChange={(e) => {
-                  setConfirmEmail(e.target.value);
-                  setDeleteError('');
-                }}
-                className="form-input"
-              />
-              {deleteError && (
-                <p role="alert" className="mt-2 text-sm text-error-strong">
-                  {deleteError}
-                </p>
-              )}
-            </div>
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-              <Button
-                variant="destructive"
-                disabled={!emailMatches || deleting}
-                onClick={() => void onDeleteAccount()}
-              >
-                {deleting ? 'Deleting…' : 'Delete account'}
-              </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </section>
+      <DeleteAccountSection />
     </div>
   );
 }

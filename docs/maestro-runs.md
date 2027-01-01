@@ -132,6 +132,13 @@ Play services), animations on, the Release build, no `CI=true`:
 cd ~/Documents/Study/Extra/Application_Code/buddy-app && MAESTRO_BUILD=release MAESTRO_SUITE=full bash scripts/maestro.sh android
 ```
 
+`scripts/maestro.sh` switches the emulator's autofill service off for the run and back on at
+the end: with Google Play services, its popup over the sign-in form's email field hides the app
+from Maestro, and every flow that signs in fails at `login-password`. It names the service as
+it starts. A run that can't put it back (`kill -9`, the emulator closed) leaves it off, even
+across reboots: turn it on again with `adb shell settings put secure autofill_service
+<that service>`.
+
 About 90–105 min. With animations on, the app shows its full motion (the orb, the warp's
 streaks, the bubbles' glow), which CI's reduced motion hides. Still not covered: Android
 versions older than 15 (the app's `minSdkVersion` is 24, Android 7.0), slower phones, and

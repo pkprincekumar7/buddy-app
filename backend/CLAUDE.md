@@ -4,12 +4,13 @@ FastAPI services on MongoDB (PyMongo's async client) and Valkey, talking through
 SQS, Moto locally) and signed internal calls. These are the standards to follow when writing or
 editing code in this directory; see `.claude/skills/standards-review/SKILL.md` for the
 on-demand audit that checks a file against this same list. The design behind them is
-`docs/auth-users-split.md` (section numbers below refer to it).
+`docs/backend-design.md` (section numbers below refer to it).
 
 ## Layout
 
-- One package per service: `auth`, `users`, `children`, `onboarding`, `discover`, `grow`,
-  `transform`, `release`, `shared` (`connect` is planned, not built). `tools/services.py` finds
+- One package per service: `users`, `children`, `onboarding`, `discover`, `grow`,
+  `transform`, `release`, `shared` (`connect` is planned, not built; `auth` was deleted in
+  phase 2a of `docs/cognito-auth-plan.md`). `tools/services.py` finds
   them from the tree (`--json`, `--paths PREFIX`, `--check`), so CI, `check.sh` and the import
   contracts keep no list: a new service is picked up by adding its directory.
 - Each service is `backend/<svc>/` with:
@@ -22,9 +23,9 @@ on-demand audit that checks a file against this same list. The design behind the
     client, the authorizer, rate limits);
   - `app/store.py` — its collections: names, `$jsonSchema` validators, indexes, and the
     `ensure_*` functions that create them. A collection that belongs to one part of a service
-    lives in that part's module instead (children's `kid_activity` in `kids.py` and
-    `child_intros` in `intros.py`, grow's `world_runs` in `worlds.py`, transform's
-    `kid_quests` in `quests.py`);
+    lives in that part's module instead (children's `kid_activity` in `kids.py`,
+    `child_intros` in `intros.py` and `ai_reports` in `reports.py`, grow's `world_runs` in
+    `worlds.py`, transform's `kid_quests` in `quests.py`);
   - `worker.py` — `python -m <svc>.worker`: the outbox relay, the event consumer and any
     periodic jobs (every service but `shared`), gathered with `common.heartbeat.heartbeat(stop)`.
     A worker has no port, so the compose and ECS health checks read the heartbeat file
@@ -52,8 +53,8 @@ on-demand audit that checks a file against this same list. The design behind the
 - **`common` never imports a service; services never import each other.** Enforced by
   import-linter, with contracts generated from the tree (`python tools/import_contracts.py`).
   Anything one service needs from another goes through an event or an internal call.
-- **`common` holds only code that must behave the same in every service** (token and authz
-  checks, the permission table, the event envelope and outbox, internal calls, telemetry,
+- **`common` holds only code that must behave the same in every service** (the token check
+  and the access policies, the event envelope and outbox, internal calls, telemetry,
   logging). Code used by one service lives in that service; code used by a few is an extra
   (`[generation]`, `[uploads]`).
 - **`common` changes are backward-compatible.** `__version__` in `common/__init__.py` follows
@@ -74,7 +75,7 @@ on-demand audit that checks a file against this same list. The design behind the
 - In stg and prod, unsafe settings stop the service at startup (`UnsafeSettingsError`). A
   setting that mustn't reach real users gets a check in the subclass's `unsafe_settings`
   (extend `super().unsafe_settings()`), not a warning.
-- The `Runtime` is built in `lifespan` only when `MONGODB_URI` is set (`JWT_PUBLIC_KEYS` for
+- The `Runtime` is built in `lifespan` only when `MONGODB_URI` is set (`COGNITO_POOLS` for
   `shared`, which has no database); without it the service serves `/health` and every other
   route answers 503, so the image still starts unconfigured.
   Both apps share one `Runtime` per process and the last one to stop closes it (`aclose`): any
@@ -83,12 +84,19 @@ on-demand audit that checks a file against this same list. The design behind the
 ## Access policy (deny by default, 11.2)
 
 - Routes are registered on a `common.routers.PolicyRouter`, which refuses at import time a
-  route without an access policy: `public()`, `signed_in()`, `require("<permission>")` or
-  `require_self_or("<permission>")`. Each service's tests also run
+  route without an access policy: `public()`, `signed_in()`, `signed_in_before_onboarding()`
+  or `require_self("<path param>")`. Each service's tests also run
   `assert_every_route_has_a_policy(app)`, which catches routes added straight onto the app.
-- Routes never name a role: they ask for a permission, and `common/permissions.py` says which
-  roles hold it. A privileged access or a denial is written to the audit trail by the
-  permission check (`common/audit.py`); only field names are recorded, never values.
+- Every policy but `public()` and `signed_in_before_onboarding()` refuses a caller who hasn't
+  done the first-run step (`403 onboarding_required`, `docs/cognito-auth-plan.md` 4.8).
+  `signed_in_before_onboarding()` is for the `users` service's first-run and account routes
+  only.
+- Each service's runtime sets `common.cognito.CognitoAuthorizer`, which checks the Amazon
+  Cognito access token (`docs/cognito-auth-plan.md` 5). Nothing caches account state: a
+  locked or deleted user loses access when their 5-minute access token expires.
+- There are no roles and no admin APIs (4.10): every caller is a parent, and a route reaches
+  only the caller's own data. A denial (the first-run step not done, someone else's id) is
+  written to the audit trail by the policy (`common/audit.py`); only ids are recorded.
 - Internal routes accept only the callers they list with `allow_callers(...)`, verified from
   the caller's service token (`common/internal_client.py`).
 - A parent's queries filter by their own `{location, user_id}`, so someone else's data is
@@ -132,7 +140,9 @@ A new public route is done only when all of these are:
 - `docs/api.md` describes it, with its limit and its error codes;
 - `scripts/e2e/full-journey.py` calls it with `check(...)`, which logs the request; `poll(...)`
   doesn't (both are in `scripts/e2e/stack.py`), so a route reached only through `poll` needs one
-  `check` as well. The walk covers every public route except Google sign-in.
+  `check` as well. The walk covers every public route except Google sign-in and the email
+  change (`/users/me/email` and its verify, which Moto can't run: `docs/cognito-auth-plan.md`
+  6.3).
 
 ## Events (section 7)
 
@@ -153,7 +163,10 @@ A new public route is done only when all of these are:
   (`mark_intro` in `children/app/main.py`).
 - A service that holds user data takes part in account deletion (`common/deletion.py`): it
   deletes on `user.deletion_requested`, writes a `user:` tombstone and confirms with
-  `user.data_deleted`.
+  `user.data_deleted`. It takes part in the account export too: `add_export_route`
+  (`common/export.py`) on its internal router, naming every collection it owns (not its
+  copies), so what deletion removes and what export returns stay the same documents; a
+  collection added later goes in both, and its test in `<svc>/tests/test_<svc>_export.py`.
 
 ## MongoDB & indexes
 
@@ -161,8 +174,8 @@ A new public route is done only when all of these are:
   never `AsyncMongoClient(...)` directly: its sessions start every transaction with a
   `snapshot` read concern and a `majority` commit, so what a transaction checked (a tombstone,
   a job lock) and wrote survives a failover together. Don't pass your own
-  `default_transaction_options` to undo that. One-off scripts without transactions
-  (`auth/seed.py`, `auth/promote_admin.py`) may use pymongo's client.
+  `default_transaction_options` to undo that. One-off scripts without transactions may
+  use pymongo's client.
 - Documents use plain string `_id`s from `str(uuid.uuid4())`. Never introduce an `ObjectId`.
 - Each collection is created by an `ensure_*` function in `app/store.py` or the module that owns
   it (shared shapes in `common/models.py` and `common/events/store.py`), called from
@@ -180,16 +193,19 @@ A new public route is done only when all of these are:
   created in `Runtime.prepare()` by its `ensure_*` function, refuses a write for a soft-deleted
   or tombstoned child, and is deleted in both purge paths (the 30-day purge,
   `lifecycle.purge_one`, and account deletion, `lifecycle.delete_user`), each with a test
-  (`child_intros`, `kid_activity`).
+  (`child_intros`, `kid_activity`, `ai_reports`). A consent withdrawal
+  (`lifecycle.withdraw_child_data`) removes each child through the 30-day purge's own steps (`lifecycle._forget_child`), so
+  adding the collection there covers both.
 - A document a client edits with a version check (transform's `409 plan_changed`) mustn't get a
   version the client hasn't seen from a background job. A job that creates it starts it at
   version 0 (`target_on_insert={"version": 0, ...}` in `transform/app/generation.py`, validator
   `minimum: 0`), so the parent's first save, made on the 0 an earlier GET returned, still
   applies.
-- Sharded collections carry `location` and lead their indexes with the zone-sharding key
-  `{location: 1, _id: 1}`; `tools/atlas_zone_ranges.py` prints the zone commands per service
-  database. Scoping fields (`user_id`, `location`) are set server-side, never taken from the
-  client, and don't change after create.
+- Per-user and per-child collections carry `location` and lead their indexes with it
+  (`{location: 1, _id: 1}` unique): every query names the caller's location, and one region's
+  Atlas cluster holds several locations (one cluster per region, nothing sharded;
+  `GLOBAL_ROUTING_MONGO.md` 9). Scoping fields (`user_id`, `location`) are set server-side,
+  never taken from the client, and don't change after create.
 - Build `$set`/`$unset` payloads only from a Pydantic model's own declared fields
   (`model_dump(exclude_unset=True)`); never merge a client dict into a Mongo operator payload or
   filter.
@@ -201,8 +217,7 @@ A new public route is done only when all of these are:
   `dependencies=[...]` so an over-limit request is refused before the route's own database
   work. Buckets are per route template, method and identity.
 - While Valkey is unreachable (or `REDIS_URL` is unset) the limits are counted per task and
-  Valkey is retried after 30 s; the authz check falls back to asking auth, with a short local
-  cache, and fails closed (503) if auth can't answer either.
+  Valkey is retried after 30 s.
 - The per-user hourly LLM limit is shared by every circle (`common/generation/llm_limit.py`).
 - New Valkey keys follow the existing convention — scoped, colon-separated, prefixed by
   purpose — with an explicit TTL.
@@ -213,12 +228,11 @@ A new public route is done only when all of these are:
   calls (`common/uploads.py`, `common/events/`, `common/metrics.py`,
   `common/generation/switch.py`, `shared/app/main.py`). Keep that one idiom for any new
   blocking SDK call.
-- The exception is CPU-heavy work that a burst would let fill the default pool: bcrypt
-  (`auth/app/tokens.py`) and Google's token check (`auth/app/google.py`) run on a small
-  `ThreadPoolExecutor` of their own through `run_in_executor`, so they can't hold up every
-  other `to_thread` call.
+- The exception is CPU-heavy work that a burst would let fill the default pool: run it on a
+  small `ThreadPoolExecutor` of its own through `run_in_executor`, so it can't hold up every
+  other `to_thread` call. No service has any today.
 - The LLM providers use their SDKs' async clients (`AsyncOpenAI`, `AsyncAnthropic`,
-  google-genai's `client.aio`, in `common/generation/llm.py`), so they need no offload.
+  in `common/generation/llm.py`), so they need no offload.
 
 ## Logging & observability
 
@@ -240,15 +254,15 @@ A new public route is done only when all of these are:
 
 The skills in `.claude/skills/` name backend files and describe how parts of the backend behave.
 
-- **Renaming, moving or removing a file a skill names** (`common/permissions.py`,
+- **Renaming, moving or removing a file a skill names** (`common/authz.py`,
   `common/deletion.py`, `common/settings_base.py`, `common/events/catalogue.json`,
-  `tools/services.py`, `tools/atlas_zone_ranges.py`, `worker.py`, …) fails
+  `tools/services.py`, `worker.py`, …) fails
   `scripts/check-skill-paths.py` (`./check.sh scripts`, and in CI). Fix the skills in the same change.
 - **The check can't see what a skill says a file does**, so changing one of these means fixing
-  those skills by hand: what a new service needs, from permissions and events to deletion's
-  `PARTICIPANTS` and the zone ranges (`add-backend-service`); `$jsonSchema` validators applied on
+  those skills by hand: what a new service needs, from access policies and events to deletion's
+  `PARTICIPANTS` (`add-backend-service`); `$jsonSchema` validators applied on
   startup through `ensure_validated_collection` (`rollback-release`); the `AppEnv` names
-  (`new-environment`); the outbox, the `security_event` log field and the authz change stream,
+  (`new-environment`); the outbox and the deletion and Valkey log lines,
   which the alarms in `infra-live-backend/terraform/cloudwatch.tf` watch (`diagnose-incident`); and
   `mongodb_max_pool_size` (`scale-service`).
 - **A changed rule in this file** also changes `.claude/skills/standards-review/references/backend-checklist.md`, the audit's copy of it.
@@ -265,7 +279,8 @@ The skills in `.claude/skills/` name backend files and describe how parts of the
   are named after the service or its parts, so modules from different services never clash in
   one run. Harnesses more than one service's tests share are in `common/events/testing.py`
   (`example_event`, `sns_envelope`, `assert_replay_safe`, `assert_consumer_contract`,
-  `seed_user_outbox`). Code nothing but a test uses belongs there or in a testkit, not in
+  `seed_user_outbox`) and `common/cognito_testing.py` (`TestPools`: Cognito-shaped tokens
+  from a pool per location). Code nothing but a test uses belongs there or in a testkit, not in
   `app/`.
 - Drive routes through `httpx.AsyncClient(transport=httpx.ASGITransport(app=...))` against
   `main.app` and `main.internal_app`, with a test `Runtime` attached by `main.configure(...)`,

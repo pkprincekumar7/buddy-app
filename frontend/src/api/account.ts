@@ -1,91 +1,90 @@
-// The account: sign-in (the auth service) and the profile and preferences (users), through
-// the generated clients. The name is the profile's: `/auth/me` carries no
-// name, so the app reads `GET /users/me/profile` alongside it.
+// The account, through the users service (docs/api.md, "Users"): who is signed in
+// (`GET /users/me`), the first-run step, the profile and preferences, the email change, the
+// export, the email code at sign-in, signing out everywhere and deleting the account. Signing
+// in and out themselves are page visits to the edge (lib/signIn.ts), never API calls.
 
-import { locationHint } from '@/lib/locationHint';
-import type { components as AuthComponents } from './generated/auth';
+import { dispatchAuthExpired, ensureRefreshed, isSessionEnded } from './client';
+import { ApiError } from './errors';
 import type { components as UsersComponents } from './generated/users';
 import { services, unwrap } from './services';
 
-type AuthSchemas = AuthComponents['schemas'];
 type UsersSchemas = UsersComponents['schemas'];
 
-export type Me = AuthSchemas['MeResponse'];
+/** The signed-in account: `profile` and `preferences` are null before the first-run step. */
+export type CurrentUser = UsersSchemas['Account'];
 export type Profile = UsersSchemas['Profile'];
 export type ProfilePatch = UsersSchemas['ProfilePatch'];
 export type Preferences = UsersSchemas['Preferences'];
-/** Everything but the email, password and country: the names and the address lines. */
-export type RegisterDetails = Omit<
-  AuthSchemas['RegisterBody'],
-  'email' | 'password' | 'country_code'
->;
-
-/** The signed-in account, with its profile (null if users couldn't be reached). */
-export type CurrentUser = Me & { profile: Profile | null };
+export type OnboardingIn = UsersSchemas['OnboardingIn'];
+export type ConsentType = OnboardingIn['consents'][number]['type'];
+/** Whether sign-in asks for a code sent to the email (phase 3). */
+export type Mfa = UsersSchemas['MfaOut'];
 
 const ME = { params: { path: { user_id: 'me' } } };
 
-let redirecting = false;
-
 export const account = {
-  me: (): Promise<Me> => unwrap(services.auth.GET('/api/v1/auth/me')),
+  current: (): Promise<CurrentUser> => unwrap(services.users.GET('/api/v1/users/me')),
 
-  async current(): Promise<CurrentUser> {
-    const me = await account.me();
-    // Best effort: the app works without the name (it greets "there").
-    const profile = await account.profile.get().catch(() => null);
-    return { ...me, profile };
+  /** The first-run step (4.8), then a refresh: the new access token carries `onboarded`. */
+  async completeOnboarding(body: OnboardingIn): Promise<CurrentUser> {
+    const done = await unwrap(services.users.PUT('/api/v1/users/me/onboarding', { body }));
+    try {
+      await ensureRefreshed();
+    } catch (err) {
+      // The session ended meanwhile: the sign-in screen, as for any other call's refresh.
+      if (isSessionEnded(err)) {
+        dispatchAuthExpired();
+        throw err;
+      }
+      // Saved, but no new token (the edge's 503, or no answer at all): the step says the
+      // answers were kept, whichever it was.
+      throw new ApiError(503, { code: 'refresh_unavailable', msg: "Couldn't refresh the session" });
+    }
+    return done;
   },
 
-  async register(
-    email: string,
-    password: string,
-    countryCode: string,
-    details: RegisterDetails,
-  ): Promise<void> {
-    // X-Client-Location is a best-effort routing hint only (see @/lib/locationHint); the
-    // account's location is always computed from country_code on the server.
-    const hint = locationHint(countryCode);
-    await unwrap(
-      services.auth.POST('/api/v1/auth/register', {
-        body: { email, password, country_code: countryCode, ...details },
-        headers: hint ? { 'X-Client-Location': hint } : undefined,
-      }),
-    );
-  },
-
-  async login(email: string, password: string): Promise<void> {
-    await unwrap(services.auth.POST('/api/v1/auth/login', { body: { email, password } }));
-  },
-
-  async google(idToken: string, countryCode?: string): Promise<void> {
-    const body = countryCode
-      ? { id_token: idToken, country_code: countryCode }
-      : { id_token: idToken };
-    await unwrap(services.auth.POST('/api/v1/auth/google', { body }));
-  },
-
-  /** End this session; the cookies are cleared best-effort, and the app signs out anyway. */
-  async logout(): Promise<void> {
-    await unwrap(services.auth.POST('/api/v1/auth/logout')).catch(() => {});
-  },
-
-  /** End every session of the account, on every device. */
-  async logoutAll(): Promise<void> {
-    await unwrap(services.auth.POST('/api/v1/auth/logout-all'));
-  },
-
-  async redirectToLogin(): Promise<void> {
-    if (redirecting) return;
-    redirecting = true;
-    await account.logout();
-    if (typeof window !== 'undefined') window.location.href = '/Login';
+  /** Revoke every refresh token of the account, on every device. */
+  async signOutEverywhere(): Promise<void> {
+    await unwrap(services.users.POST('/api/v1/users/me/signout-everywhere'));
   },
 
   async deleteAccount(confirmEmail: string): Promise<void> {
     await unwrap(
-      services.auth.DELETE('/api/v1/auth/account', { body: { confirm_email: confirmEmail } }),
+      services.users.DELETE('/api/v1/users/me', { body: { confirm_email: confirmEmail } }),
     );
+  },
+
+  /** Withdraw consent to the children's data: every child and their data are deleted. */
+  async withdrawChildData(): Promise<void> {
+    await unwrap(services.users.DELETE('/api/v1/users/me/consents/child_data'));
+  },
+
+  /** Withdraw permission to use AI (C-05): nothing is deleted, but every service refuses the
+   *  account until the first-run step asks for it again. */
+  async withdrawAiProcessing(): Promise<void> {
+    await unwrap(services.users.DELETE('/api/v1/users/me/consents/ai_processing'));
+  },
+
+  email: {
+    /** Cognito sends a code to `email`; the old address stays until it's verified. */
+    async change(email: string): Promise<void> {
+      await unwrap(services.users.POST('/api/v1/users/me/email', { body: { email } }));
+    },
+    verify: async (code: string): Promise<string> =>
+      (await unwrap(services.users.POST('/api/v1/users/me/email/verify', { body: { code } })))
+        .email,
+  },
+
+  mfa: {
+    get: (): Promise<Mfa> => unwrap(services.users.GET('/api/v1/users/me/mfa')),
+    /** Turn the email code at sign-in on or off. */
+    setEmail: (email: boolean): Promise<Mfa> =>
+      unwrap(services.users.PUT('/api/v1/users/me/mfa', { body: { email } })),
+  },
+
+  /** A copy of all the account's data, as the JSON file the service sends. */
+  async export(): Promise<Blob> {
+    return unwrap(services.users.GET('/api/v1/users/me/export', { parseAs: 'blob' }));
   },
 
   profile: {

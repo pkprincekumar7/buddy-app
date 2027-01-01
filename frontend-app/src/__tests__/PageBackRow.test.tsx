@@ -12,7 +12,7 @@ jest.mock('@/lib/ViewModeContext', () => ({
   useViewMode: () => ({ view: mockView }),
 }));
 jest.mock('@/lib/AuthContext', () => ({
-  useAuth: () => ({ isAuthenticated: true, user: { role: 'parent' } }),
+  useAuth: () => ({ isAuthenticated: true, user: { onboarded: true } }),
 }));
 jest.mock('@/hooks/useChildren', () => ({
   useChildren: () => ({

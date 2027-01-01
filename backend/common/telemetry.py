@@ -1,4 +1,4 @@
-"""OpenTelemetry for every service (docs/auth-users-split.md, 15.5).
+"""OpenTelemetry for every service (docs/backend-design.md, 15.5).
 
 `setup_observability(service, apps=...)` once at startup, in every HTTP task (common.serve)
 and worker: JSON logs (common.logging) and `setup_telemetry(...)`, from the variables every

@@ -21,7 +21,8 @@ first deploy, with its review checks, is `docs/stg-first-deploy.md`.
 - **Doesn't:** create AWS resources, Atlas projects or GitHub Environments. It doesn't set
   variables or secrets, dispatch workflows, commit or push. Hand each of those to the person as a
   step or a command for them to run. Never generate, print or store a secret value. Say how to
-  make it (`openssl rand -hex 32`, `docs/jwt-keys.md`) and where it goes.
+  make it (`openssl rand -hex 32`, the provider's console) and where it goes. There's no JWT key
+  to make: each environment's Cognito pools sign the tokens (`docs/cognito-auth-plan.md` 5).
 
 ## 1. Understand the environment
 
@@ -53,7 +54,8 @@ Work these out and show the results. Stop and say so if one fails.
   and us-east-1. List all three regions even if only one is deployed.
 - **MongoDB connection budget**: `mongodb_connection_budget` is required. Take it from the Atlas
   tier (M0 500, M10 1500 …, 70% headroom), split across the regions that share the cluster
-  (§3.3 table).
+  (§3.3 table). Where each region has its own cluster (option B) and one is a different tier,
+  give that region its own values in `region_capacity`.
 - **Shared account**: at most one environment with `enable_guardduty = true`, and the quota sums
   (Elastic IPs, VPCs, Fargate vCPU, CloudTrail trails) must fit (§5).
 
@@ -66,7 +68,7 @@ CI fails on any list that's missing the name, so do all of them:
   `source_env`, `target_env` and the `Validate promotion direction` allow-list. Add one `elif`
   per path from question 5 and update the error message. Leave out `build-android-apk.yml` and
   `build-ios-ipa.yml` if question 7 was no.
-- **§3.2 Terraform**: the `variable "environment"` validation in the four stacks. The scheduler
+- **§3.2 Terraform**: the `variable "environment"` validation in the five stacks (identity included). The scheduler
   gets the name only if it isn't `prod`.
 - **§3.3 tfvars**: `tfvars/<env>.tfvars` for each stack, copied from the environment chosen in
   question 2. Set the values from step 2, and go through the backend and edge settings tables in §3.3.
@@ -93,7 +95,8 @@ bucket names to create and the Atlas tier. Group it the same way as §9:
 1. **AWS account, once** (§4): OIDC provider, a deploy role trusting only
    `repo:<owner>/buddy-app:environment:<env>`, the state bucket, quotas, and
    `ecr_pull_account_ids` in each promotion source's backend tfvars (§4 step 5). That last one
-   is a code change, so make it in step 3.
+   is a code change, so make it in step 3. If the environment sets `enable_security_hub` (stg- or
+   prod-like), also AWS Config's service-linked role (§4 step 6), before its identity stack.
 2. **Per environment** (§5): the hosted zone and ACM certificates in this account, and its own
    buckets (assets, SPA, uploads and regional logging per region, global logging if needed),
    each with Block Public Access on and no policy of your own.
@@ -103,15 +106,27 @@ bucket names to create and the Atlas tier. Group it the same way as §9:
 4. **Outside AWS** (§7): the Google OAuth origin, and the Atlas project `<APP_NAME>-<env>` with
    one user per service but `shared` (`readWrite` plus `collMod`), PrivateLink or the NAT IP
    list.
-5. **First provisioning** (§8): `terraform-live-all` with `plan`, then `apply`, the **full**
+5. **Identity stack first** (`docs/cognito-auth-plan.md` 6.5): `terraform-live-identity` with
+   `plan`, then `apply`, in the backend regions at least (dev and sbx), or in any one region
+   (stg and prod, served from `ap-south-1`); more regions can follow one at a time
+   (`docs/regions.md`). The edge and backend read only the live locations' pools, those whose
+   region's identity stack is applied (`infra-live-edge/terraform/identity.tf`,
+   `check_identity_live` in `scripts/workflow-inputs.sh`). Prod: after the same commit was
+   applied to stg. Its SSM parameters are what the backend's apply reads (the pools, app
+   clients and deletion ledgers), so `terraform-live-all` stops while no location is live or a
+   backend region's identity stack is missing (dev and sbx). Set `COGNITO_GOOGLE_CLIENT_ID` and `COGNITO_GOOGLE_CLIENT_SECRET` before it for
+   Google sign-in. The first user is invited with `python -m users.invite` once the backend runs
+   (`docs/infra-operations.md`). In stg and prod, also
+   request SES production access in each region; the workflow warns until it's granted.
+6. **First provisioning** (§8): `terraform-live-all` with `plan`, then `apply`, the **full**
    `backend_regions` (from question 4; the default is only `ap-south-1`), `bootstrap_region =
    auto` unless the person names one, and `deploy = true` (prod: apply only, then promote from stg, after the same commit was applied
    to stg). Edge and frontend show *Partial plan* until the stack before them is applied. For
    dev or sbx tiers, add the NAT IPs to Atlas after each backend apply
    (`docs/infra-operations.md`, "After every apply").
-6. **First admin** (`docs/infra-operations.md`, "First admin of an environment"), then
+7. **First user** (`docs/infra-operations.md`, "Inviting users to an environment"), then
    `curl https://<host>/api/health`.
-7. **Schedule** (question 6): `terraform-live-scheduler` with `action = plan`, then `apply`,
+8. **Schedule** (question 6): `terraform-live-scheduler` with `action = plan`, then `apply`,
    `schedule_enabled = true` and the **full** `target_aws_regions` (the default is only
    `ap-south-1`).
 

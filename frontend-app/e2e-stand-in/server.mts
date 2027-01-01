@@ -15,11 +15,17 @@
 //   POST /__e2e/slow    {route, ms}                 hold a route's reply
 //   POST /__e2e/finish                              let a held generation finish (its next
 //                                                   poll completes; personalityGenerates)
-//   POST /__e2e/offline {on}                        drop every API request's connection, as
+//   POST /__e2e/offline {on}                        drop every API and /auth request's connection, as
 //                                                   no network would; a reset turns it off
 //   GET  /__e2e/calls?route=…                       the requests answered, with their bodies
 //   GET  /__e2e/missing                             requests no stub answered
 //   GET  /__e2e/health                              200 once listening
+//
+// Sign-in: the test build has LOCAL_SIGNIN=1 (.env.e2e), so the app signs in with the dev-only
+// password form (src/api/session.ts), which posts JSON to /auth/signin, /auth/refresh and
+// /auth/signout, outside /api/v1, as the local stack's sign-in does
+// (backend/tools/local_signin.py). Those three are answered here, not from a scenario, logged
+// in /__e2e/calls like the rest, and /__e2e/fail and /__e2e/slow take them as routes too.
 
 import {
   createServer,
@@ -36,10 +42,10 @@ import {
   aKidActivity,
   aPersonality,
   aPersonalityNotStarted,
+  aUserAccount,
   anOnboarding,
   anArea,
   anOnboardingNotStarted,
-  aToken,
   TODAY,
   progressThrough,
   someObservations,
@@ -58,6 +64,8 @@ import type { RouteKey } from '../../frontend/e2e/data/routes';
 import { GrowServer } from '../../frontend/e2e/data/grow';
 import { KidServer } from '../../frontend/e2e/data/kid';
 import { planFor, TransformServer } from '../../frontend/e2e/data/transform';
+import { COUNTRIES } from '../src/lib/countries';
+import { locationHint } from '../src/lib/locationHint';
 
 const PORT = Number(process.env['STAND_IN_PORT'] ?? 5299);
 const HOST = '127.0.0.1'; // the Android emulator's 10.0.2.2 is the host's loopback
@@ -70,29 +78,43 @@ function oneLine(text: string): string {
 }
 const DEFAULT_SCENARIO: ScenarioName = 'everythingDone';
 
-// The mobile app keeps its session as a token pair from the response bodies (src/api/client.ts),
-// not cookies, so the stand-in hands out a fixed pair and checks the Bearer header.
+// The app keeps its session as the token pair /auth/signin answers (src/api/session.ts), so
+// the stand-in hands out a fixed pair and checks the Bearer header.
 const ACCESS = 'e2e-access-token';
 const REFRESH = 'e2e-refresh-token';
+const EXPIRES_IN = 3600;
 
-/** Answered without a session: signing in, and signing out with none. */
-const OPEN: ReadonlySet<string> = new Set([
-  'POST /auth/login',
-  'POST /auth/register',
-  'POST /auth/google',
+/** The local sign-in's routes (backend/tools/local_signin.py), answered by the stand-in. */
+const AUTH_ROUTES = [
+  'POST /auth/signin',
   'POST /auth/refresh',
-  'POST /auth/logout',
-]);
-/** Their success bodies carry the token pair, as the auth service's do for the app. */
-const ISSUES_TOKENS: ReadonlySet<string> = new Set([
-  'POST /auth/login',
-  'POST /auth/register',
-  'POST /auth/google',
-  'POST /auth/refresh',
-]);
+  'POST /auth/signout',
+] as const;
+type AuthRoute = (typeof AUTH_ROUTES)[number];
+const isAuthRoute = (key: string): key is AuthRoute =>
+  (AUTH_ROUTES as readonly string[]).includes(key);
+
+/** The locations with a user pool: every served country's, as the local stack makes them. */
+const LOCATIONS: ReadonlySet<string> = new Set(
+  COUNTRIES.map(c => locationHint(c.code)).filter(
+    (l): l is string => l !== undefined,
+  ),
+);
+
+/** The local sign-in's refusal body. */
+const refusal = (code: string, msg: string) => ({ detail: { code, msg } });
+
+/** An error /__e2e/fail set on an auth route, and how many answers it has left (0: always). */
+interface AuthFailure {
+  status: number;
+  detail: unknown;
+  times: number;
+  failed: number;
+}
 
 /** What /__e2e/calls returns for a call: the query as an object, for JSON. */
-interface LoggedCall extends Omit<Call, 'query'> {
+interface LoggedCall extends Omit<Call, 'query' | 'key'> {
+  key: RouteKey | AuthRoute;
   method: string;
   query: Record<string, string>;
 }
@@ -101,6 +123,8 @@ class StandIn {
   private stubs: Stubs = {};
   private matchers: Matcher[] = [];
   private counts = new Map<string, number>();
+  private authFailures = new Map<AuthRoute, AuthFailure>();
+  private authSlow = new Map<AuthRoute, number>();
   calls: LoggedCall[] = [];
   missing: string[] = [];
   scenario: ScenarioName = DEFAULT_SCENARIO;
@@ -114,14 +138,12 @@ class StandIn {
 
   reset(name: ScenarioName, extras: BehaviourName[] = []): void {
     this.scenario = name;
-    // Every scenario can be signed into: the app starts with no session (start.yaml clears
-    // its data), and a signed-in scenario is reached through Login like a real launch.
-    this.stubs = {
-      'POST /auth/login': { body: aToken() },
-      'POST /auth/register': { status: 201, body: aToken() },
-      'POST /auth/google': { body: aToken() },
-      ...scenarios[name](),
-    };
+    // Every scenario can be signed into (answerAuth): the app starts with no session
+    // (start.yaml clears its data), and a signed-in scenario is reached through Login like a
+    // real launch.
+    this.stubs = scenarios[name]();
+    this.authFailures.clear();
+    this.authSlow.clear();
     this.matchers = matchersOf(this.stubs);
     this.held = false;
     for (const extra of extras) BEHAVIOURS[extra](this);
@@ -136,17 +158,22 @@ class StandIn {
   }
 
   get<K extends RouteKey>(key: K): Stub<K> | undefined {
+    if (!Object.hasOwn(this.stubs, key)) return undefined;
     return (this.stubs as Record<string, Stub<K> | undefined>)[key];
   }
 
   /** `route` answers `status`, always or the first `times` times (then as before, for Try
    *  again: the app's queries retry once on their own, so a page's error needs two). */
   fail(
-    route: RouteKey,
+    route: RouteKey | AuthRoute,
     status: ErrorStatus,
     detail: unknown,
     times: number,
   ): void {
+    if (isAuthRoute(route)) {
+      this.authFailures.set(route, { status, detail, times, failed: 0 });
+      return;
+    }
     const before = this.get(route);
     let failed = 0;
     this.set(route, async (call: Call) => {
@@ -159,7 +186,11 @@ class StandIn {
   }
 
   /** Hold `route`'s reply for `ms`, to see its loading state. */
-  slow(route: RouteKey, ms: number): void {
+  slow(route: RouteKey | AuthRoute, ms: number): void {
+    if (isAuthRoute(route)) {
+      this.authSlow.set(route, ms);
+      return;
+    }
     const before = this.get(route);
     this.set(route, async (call: Call) => {
       await new Promise(r => setTimeout(r, ms));
@@ -167,8 +198,95 @@ class StandIn {
     });
   }
 
-  knows(route: string): route is RouteKey {
-    return route in this.stubs;
+  /** The route named `name` (POST /__e2e/fail or /slow), as the stand-in's own key: an auth
+   *  route or one the scenario stubs, else undefined. The key returned is taken from those
+   *  lists, not from the request, so an inherited name (`__proto__`, `toString`) is refused
+   *  and the request's text never becomes a property name. */
+  routeNamed(name: string): RouteKey | AuthRoute | undefined {
+    return (
+      AUTH_ROUTES.find(r => r === name) ??
+      (Object.keys(this.stubs) as RouteKey[]).find(k => k === name)
+    );
+  }
+
+  /** /auth/signin, /auth/refresh and /auth/signout, as the local sign-in answers JSON: any
+   *  email and password sign in to a location with a pool; a refresh needs the refresh token
+   *  and a location; sign-out always succeeds. */
+  async answerAuth(
+    req: IncomingMessage,
+    url: URL,
+    raw: string,
+  ): Promise<[number, unknown]> {
+    const method = req.method ?? 'GET';
+    const key = `${method} ${url.pathname}`;
+    if (!isAuthRoute(key)) {
+      this.missing.push(key);
+      return [404, { detail: 'Not Found' }];
+    }
+    const body = json(raw);
+    const count = (this.counts.get(key) ?? 0) + 1;
+    this.counts.set(key, count);
+    // The log keeps the body, but never a password, as the local sign-in logs none.
+    const logged = { ...body };
+    if ('password' in logged) logged['password'] = '***';
+    this.calls.push({
+      key,
+      path: url.pathname,
+      params: {},
+      query: {},
+      body: logged,
+      count,
+      method,
+    });
+    const ms = this.authSlow.get(key);
+    if (ms !== undefined) await new Promise(r => setTimeout(r, ms));
+    const failure = this.authFailures.get(key);
+    if (failure && (failure.times <= 0 || failure.failed < failure.times)) {
+      failure.failed += 1;
+      return [failure.status, { detail: failure.detail }];
+    }
+    const location =
+      typeof body['location'] === 'string' ? body['location'] : '';
+    switch (key) {
+      case 'POST /auth/signin': {
+        const { email, password } = body;
+        if (
+          typeof email !== 'string' ||
+          !email ||
+          typeof password !== 'string' ||
+          !password
+        )
+          return [422, refusal('invalid_body', 'Give an email and a password')];
+        if (!LOCATIONS.has(location))
+          return [
+            422,
+            refusal('unknown_location', 'No user pool for that location'),
+          ];
+        return [
+          200,
+          {
+            access_token: ACCESS,
+            refresh_token: REFRESH,
+            expires_in: EXPIRES_IN,
+            location,
+          },
+        ];
+      }
+      case 'POST /auth/refresh':
+        if (body['refresh_token'] !== REFRESH || !location)
+          return [
+            401,
+            refusal('not_signed_in', 'No refresh token or location'),
+          ];
+        if (!LOCATIONS.has(location))
+          return [
+            422,
+            refusal('unknown_location', 'No user pool for that location'),
+          ];
+        return [200, { access_token: ACCESS, expires_in: EXPIRES_IN }];
+      case 'POST /auth/signout':
+        return [204, null];
+    }
   }
 
   async answer(
@@ -184,15 +302,8 @@ class StandIn {
       return [501, { detail: `no stub for ${method} ${path}` }];
     }
     const bearer = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
-    // No session, or the wrong token: 401, as the services answer. A scenario's own refresh
-    // stub still decides what a valid refresh token gets (an ended session, a locked account).
-    const refresh = found.key === 'POST /auth/refresh';
-    if (
-      (refresh && bearer !== REFRESH) ||
-      (!OPEN.has(found.key) && bearer !== ACCESS)
-    ) {
-      return [401, { detail: 'Not authenticated' }];
-    }
+    // No session, or the wrong token: 401, as the services answer.
+    if (bearer !== ACCESS) return [401, { detail: 'Not authenticated' }];
     const count = (this.counts.get(found.key) ?? 0) + 1;
     this.counts.set(found.key, count);
     const call: Call = {
@@ -209,16 +320,7 @@ class StandIn {
       query: Object.fromEntries(url.searchParams),
     });
     const reply = await resolve(this.get(found.key), call);
-    const status = reply.status ?? 200;
-    let body = reply.body ?? null;
-    if (ISSUES_TOKENS.has(found.key) && status < 300) {
-      body = {
-        ...(body as object),
-        access_token: ACCESS,
-        refresh_token: REFRESH,
-      };
-    }
-    return [status, body];
+    return [reply.status ?? 200, reply.body ?? null];
   }
 }
 
@@ -295,6 +397,28 @@ const BEHAVIOURS = {
       body:
         params['id'] === 'c-new' ? anOnboardingNotStarted() : anOnboarding(),
     }));
+  },
+  /** ACC-08, ACC-12: once consent for the children's data or the AI permission is withdrawn,
+   *  the account is no longer onboarded, as the users service records it, so the app shows
+   *  the first-run step. */
+  consentWithdraws: (s: StandIn): void => {
+    let withdrawn = false;
+    for (const route of [
+      'DELETE /users/me/consents/child_data',
+      'DELETE /users/me/consents/ai_processing',
+    ] as const) {
+      const withdraw = s.get(route);
+      s.set(route, async (call: Call) => {
+        withdrawn = true;
+        return resolve(withdraw, call);
+      });
+    }
+    const me = s.get('GET /users/me');
+    s.set('GET /users/me', async (call: Call) =>
+      withdrawn
+        ? { body: aUserAccount({ onboarded: false, consents: [] }) }
+        : resolve(me, call),
+    );
   },
   /** ACC-05: a deleted child is gone from the list the app fetches next. */
   childDeletes: (s: StandIn): void => {
@@ -571,9 +695,10 @@ async function control(
     }
     case 'POST /fail':
     case 'POST /slow': {
-      const key = String(body['route'] ?? '');
-      if (!standIn.knows(key))
-        return [400, { detail: `the scenario has no route ${key}` }];
+      const asked = String(body['route'] ?? '');
+      const key = standIn.routeNamed(asked);
+      if (key === undefined)
+        return [400, { detail: `the scenario has no route ${asked}` }];
       if (route === 'POST /fail') {
         standIn.fail(
           key,
@@ -617,12 +742,17 @@ const server = createServer((req, res) => {
     let body: unknown;
     if (url.pathname.startsWith('/__e2e/')) {
       [status, body] = await control(req, url, raw);
-    } else if (offline && url.pathname.startsWith('/api/v1/')) {
+    } else if (
+      offline &&
+      (url.pathname.startsWith('/api/v1/') || url.pathname.startsWith('/auth/'))
+    ) {
       console.log(`dropped (offline) ${req.method} ${oneLine(url.pathname)}`);
       req.socket.destroy();
       return;
     } else if (url.pathname.startsWith('/api/v1/')) {
       [status, body] = await standIn.answer(req, url, raw);
+    } else if (url.pathname.startsWith('/auth/')) {
+      [status, body] = await standIn.answerAuth(req, url, raw);
     } else {
       // /app-assets/** among them: a failed asset ends its stage splash at once (StageSplash).
       [status, body] = [404, { detail: 'not found' }];

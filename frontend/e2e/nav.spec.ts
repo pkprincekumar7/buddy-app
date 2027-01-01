@@ -458,11 +458,9 @@ test.describe('the profile menu', () => {
   test('NAV-05 Sign out ends the session and opens sign-in', async ({ api, page }) => {
     await page.goto('/');
     await openMenu(page);
-    api.set('GET /auth/me', { status: 401, body: { detail: 'Not authenticated' } });
-    api.set('POST /auth/refresh', { status: 401, body: { detail: 'Not authenticated' } });
     await menu(page).getByRole('button', { name: 'Sign out' }).click();
     await expect(page).toHaveURL(/\/Login$/);
-    expect(api.callsTo('POST /auth/logout')).toHaveLength(1);
+    expect(api.edge.signOuts).toBe(1);
   });
 
   test('NAV-06 a finished child opens their child view', async ({ api, page }) => {

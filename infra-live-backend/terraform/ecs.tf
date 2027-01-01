@@ -40,8 +40,8 @@ resource "aws_ecs_cluster" "backend" {
   lifecycle {
     # A scale-out or deploy must not run Atlas out of connections (TF-03, DB-02).
     precondition {
-      condition     = local.mongo_peak_connections <= var.mongodb_connection_budget
-      error_message = "At peak, this region's tasks could open ${local.mongo_peak_connections} MongoDB connections (peak tasks x (mongodb_max_pool_size + ${local.mongo_monitoring_connections_per_task})), over mongodb_connection_budget = ${var.mongodb_connection_budget}. Lower runtime_sizes' max_capacity or mongodb_max_pool_size, or raise the budget with a larger Atlas tier."
+      condition     = local.mongo_peak_connections <= local.mongodb_connection_budget
+      error_message = "At peak, this region's tasks could open ${local.mongo_peak_connections} MongoDB connections (peak tasks x (mongodb_max_pool_size + ${local.mongo_monitoring_connections_per_task})), over mongodb_connection_budget = ${local.mongodb_connection_budget}${contains(keys(var.region_capacity), var.aws_region) ? " (region_capacity's ${var.aws_region} values)" : ""}. Lower runtime_sizes' max_capacity or mongodb_max_pool_size, or raise the budget with a larger Atlas tier."
     }
   }
 }

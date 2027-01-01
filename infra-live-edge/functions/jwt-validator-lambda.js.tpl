@@ -1,148 +1,204 @@
 'use strict'
 
-// Lambda@Edge origin-request — RS256 JWT validation + location-based backend
-// routing.
-// Runs on every /api/* request before forwarding to the ALB (cache is
-// disabled for /api/*, so every request is an origin request). Must be
-// origin-request, not viewer-request: CloudFront silently ignores changes to
-// request.origin made in a viewer-request event, so routing would always
-// land on the bootstrap origin.
-// Invalid or missing tokens are rejected with 401 at the edge. A valid token
-// whose location has no deployed backend region is rejected with 503 — there
-// is no default region to fall back to.
+// Lambda@Edge origin-request: checks the Amazon Cognito access token on every /api/*
+// request and routes it to the region that serves the token's location
+// (docs/cognito-auth-plan.md 5, 5.2).
 //
-// Not every path is authenticated /api/* traffic, and they don't all behave
-// the same way:
-//   PURE_BYPASS_PATHS         — login, google, health: no location signal
-//                               exists yet (or matters), always land on the
-//                               static bootstrap origin (local.bootstrap_region
-//                               in ../terraform/cloudfront.tf) unchanged.
-//   LOCATION_AWARE_PUBLIC_PATHS — refresh, logout: an existing session
-//                               (__Host-access_token/__Secure-refresh_token cookie for the
-//                               web app, or an Authorization: Bearer header
-//                               for the mobile app, which has no cookie jar
-//                               at all) usually already carries location —
-//                               read it as a best-effort routing HINT, not an
-//                               auth check (the backend still does that
-//                               itself). No hint found → same static
-//                               fallback as PURE_BYPASS_PATHS, never blocked.
-//   REGISTER_PATH             — register: same session-based hint first
-//                               (rare, but a stale session from a prior
-//                               visit on this device still counts), then
-//                               falls back to the client-supplied
-//                               X-Client-Location header the registration
-//                               form sends. Still only a hint — never blocks
-//                               the request, and never influences the
-//                               account's real `location` field, which the
-//                               backend always computes itself server-side
-//                               from the validated
-//                               country_code in the request body.
+// It runs on origin-request, not viewer-request: CloudFront ignores a change to
+// request.origin made in a viewer-request event, so routing would always land on the
+// distribution's own alb-backend origin. /api/* has caching off, so every request
+// reaches this event.
 //
-// Template variables (injected by Terraform templatefile(), see ../terraform/lambda_edge.tf):
-//   jwt_public_keys      — map of kid => RSA public key PEM. A token whose
-//                          header has no kid, or a kid not in this map, is
-//                          rejected — there is no default key.
-//   location_to_region   — map of location => AWS region (shared/routing.json,
-//                          see ../terraform/routing.tf)
-//   regional_alb_fqdns   — map of AWS region => internal ALB FQDN, one entry
-//                          per region currently in var.backend_regions (see
-//                          ../terraform/ssm_read.tf)
-//   jwt_issuer           — required `iss` claim, "<app_name>-<environment>"
-//   jwt_audience         — required `aud` claim, "<app_name>-api" (both built
-//                          from the same expressions as the backend's
-//                          JWT_ISSUER / JWT_AUDIENCE)
+// For each request:
+//   1. GET /api/health passes untouched, to the alb-backend origin (the canary's and
+//      the load balancers' check; no session).
+//   2. A POST, PUT, PATCH or DELETE that a browser sent from another site is refused
+//      (403 cross_site_request): its Origin isn't the app's, or, without Origin, its
+//      Sec-Fetch-Site names another site. A request with neither header isn't from a
+//      browser page and passes (the mobile app). The same rule as each service's
+//      OriginCheckMiddleware (backend/common/origin.py), plan 5.1.
+//   3. The token comes from the __Host-access cookie (the web app, set by the token
+//      handler) or an Authorization: Bearer header (the mobile app).
+//   4. It must be RS256, signed by one of the environment's pools (iss), with a key that
+//      pool publishes (kid), an access token (token_use), from one of that pool's app
+//      clients (client_id; Cognito access tokens have no aud), and not expired (exp,
+//      with 30 s for clock skew). Anything else is a 401.
+//   5. The pool is the location; the location's region must have a backend in
+//      REGIONAL_ALB_FQDNS, or the request is a 503 (no default region).
 //
-// Deliberately NOT a template variable: the X-Origin-Verify secret. Anything
-// rendered here ends up in the function code, readable by anyone with
-// lambda:GetFunction and replicated to every edge region. setOrigin() copies
-// the header from the distribution's own alb-backend origin instead (see
-// originCustomHeaders below), so rotating it is a CloudFront config change
-// only — no Lambda redeploy.
+// The rules are the ones AWS's aws-jwt-verify applies; they're written out with Node's
+// own crypto here so the package has no dependencies (decided in phase 2b).
+//
+// Template inputs (Terraform templatefile(), ../terraform/lambda_edge.tf):
+//   pools              location => { issuer, client_ids, keys (JWKs) }, read at plan
+//                      time (../terraform/identity.tf)
+//   location_to_region location => AWS region (shared/routing.json, served_from-aware,
+//                      ../terraform/routing.tf)
+//   regional_alb_fqdns AWS region => its ALB's origin name (../terraform/ssm_read.tf)
+//   app_origin         https://<the app's domain>, the one Origin allowed to write
+//
+// Deliberately not an input: the X-Origin-Verify secret. Anything rendered here is in
+// the function code, readable by anyone with lambda:GetFunction and copied to every
+// edge region. setOrigin() copies the header from the distribution's own alb-backend
+// origin instead, so rotating it is a CloudFront change only.
 
 const crypto = require('crypto')
 
-const PUBLIC_KEYS = {
-%{ for kid, pem in jwt_public_keys ~}
-  ${jsonencode(kid)}: ${jsonencode(pem)},
-%{ endfor ~}
-}
+const POOLS = ${jsonencode(pools)}
+const LOCATION_TO_REGION = ${jsonencode(location_to_region)}
+const REGIONAL_ALB_FQDNS = ${jsonencode(regional_alb_fqdns)}
+const APP_ORIGIN = ${jsonencode(app_origin)}
 
-// Parsed once per execution environment (at cold start), not per request —
-// crypto.verify() with a PEM string re-parses the key on every call, which
-// roughly doubles the CPU cost of each /api/* request. A malformed entry is
-// skipped (its kid then fails as unknown → 401) instead of throwing here:
-// a throw at module load would fail every /api/* request, login included.
-const PUBLIC_KEY_OBJECTS = {}
-for (const [kid, pem] of Object.entries(PUBLIC_KEYS)) {
+const EXPECTED_ALG = 'RS256'
+// The same as the services' COGNITO_LEEWAY_SECONDS (backend/common/cognito.py).
+const CLOCK_SKEW_LEEWAY_SECONDS = 30
+// A key the function doesn't have is fetched from its pool at most this often, so a
+// stream of tokens with made-up kids can't turn into a stream of fetches.
+const JWKS_REFETCH_INTERVAL_MS = 60 * 1000
+const JWKS_FETCH_TIMEOUT_MS = 1500
+
+// The web app's access cookie (backend/common/cookies.py; plan 5.1). The __Host- prefix
+// makes browsers refuse it from any other subdomain.
+const ACCESS_COOKIE = '__Host-access'
+const HEALTH_PATH = '/api/health'
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+// Sec-Fetch-Site values a page on the app's own origin (or the user, typing the URL)
+// produces.
+const OWN_SITE = new Set(['same-origin', 'none'])
+
+let fetchImpl = (...args) => fetch(...args)
+
+function importJwk(jwk) {
+  if (!jwk || jwk.kty !== 'RSA' || typeof jwk.kid !== 'string') return null
+  if (jwk.use && jwk.use !== 'sig') return null
+  if (jwk.alg && jwk.alg !== EXPECTED_ALG) return null
   try {
-    PUBLIC_KEY_OBJECTS[kid] = crypto.createPublicKey(pem)
+    return crypto.createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e }, format: 'jwk' })
   } catch (e) {
-    console.error('jwt_public_keys: ignoring malformed key for kid ' + kid + ': ' + e.message)
+    console.error('jwt validator: ignoring a malformed key ' + jwk.kid + ': ' + e.message)
+    return null
   }
 }
 
-// The only algorithm the backend signs with (settings.jwt_algorithm). Checked
-// explicitly so a token can never pick its own verification algorithm.
-const EXPECTED_ALG = 'RS256'
-
-// Tolerated clock skew between the region that minted a token and this edge
-// location, in seconds — same value as the backend's JWT_LEEWAY_SECONDS.
-const CLOCK_SKEW_LEEWAY_SECONDS = 30
-
-// Every token must name this environment as issuer and this API as audience
-// (EDGE-04), so a token from another environment fails even if it was signed
-// with the same key. `aud` may be a string or a list, as in RFC 7519.
-const EXPECTED_ISS = ${jsonencode(jwt_issuer)}
-const EXPECTED_AUD = ${jsonencode(jwt_audience)}
-
-function audienceMatches(aud) {
-  return Array.isArray(aud) ? aud.includes(EXPECTED_AUD) : aud === EXPECTED_AUD
+function importKeys(jwks) {
+  const keys = new Map()
+  for (const jwk of jwks || []) {
+    const key = importJwk(jwk)
+    if (key) keys.set(jwk.kid, key)
+  }
+  return keys
 }
 
-// The deployed session cookies' names (backend/common/cookies.py, AUTH-05): the
-// prefixes make browsers refuse them from any other subdomain, so a cookie with the
-// bare name is never read.
-const COOKIE_NAME = '__Host-access_token'
-const REFRESH_COOKIE_NAME = '__Secure-refresh_token'
-const CLIENT_LOCATION_HEADER = 'x-client-location'
-
-const PURE_BYPASS_PATHS = ['/api/v1/auth/login', '/api/v1/auth/google', '/api/health']
-const LOCATION_AWARE_PUBLIC_PATHS = ['/api/v1/auth/refresh', '/api/v1/auth/logout']
-const REGISTER_PATH = '/api/v1/auth/register'
-
-function matchesAnyPath(uri, paths) {
-  return paths.some(p => uri === p || uri.startsWith(p + '/'))
+// issuer => { location, clientIds, keys (kid => KeyObject), lastFetch }. Parsed once per
+// execution environment, not per request. A malformed key is skipped rather than thrown
+// on: a throw at load would fail every /api/* request.
+const ISSUERS = new Map()
+for (const [location, pool] of Object.entries(POOLS)) {
+  ISSUERS.set(pool.issuer, {
+    location,
+    issuer: pool.issuer,
+    clientIds: new Set(pool.client_ids),
+    keys: importKeys(pool.keys),
+    lastFetch: 0,
+    lastFetchOk: true,
+  })
 }
 
-// location => AWS region, injected from shared/routing.json (the repo-wide
-// single source of truth — see ../terraform/routing.tf). Every location a token
-// can carry is assigned by the backend from that same file at registration.
-//
-// Deliberately no default: a location absent here fails closed below (503).
-// That covers legacy accounts carrying cn/ru — China legitimately requires
-// AWS's separate China partition (a different account/infrastructure entirely,
-// not reachable from here), and serving Russia from a commercial region carries
-// export-control exposure (OFAC/EAR) this business has decided not to take on.
-// Those countries (and other sanctioned ones) are now refused at registration,
-// so no new account gets them, and a token carrying one gets a clean 503
-// instead of silently landing somewhere compliance hasn't signed off on.
-const LOCATION_TO_REGION = {
-%{ for loc, region in location_to_region ~}
-  ${jsonencode(loc)}: ${jsonencode(region)},
-%{ endfor ~}
+// Fetches the pool's JWKS and replaces its keys (a key Cognito stopped publishing goes
+// too). Returns false when the fetch failed, so the caller can answer 503 instead of
+// signing the user out with a 401; inside the minute after a fetch, the last fetch's
+// result stands (a failure stays a 503 until the next try).
+async function refreshKeys(pool) {
+  const now = Date.now()
+  if (now - pool.lastFetch < JWKS_REFETCH_INTERVAL_MS) return pool.lastFetchOk
+  pool.lastFetch = now
+  pool.lastFetchOk = false
+  try {
+    const res = await fetchImpl(pool.issuer + '/.well-known/jwks.json', {
+      signal: AbortSignal.timeout(JWKS_FETCH_TIMEOUT_MS),
+    })
+    if (!res.ok) throw new Error('status ' + res.status)
+    const body = await res.json()
+    const keys = importKeys(body.keys)
+    if (keys.size === 0) throw new Error('no usable keys')
+    pool.keys = keys
+    pool.lastFetchOk = true
+    return true
+  } catch (e) {
+    console.error('jwt validator: could not read the ' + pool.location + " pool's JWKS: " + e.message)
+    return false
+  }
 }
 
-// Only regions actually applied via infra-live-backend appear here (see
-// var.backend_regions) — a location that maps to a region not yet deployed
-// fails closed the same way an unmapped location does.
-const REGIONAL_ALB_FQDNS = {
-%{ for region, fqdn in regional_alb_fqdns ~}
-  ${jsonencode(region)}: ${jsonencode(fqdn)},
-%{ endfor ~}
-}
+class TokenError extends Error {}
+class KeysUnavailable extends Error {}
 
 function base64urlDecode(str) {
   return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
+}
+
+function decodeJson(part) {
+  try {
+    const value = JSON.parse(base64urlDecode(part).toString('utf8'))
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  } catch (_) {
+    // falls through
+  }
+  throw new TokenError('malformed token')
+}
+
+// Returns { claims, pool } for a valid access token; throws TokenError (401) or
+// KeysUnavailable (503).
+async function verifyAccessToken(token) {
+  const parts = token.split('.')
+  if (parts.length !== 3) throw new TokenError('malformed token')
+  const header = decodeJson(parts[0])
+  const claims = decodeJson(parts[1])
+
+  if (header.alg !== EXPECTED_ALG) throw new TokenError('unexpected alg')
+  if (typeof header.kid !== 'string' || !header.kid) throw new TokenError('missing kid')
+  // The issuer picks the pool, and so the keys, before anything is verified: a token
+  // can't choose a key from another pool.
+  const pool = ISSUERS.get(claims.iss)
+  if (!pool) throw new TokenError('unknown issuer')
+
+  let key = pool.keys.get(header.kid)
+  if (!key) {
+    if (!(await refreshKeys(pool))) throw new KeysUnavailable(pool.location)
+    key = pool.keys.get(header.kid)
+    if (!key) throw new TokenError('unknown kid')
+  }
+
+  let valid = false
+  try {
+    valid = crypto.verify(
+      'RSA-SHA256',
+      Buffer.from(parts[0] + '.' + parts[1]),
+      key,
+      base64urlDecode(parts[2])
+    )
+  } catch (_) {
+    valid = false
+  }
+  if (!valid) throw new TokenError('invalid signature')
+
+  // Only access tokens authenticate API calls; an ID token is refused.
+  if (claims.token_use !== 'access') throw new TokenError('not an access token')
+  if (!pool.clientIds.has(claims.client_id)) throw new TokenError('unknown client')
+  const now = Math.floor(Date.now() / 1000)
+  if (typeof claims.exp !== 'number') throw new TokenError('missing exp')
+  if (now > claims.exp + CLOCK_SKEW_LEEWAY_SECONDS) throw new TokenError('expired')
+  if (typeof claims.iat === 'number' && claims.iat > now + CLOCK_SKEW_LEEWAY_SECONDS) {
+    throw new TokenError('issued in the future')
+  }
+  if (typeof claims.nbf === 'number' && now < claims.nbf - CLOCK_SKEW_LEEWAY_SECONDS) {
+    throw new TokenError('not yet valid')
+  }
+  return { claims, pool }
+}
+
+function headerValue(headers, name) {
+  return ((headers[name] || [])[0] || {}).value
 }
 
 function parseCookies(headers) {
@@ -151,172 +207,72 @@ function parseCookies(headers) {
   cookieHeader.split(';').forEach(pair => {
     const idx = pair.indexOf('=')
     if (idx < 0) return
-    const key = pair.slice(0, idx).trim()
-    const val = pair.slice(idx + 1).trim()
-    cookies[key] = val
+    // The last cookie of a name wins, as in the services' parser (Starlette), so the edge
+    // and the services read the same token.
+    cookies[pair.slice(0, idx).trim()] = pair.slice(idx + 1).trim()
   })
   return cookies
 }
 
-function jsonErrorResponse(status, statusDescription, message) {
+function originOf(value) {
+  try {
+    const url = new URL(value.trim())
+    return (url.protocol + '//' + url.host).toLowerCase()
+  } catch (_) {
+    return ''
+  }
+}
+
+// Why this write is refused as cross-site, or null when it may go ahead.
+function crossSiteReason(request) {
+  if (!UNSAFE_METHODS.has(request.method)) return null
+  const origin = headerValue(request.headers, 'origin')
+  if (origin !== undefined) {
+    return originOf(origin) === APP_ORIGIN.toLowerCase() ? null : 'another Origin'
+  }
+  const site = headerValue(request.headers, 'sec-fetch-site')
+  if (site !== undefined && !OWN_SITE.has(site.toLowerCase())) {
+    return 'a ' + site + ' request without an Origin'
+  }
+  return null
+}
+
+function jsonResponse(status, statusDescription, body) {
   return {
     status: String(status),
     statusDescription,
     headers: {
       'content-type': [{ key: 'Content-Type', value: 'application/json' }],
-      // /api/* already uses cache_policy_disabled so this would never be
-      // cached anyway, but pin it explicitly — an error response must never
-      // be servable to a different, legitimately authenticated user.
+      // An error must never be cached and served to someone else.
       'cache-control': [{ key: 'Cache-Control', value: 'no-store' }],
     },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify(body),
   }
 }
 
 function unauthorized() {
-  return jsonErrorResponse(401, 'Unauthorized', 'Unauthorized')
+  return jsonResponse(401, 'Unauthorized', { message: 'Unauthorized' })
 }
 
-// No default region: a location absent from LOCATION_TO_REGION, or a region
-// absent from REGIONAL_ALB_FQDNS (not yet deployed), fails the request
-// instead of guessing an origin. The reason (location, region) goes to the
-// log only; the caller gets a generic body (production-readiness review, L7).
+// The reason goes to the log only; the caller gets a generic body (production-readiness
+// review, L7).
 function serviceUnavailable(reason) {
-  console.error('jwt validator: no backend for this request: ' + reason)
-  return jsonErrorResponse(503, 'Service Unavailable', 'Service Unavailable')
+  console.error('jwt validator: ' + reason)
+  return jsonResponse(503, 'Service Unavailable', { message: 'Service Unavailable' })
 }
 
-// Resolves the token's location claim to a regional ALB FQDN. Throws (never
-// returns a fallback) when the location is unmapped or its region isn't
-// deployed yet — the caller converts that into a 503.
-function resolveRegionalOrigin(location) {
-  const region = LOCATION_TO_REGION[location]
-  if (!region) {
-    throw new Error('unsupported location: ' + location)
-  }
-  const fqdn = REGIONAL_ALB_FQDNS[region]
-  if (!fqdn) {
-    throw new Error('backend not provisioned for region: ' + region)
-  }
-  return fqdn
+// The same body as the services' 403 (backend/common/origin.py), so the apps read one
+// shape.
+function crossSite(reason) {
+  return jsonResponse(403, 'Forbidden', {
+    detail: { code: 'cross_site_request', msg: 'Refused: ' + reason + '.' },
+  })
 }
 
-// ignoreExpiry: used only for the routing-hint helpers below, where a stale
-// (expired, but still correctly signed) cookie's location claim is still a
-// trustworthy hint even though it can no longer authenticate anything. The
-// real authenticated /api/* path always calls this with the default (false)
-// — staleness must still reject there, and `exp` is mandatory.
-function verifyJwt(token, { ignoreExpiry = false } = {}) {
-  const parts = token.split('.')
-  if (parts.length !== 3) throw new Error('malformed token')
-
-  const header = JSON.parse(base64urlDecode(parts[0]).toString('utf8'))
-  if (header.alg !== EXPECTED_ALG) throw new Error('unexpected alg: ' + header.alg)
-  // Every token the backend issues carries a kid; one without is invalid.
-  if (typeof header.kid !== 'string' || !header.kid) throw new Error('missing kid')
-
-  const publicKey = PUBLIC_KEY_OBJECTS[header.kid]
-  if (!publicKey) throw new Error('unknown kid: ' + header.kid)
-
-  const signingInput = parts[0] + '.' + parts[1]
-  const signature = base64urlDecode(parts[2])
-
-  let valid
-  try {
-    valid = crypto.verify(
-      'SHA256',
-      Buffer.from(signingInput),
-      { key: publicKey, padding: crypto.constants.RSA_PKCS1_PADDING },
-      signature
-    )
-  } catch (_) {
-    throw new Error('invalid signature')
-  }
-  if (!valid) throw new Error('invalid signature')
-
-  const payload = JSON.parse(base64urlDecode(parts[1]).toString('utf8'))
-  // Checked even for routing hints: another environment's token must not
-  // steer this environment's traffic either.
-  if (payload.iss !== EXPECTED_ISS) throw new Error('unexpected iss')
-  if (!audienceMatches(payload.aud)) throw new Error('unexpected aud')
-  if (!ignoreExpiry) {
-    const now = Math.floor(Date.now() / 1000)
-    if (typeof payload.exp !== 'number') throw new Error('missing exp')
-    if (now > payload.exp + CLOCK_SKEW_LEEWAY_SECONDS) throw new Error('expired')
-    if (typeof payload.nbf === 'number' && now < payload.nbf - CLOCK_SKEW_LEEWAY_SECONDS) {
-      throw new Error('not yet valid')
-    }
-  }
-
-  return payload
-}
-
-// Best-effort location hint from an existing session, for the PUBLIC_PATHS
-// that have no fresh access_token to route by otherwise. Tries, in order:
-// the access token cookie, the refresh token cookie, then the Authorization
-// Bearer header — the last one matters for the mobile app, which has no
-// cookie jar at all and sends both its access token (on ordinary calls) and
-// its refresh token (specifically on /auth/refresh) as a Bearer header
-// instead. Whichever token is found, only its `location` claim is read, so
-// it works the same way regardless of whether it's an access or refresh
-// token. Signature is still checked (a forged token shouldn't be able to
-// steer routing), but expiry is deliberately ignored since staleness doesn't
-// matter for a hint that never authenticates anything. Returns null on any
-// failure; callers must treat null as "no hint" and fall back to the static
-// bootstrap origin, never block the request.
-function locationHintFromSession(request, cookies) {
-  const candidates = [cookies[COOKIE_NAME], cookies[REFRESH_COOKIE_NAME]]
-  const authHeader = ((request.headers['authorization'] || [])[0] || {}).value || ''
-  if (authHeader.startsWith('Bearer ')) {
-    candidates.push(authHeader.slice(7))
-  }
-  for (const token of candidates) {
-    if (!token) continue
-    try {
-      const payload = verifyJwt(token, { ignoreExpiry: true })
-      if (payload.location) return payload.location
-    } catch (_) {
-      // try the next candidate
-    }
-  }
-  return null
-}
-
-// Best-effort location hint from the client-supplied header the
-// registration form sends (see frontend/src/lib/locationHint.ts) — the raw
-// country the user is about to register with, resolved client-side. Never
-// trusted for anything beyond picking which region's ALB handles this one
-// bootstrap call: the account's real `location` field is always computed
-// server-side from the validated country_code in the request body,
-// regardless of which region processes it, so a missing/wrong/forged header
-// only costs latency, never correctness.
-function locationHintFromHeader(request) {
-  const raw = ((request.headers[CLIENT_LOCATION_HEADER] || [])[0] || {}).value || ''
-  const location = raw.trim().toLowerCase()
-  return location || null
-}
-
-// Applies a resolved hint to request.origin, or leaves the request
-// unchanged (falling through to the static bootstrap origin) if there is no
-// hint, or the hint doesn't resolve to a deployed region. Never blocks.
-function applyLocationHint(request, hint) {
-  if (!hint) return request
-  let albFqdn
-  try {
-    albFqdn = resolveRegionalOrigin(hint)
-  } catch (_) {
-    return request
-  }
-  setOrigin(request, albFqdn)
-  return request
-}
-
-// In an origin-request event, request.origin.custom.customHeaders holds the
-// custom headers configured on the distribution's alb-backend origin
-// (cloudfront.tf) — including X-Origin-Verify, which every regional ALB's
-// listener rule requires. Replacing request.origin drops them, so carry them
-// over unchanged. Returns {} if none are configured; the ALB then rejects the
-// request with its default 403, the same as any other unverified caller.
+// In an origin-request event, request.origin.custom.customHeaders holds the custom
+// headers of the distribution's alb-backend origin (cloudfront.tf), X-Origin-Verify
+// among them, which every regional ALB's listener rule requires. Replacing
+// request.origin drops them, so they're carried over.
 function originCustomHeaders(request) {
   const custom = (request.origin && request.origin.custom) || {}
   return custom.customHeaders || {}
@@ -324,10 +280,9 @@ function originCustomHeaders(request) {
 
 function setOrigin(request, albFqdn) {
   const customHeaders = originCustomHeaders(request)
-  // A custom header can't share a name with a request header, or CloudFront
-  // rejects the function's output (502). /api/* forwards all viewer headers,
-  // so a viewer-sent X-Origin-Verify would otherwise collide. Drop the
-  // viewer's copy — the configured value is the only one that counts.
+  // A custom header can't share a name with a request header, or CloudFront rejects the
+  // function's output (502). /api/* forwards every viewer header, so a viewer-sent
+  // X-Origin-Verify would collide: the viewer's copy goes.
   for (const name of Object.keys(customHeaders)) {
     delete request.headers[name]
   }
@@ -343,59 +298,45 @@ function setOrigin(request, albFqdn) {
       customHeaders,
     },
   }
-  // In an origin-request event, Host already holds the distribution's
-  // configured origin (the bootstrap region's ALB) and is NOT updated when
-  // request.origin changes — it must be rewritten to match, or the selected
-  // ALB receives the wrong Host (and TLS SNI) and the request fails.
+  // Host still names the distribution's configured origin and isn't updated with
+  // request.origin: rewritten, or the chosen ALB gets the wrong Host (and TLS SNI).
   request.headers['host'] = [{ key: 'Host', value: albFqdn }]
 }
 
 exports.handler = async (event) => {
   const request = event.Records[0].cf.request
-  const cookies = parseCookies(request.headers)
 
-  if (matchesAnyPath(request.uri, PURE_BYPASS_PATHS)) {
-    return request
-  }
+  if (request.uri === HEALTH_PATH) return request
 
-  if (matchesAnyPath(request.uri, LOCATION_AWARE_PUBLIC_PATHS)) {
-    return applyLocationHint(request, locationHintFromSession(request, cookies))
-  }
+  const reason = crossSiteReason(request)
+  if (reason) return crossSite(reason)
 
-  if (request.uri === REGISTER_PATH || request.uri.startsWith(REGISTER_PATH + '/')) {
-    const hint = locationHintFromSession(request, cookies) || locationHintFromHeader(request)
-    return applyLocationHint(request, hint)
-  }
-
-  let token = cookies[COOKIE_NAME]
-
+  let token = parseCookies(request.headers)[ACCESS_COOKIE]
   if (!token) {
-    const authHeader = ((request.headers['authorization'] || [])[0] || {}).value || ''
-    if (authHeader.startsWith('Bearer ')) {
-      token = authHeader.slice(7)
-    }
+    // The scheme is case-insensitive (RFC 9110), as in the services (common.authz).
+    const match = /^bearer\s+(.+)$/i.exec(headerValue(request.headers, 'authorization') || '')
+    if (match) token = match[1].trim()
   }
-
   if (!token) return unauthorized()
 
-  let payload
+  let pool
   try {
-    payload = verifyJwt(token)
+    ;({ pool } = await verifyAccessToken(token))
   } catch (e) {
+    if (e instanceof KeysUnavailable) return serviceUnavailable("no keys for the " + e.message + ' pool')
     return unauthorized()
   }
-  // Only access tokens authenticate API calls. A refresh token (longer-lived)
-  // must not work as one — the backend rejects it too (deps.py), but failing
-  // here keeps it off the ALB entirely.
-  if (payload.type !== 'access') return unauthorized()
 
-  let albFqdn
-  try {
-    albFqdn = resolveRegionalOrigin(payload.location)
-  } catch (e) {
-    return serviceUnavailable(e.message)
+  const region = LOCATION_TO_REGION[pool.location]
+  const albFqdn = region && REGIONAL_ALB_FQDNS[region]
+  if (!albFqdn) {
+    return serviceUnavailable('no backend for location ' + pool.location + ' (region ' + region + ')')
   }
-
   setOrigin(request, albFqdn)
   return request
+}
+
+// For the tests (jwt-validator-lambda.test.js) only.
+exports._setFetch = (impl) => {
+  fetchImpl = impl
 }

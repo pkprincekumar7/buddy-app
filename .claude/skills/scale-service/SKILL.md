@@ -36,9 +36,8 @@ what else shares that tier. Today the tiers are:
 
 | Tier | Runtimes |
 |---|---|
-| `http` | the HTTP runtime of every service but auth |
-| `auth` | `auth` (bcrypt-bound login and register) |
-| `worker` | the workers of services that don't generate (auth, users, children, onboarding) |
+| `http` | the HTTP runtime of every service |
+| `worker` | the workers of services that don't generate (users, children, onboarding) |
 | `generating-worker` | the workers of `generating_services` (discover, grow, transform, release) |
 | `collector` | `otel-collector` |
 
@@ -83,7 +82,9 @@ Before changing sizes, check with the person whether scaling would help:
 1. **MongoDB connections:** the peak is the sum over every runtime but the collector of
    `max(max_capacity, floor(desired_count × surge% / 100)) × (mongodb_max_pool_size + 6)`. It must
    stay at or under `mongodb_connection_budget`, and the plan fails if it doesn't. Count every
-   runtime in the tier, not just one. If it doesn't fit, use a smaller `mongodb_max_pool_size`,
+   runtime in the tier, not just one. A region with an entry in `region_capacity` (same tfvars)
+   uses that entry's budget, pool size and `max_capacity` instead, since it has its own Atlas
+   cluster: check each region against its own values, and change only the region that needs it. If it doesn't fit, use a smaller `mongodb_max_pool_size`,
    a lower range elsewhere, or a larger Atlas tier plus a new budget (`docs/infra-operations.md`,
    "Growing prod past M10"). Keep the peak at or under 70% of the Atlas limit.
 2. **Fargate vCPU quota** for the account and region: Σ `min_capacity × cpu/1024` over the 18

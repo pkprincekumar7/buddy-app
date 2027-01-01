@@ -1,4 +1,4 @@
-"""JSON logs with trace and request ids, and no personal data (docs/auth-users-split.md, 15.5).
+"""JSON logs with trace and request ids, and no personal data (docs/backend-design.md, 15.5).
 
 Every line is one JSON object: `time`, `level`, `logger`, `message`, `service`, and, when
 known, `trace_id`, `span_id` (so CloudWatch jumps to the trace in X-Ray) and `request_id`.

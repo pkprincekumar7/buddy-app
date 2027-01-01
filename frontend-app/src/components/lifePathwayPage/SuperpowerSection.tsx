@@ -43,6 +43,8 @@ interface SuperpowerSectionProps {
   currentAge: number;
   journeyEndAge: number;
   reducedMotion: boolean;
+  /** The AI label (shared/AiNotice), when the content is AI-made. */
+  aiNotice?: React.ReactNode;
 }
 
 /** Superpower card + "First 10" card (stacked on phones). */
@@ -55,6 +57,7 @@ export default function SuperpowerSection({
   currentAge,
   journeyEndAge,
   reducedMotion,
+  aiNotice,
 }: SuperpowerSectionProps) {
   return (
     <Animated.View
@@ -110,6 +113,7 @@ export default function SuperpowerSection({
         >
           {superpowerLead} {t(COPY.superpowerTail)}
         </Text>
+        {aiNotice ? <View style={{ marginTop: 8 }}>{aiNotice}</View> : null}
         {traits.length > 0 && (
           <View
             style={{

@@ -22,16 +22,17 @@ from pymongo import AsyncMongoClient
 
 from children.app.intros import ensure_child_intros
 from children.app.kids import ensure_kid_activity
+from children.app.reports import ensure_ai_reports
 from children.app.store import ensure_children
+from children.app.withdrawals import ensure_consent_withdrawals
 from common import upload_tracking
-from common.authz import Authorizer, AuthzConfig
+from common.cognito import CognitoAuthorizer, CognitoConfig
 from common.dependencies import start_dependency_probe, stop_dependency_probe
 from common.events.store import Db, ensure_outbox, ensure_tombstones
 from common.index_builds import Outcome, prepare_database, stop_index_build
 from common.internal_client import (
     InternalClient,
     ServiceTokenVerifier,
-    authz_fill,
     public_keys_from_env,
 )
 from common.limiter import RateLimits
@@ -54,7 +55,7 @@ class ChildrenSettings(ServiceSettings):
 class Runtime:
     settings: ChildrenSettings
     client: AsyncMongoClient[dict[str, Any]]
-    authorizer: Authorizer
+    authorizer: CognitoAuthorizer
     verifier: ServiceTokenVerifier
     internal: InternalClient
     limits: RateLimits
@@ -90,9 +91,7 @@ class Runtime:
         return cls(
             settings=settings,
             client=settings.mongo_client(),
-            authorizer=Authorizer(
-                AuthzConfig.from_env(environ), cache=cache, fill=authz_fill(internal)
-            ),
+            authorizer=CognitoAuthorizer(CognitoConfig.from_env(environ)),
             verifier=ServiceTokenVerifier(
                 SERVICE, public_keys_from_env(environ.get("INTERNAL_PUBLIC_KEYS", ""))
             ),
@@ -123,6 +122,8 @@ class Runtime:
             await ensure_children(db)
             await ensure_kid_activity(db)
             await ensure_child_intros(db)
+            await ensure_ai_reports(db)
+            await ensure_consent_withdrawals(db)
             await upload_tracking.ensure_pending_uploads(db)
             await ensure_outbox(db)
             await ensure_tombstones(db)

@@ -159,8 +159,7 @@ jobs:
       # The checked JSON array, not the typed text (TF-01).
       TF_VAR_backend_regions: ${{ needs.validate.outputs.regions }}
       # Resolved per GitHub environment, so dev/sbx/stg/prod each use their own values:
-      # vars.* = environment variables (non-sensitive names, IDs, ARNs, public
-      # keys), secrets.* = environment secrets (credentials only). See docs/ci-cd.md.
+      # vars.* = environment variables (non-sensitive names, IDs, ARNs), secrets.* = environment secrets (credentials only). See docs/ci-cd.md.
       TF_VAR_app_name:                      ${{ vars.APP_NAME }}
       TF_VAR_repository:                    ${{ github.repository }}
       TF_VAR_domain_name:                   ${{ vars.DOMAIN_NAME }}
@@ -172,7 +171,6 @@ jobs:
       TF_VAR_acm_certificate_arn_us_east_1: ${{ fromJSON(vars.ACM_CERTIFICATE_ARNS || '{}')['us-east-1'] }}
       TF_VAR_spa_bucket_name:          ${{ vars.SPA_BUCKET_NAME }}
       TF_VAR_assets_bucket_name:       ${{ vars.ASSETS_BUCKET_NAME }}
-      TF_VAR_jwt_public_keys:          ${{ vars.JWT_PUBLIC_KEYS }}
       # No secrets here (SEC-06): a job-level value reaches every step,
       # third-party actions included. TF_VAR_origin_verify_secret(_next) are
       # set on the two plan steps only; apply reads them from the saved plan.
@@ -204,7 +202,6 @@ jobs:
           ACM_CERTIFICATE_ARN_US_EAST_1: ${{ fromJSON(vars.ACM_CERTIFICATE_ARNS || '{}')['us-east-1'] }}
           SPA_BUCKET_NAME:               ${{ vars.SPA_BUCKET_NAME }}
           ASSETS_BUCKET_NAME:            ${{ vars.ASSETS_BUCKET_NAME }}
-          JWT_PUBLIC_KEYS:               ${{ vars.JWT_PUBLIC_KEYS }}
           GLOBAL_LOGGING_BUCKET_NAME:    ${{ vars.GLOBAL_LOGGING_BUCKET_NAME }}
           ORIGIN_VERIFY_SECRET:          ${{ secrets.ORIGIN_VERIFY_SECRET }}
           ENVIRONMENT: ${{ inputs.environment }}
@@ -222,7 +219,6 @@ jobs:
           # The UPLOADS_BUCKET_NAMES variable is checked per region in the
           # "Resolve uploads bucket names" step below, since which entries are
           # required depends on inputs.backend_regions.
-          [[ -z "$JWT_PUBLIC_KEYS"               ]] && missing+=("JWT_PUBLIC_KEYS (variable)")
           [[ -z "$ORIGIN_VERIFY_SECRET"          ]] && missing+=("ORIGIN_VERIFY_SECRET")
           # GLOBAL_LOGGING_BUCKET_NAME required on prod (CloudTrail us-east-1 + WAF logging)
           if [[ "${ENVIRONMENT}" == "prod" && -z "$GLOBAL_LOGGING_BUCKET_NAME" ]]; then

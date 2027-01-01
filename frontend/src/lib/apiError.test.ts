@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/errors';
-import { httpErrorMessage } from './apiError';
+import { authErrorMessage, httpErrorMessage } from './apiError';
 
 // The message a failed call shows (lib/apiError.ts), in its order: a blocked country,
 // then the code, the status, the service's own words, a plain detail, the fallback.
@@ -63,9 +63,42 @@ describe('httpErrorMessage', () => {
     expect(httpErrorMessage(err(400, 'Bad thing'), { fallback: 'x' })).toBe('Bad thing');
   });
 
+  it("a body that was not the API's gets the fallback, not its status line", () => {
+    // A CloudFront or load balancer HTML page: services.ts gives it as `<status> <text>`.
+    expect(httpErrorMessage(err(502, '502 Bad Gateway'), { fallback: 'x' })).toBe('x');
+    expect(httpErrorMessage(err(503, '503'), { fallback: 'x' })).toBe('x');
+  });
+
+  it("no answer at all says so, not the browser's words", () => {
+    expect(httpErrorMessage(new TypeError('Failed to fetch'), { fallback: 'x' })).toBe(
+      "We couldn't reach Superpower. Check your connection and try again.",
+    );
+  });
+
   it("an error that isn't the API's shows its own message, or the fallback", () => {
-    expect(httpErrorMessage(new Error('Failed to fetch'))).toBe('Failed to fetch');
+    expect(httpErrorMessage(new Error('Pick a smaller photo'))).toBe('Pick a smaller photo');
     expect(httpErrorMessage(null, { fallback: 'Nope' })).toBe('Nope');
     expect(httpErrorMessage(undefined)).toBe('Something went wrong.');
+  });
+});
+
+describe('authErrorMessage', () => {
+  it.each([
+    ['account_not_linked', "isn't set up for Superpower"],
+    ['location_not_served', "couldn't reach your account's region"],
+    ['refresh_unavailable', "couldn't reach the sign-in service"],
+  ])('%s: a sentence, not the response', (code, text) => {
+    const message = authErrorMessage(err(403, { code, msg: 'raw' }));
+    expect(message).toContain(text);
+    expect(message).not.toContain(code);
+  });
+
+  it('a server error: try again later; no answer: check the connection', () => {
+    expect(authErrorMessage(err(502, 'Bad Gateway'))).toBe(
+      'Service temporarily unavailable. Please try again later.',
+    );
+    expect(authErrorMessage(new TypeError('Failed to fetch'))).toBe(
+      "We couldn't reach Superpower. Check your connection and try again.",
+    );
   });
 });

@@ -14,10 +14,8 @@ endpoint is in docs/api.md:
 - `GET /internal/children/{id}`: the circles' read-through for their child_access copy.
 
 **Ownership (12.3):** a parent's queries filter by their own `{location, user_id}`, so
-someone else's child is simply not found (`404 child_not_found`). Only parents create or
-change children (`403 parents_only` for admins, as today); an admin with
-`children:read:any` may read, passing the owner's `?location=` (and `?user_id=` for the
-list), and each such read is audited.
+someone else's child is simply not found (`404 child_not_found`). Every caller is a parent
+(Cognito's tokens, docs/cognito-auth-plan.md 4.10): there are no admin reads.
 
 **Events:** every write that changes what the circles copy (name, age, gender, progress,
 deletion) publishes **one** `child.changed` with the full snapshot, in the same
@@ -39,7 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from pymongo.asynchronous.client_session import AsyncClientSession
 
-from children.app import intros, kids
+from children.app import intros, kids, reports, withdrawals
 from children.app.intros import CHILD_INTROS, IntroKey
 from children.app.kids import KID_ACTIVITY
 from children.app.runtime import SERVICE, Runtime
@@ -59,8 +57,9 @@ from children.app.store import (
 )
 from common import upload_tracking
 from common.audit import route_template
-from common.authz import Caller, current_caller, signed_in
+from common.authz import Caller, current_caller, onboarding_required, signed_in
 from common.events import Event, add_to_outbox, is_tombstoned, tombstone_key, write_guards
+from common.export import add_export_route
 from common.internal_client import (
     STATUS_ANSWER,
     InternalUnavailable,
@@ -73,8 +72,6 @@ from common.telemetry import current_traceparent
 from common.uploads import UploadError
 
 LOCATION_PATTERN = r"^[a-z0-9_-]{1,16}$"
-UUID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-READ_ANY = "children:read:any"
 # Every circle reads children through (7.5); connect joins when it's built.
 INTERNAL_CALLERS = ("onboarding", "discover", "grow", "transform", "release")
 
@@ -184,16 +181,7 @@ def _not_found() -> HTTPException:
     return _error(404, "child_not_found", "No such child.")
 
 
-def _parents_only(caller: Caller) -> None:
-    if caller.role != "parent":
-        raise _error(403, "parents_only", "Only parents can add or change children.")
-
-
 ChildId = Annotated[str, Path(pattern=CHILD_ID_PATTERN, description="The child's id")]
-LocationQuery = Annotated[
-    str | None,
-    Query(pattern=LOCATION_PATTERN, description="The owner's location (admins only)"),
-]
 
 
 async def _owned(runtime: Runtime, caller: Caller, child_id: str) -> dict[str, Any]:
@@ -377,33 +365,18 @@ _SORTS: dict[str, tuple[str, int]] = {
 @router.get(
     "",
     dependencies=[Depends(per_user("60/minute"))],
-    description="Your children with their progress, for Home: one query. An admin with "
-    "`children:read:any` passes the parent's `?user_id=` and `?location=` (audited).",
+    description="Your children with their progress, for Home: one query.",
 )
 async def list_children(
-    request: Request,
     runtime: Ready,
     caller: SignedIn,
     sort: Annotated[Literal["created_at", "-created_at", "name", "-name"], Query()] = "-created_at",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    user_id: Annotated[str | None, Query(pattern=UUID_PATTERN)] = None,
-    location: LocationQuery = None,
 ) -> list[Child]:
-    owner, zone = caller.user_id, caller.location
-    if user_id is not None:
-        if not caller.has(READ_ANY):
-            runtime.authorizer.record(
-                request, caller, READ_ANY, user_id, privileged=True, status=403
-            )
-            raise _error(403, "forbidden", "Only admins may list another parent's children.")
-        if location is None:
-            raise _error(422, "location_required", "Pass ?location= (the owner's location)")
-        runtime.authorizer.record(request, caller, READ_ANY, user_id, privileged=True)
-        owner, zone = user_id, location
     field, direction = _SORTS[sort]
     docs = (
         await runtime.db[CHILDREN]
-        .find({"location": zone, "user_id": owner, "is_deleted": False})
+        .find({"location": caller.location, "user_id": caller.user_id, "is_deleted": False})
         .sort(field, direction)
         .limit(limit)
         .to_list(None)
@@ -415,16 +388,16 @@ async def list_children(
     "",
     status_code=201,
     dependencies=[Depends(per_user("20/minute"))],
-    description="Add a child (parents only; at most 10). Unknown fields are refused: "
+    description="Add a child (at most 10). Unknown fields are refused: "
     "answers, personality and progress belong to other services.",
 )
 async def create_child(body: ChildIn, runtime: Ready, caller: SignedIn) -> Child:
-    _parents_only(caller)
     children = runtime.db[CHILDREN]
     live = {"location": caller.location, "user_id": caller.user_id, "is_deleted": False}
     doc = new_child(
-        str(uuid.uuid4()), caller.user_id, caller.location, body.model_dump(), datetime.now(UTC)
-    )
+        str(uuid.uuid4()), caller.user_id, caller.location, body.model_dump(),
+        datetime.now(UTC), caller.iat_ms,
+    )  # fmt: skip
 
     async def write(session: AsyncClientSession) -> None:
         # Behind the user's guard: a deletion in flight and this create conflict (review),
@@ -435,6 +408,11 @@ async def create_child(body: ChildIn, runtime: Ready, caller: SignedIn) -> Child
         # Not for an account being deleted: the user's tombstone.
         if await is_tombstoned(runtime.db, user_stone, session, location=caller.location):
             raise _error(409, "account_deleting", "This account is being deleted.")
+        # A token from before a consent withdrawal still claims `onboarded` (withdrawals.py).
+        if await withdrawals.refuses(
+            runtime.db, caller.user_id, caller.location, caller.iat_ms, session
+        ):
+            raise onboarding_required()
         if await children.count_documents(live, session=session) >= MAX_CHILDREN:
             raise _error(422, "child_limit", f"A parent can have at most {MAX_CHILDREN} children.")
         await children.insert_one(doc, session=session)
@@ -447,26 +425,10 @@ async def create_child(body: ChildIn, runtime: Ready, caller: SignedIn) -> Child
 @router.get(
     "/{id}",
     dependencies=[Depends(per_user("60/minute"))],
-    description="One child. An admin with `children:read:any` passes the owner's "
-    "`?location=` (audited).",
+    description="One child.",
 )
-async def get_child(
-    request: Request, id: ChildId, runtime: Ready, caller: SignedIn, location: LocationQuery = None
-) -> Child:
-    if not caller.has(READ_ANY):
-        return await _view(runtime, await _owned(runtime, caller, id))
-    # Audited whether it's allowed or refused (review): a probe for ids leaves a trace too.
-    if location is None:
-        runtime.authorizer.record(request, caller, READ_ANY, None, privileged=True, status=422)
-        raise _error(422, "location_required", "Pass ?location= (the owner's location)")
-    doc = await runtime.db[CHILDREN].find_one(
-        {"_id": id, "location": location, "is_deleted": False}
-    )
-    if doc is None:
-        runtime.authorizer.record(request, caller, READ_ANY, None, privileged=True, status=404)
-        raise _not_found()
-    runtime.authorizer.record(request, caller, READ_ANY, doc["user_id"], privileged=True)
-    return await _view(runtime, doc)
+async def get_child(id: ChildId, runtime: Ready, caller: SignedIn) -> Child:
+    return await _view(runtime, await _owned(runtime, caller, id))
 
 
 PATCH_ATTEMPTS = 3
@@ -487,11 +449,10 @@ def _upload_error(exc: UploadError) -> HTTPException:
 @router.patch(
     "/{id}",
     dependencies=[Depends(per_user("30/minute"))],
-    description="Change a child's profile (parents only). `null` clears an optional field; "
+    description="Change a child's profile. `null` clears an optional field; "
     "an `avatar_key` from avatar/presign must be this child's uploaded photo, ≤ 5 MB.",
 )
 async def update_child(id: ChildId, body: ChildPatch, runtime: Ready, caller: SignedIn) -> Child:
-    _parents_only(caller)
     before = await _owned(runtime, caller, id)
     requested: dict[str, Any] = {name: getattr(body, name) for name in body.model_fields_set}
     if requested.get("avatar_key"):
@@ -568,10 +529,9 @@ async def update_child(id: ChildId, body: ChildPatch, runtime: Ready, caller: Si
     status_code=204,
     response_model=None,
     dependencies=[Depends(per_user("10/minute"))],
-    description="Delete a child (parents only): hidden everywhere at once, purged after 30 days.",
+    description="Delete a child: hidden everywhere at once, purged after 30 days.",
 )
 async def delete_child(id: ChildId, runtime: Ready, caller: SignedIn) -> Response:
-    _parents_only(caller)
     before = await _owned(runtime, caller, id)
     now = datetime.now(UTC)
 
@@ -601,14 +561,13 @@ async def delete_child(id: ChildId, runtime: Ready, caller: SignedIn) -> Respons
 @router.post(
     "/{id}/avatar/presign",
     dependencies=[Depends(per_user("20/minute"))],
-    description="A 5-minute form upload of the child's photo straight to S3 (parents only): "
+    description="A 5-minute form upload of the child's photo straight to S3: "
     "POST `upload_fields`, then the file as `file`, to `upload_url`; S3 refuses another "
     "key or type, or over 5 MB. Then PATCH the child with the returned `avatar_key`.",
 )
 async def presign_avatar(
     id: ChildId, body: PresignIn, runtime: Ready, caller: SignedIn
 ) -> PresignOut:
-    _parents_only(caller)
     child = await _owned(runtime, caller, id)
     if runtime.uploads is None:
         raise _error(503, "uploads_not_configured", "Photo uploads aren't configured.")
@@ -657,11 +616,10 @@ async def _release_done(runtime: Runtime, doc: Mapping[str, Any]) -> bool:
 @router.post(
     "/{id}/connect/visit",
     dependencies=[Depends(per_user("30/minute"))],
-    description="Record that the parent opened Connect (parents only): sets "
+    description="Record that the parent opened Connect: sets "
     "`progress.connect` once. Locked until Release is done (release is asked first).",
 )
 async def connect_visit(id: ChildId, runtime: Ready, caller: SignedIn) -> ProgressOut:
-    _parents_only(caller)
     before = await _owned(runtime, caller, id)
     if before["progress"]["connect"]:
         return ProgressOut(progress=Progress(**before["progress"]))
@@ -832,11 +790,10 @@ async def _kid_doc(
 @router.get(
     "/{id}/kids",
     dependencies=[Depends(per_user("60/minute"))],
-    description="What the child has done in child view (parents only): stars, Discover's "
+    description="What the child has done in child view: stars, Discover's "
     "flipped powers and best times, and the last 62 days' moods. `?date=` is the child's day.",
 )
 async def kid_activity(id: ChildId, day: ChildDay, runtime: Ready, caller: SignedIn) -> KidActivity:
-    _parents_only(caller)
     child = await _owned(runtime, caller, id)
     return _kid_view(await _kid_doc(runtime, child), _child_day(day, datetime.now(UTC)))
 
@@ -844,8 +801,8 @@ async def kid_activity(id: ChildId, day: ChildDay, runtime: Ready, caller: Signe
 @router.post(
     "/{id}/kids/events",
     dependencies=[Depends(per_user("120/minute"))],
-    description="One thing the child did in child view (parents only; the child uses the "
-    "parent's session). The server gives the stars, each once. Refused with `circle_locked` "
+    description="One thing the child did in child view (the child uses the parent's "
+    "session). The server gives the stars, each once. Refused with `circle_locked` "
     "while the action's circle isn't open in child view: Discover once the chat is done, "
     "each other once the one before is done there (`circles_done`). Grow's worlds and "
     "Transform's quests aren't sent here: grow and transform publish them (`grow.world_played`, "
@@ -858,7 +815,6 @@ async def kid_event(
     caller: SignedIn,
     body: Annotated[KidEvent, Body()],
 ) -> KidActivity:
-    _parents_only(caller)
     child = await _owned(runtime, caller, id)
     now = datetime.now(UTC)
     today = _child_day(day, now)
@@ -957,11 +913,10 @@ async def _intros_doc(
 @router.get(
     "/{id}/intros",
     dependencies=[Depends(per_user("60/minute"))],
-    description="Which of the child's intros have played (parents only; child view uses "
-    "the parent's session): each plays once per child, on any device.",
+    description="Which of the child's intros have played (child view uses the parent's "
+    "session): each plays once per child, on any device.",
 )
 async def child_intros(id: ChildId, runtime: Ready, caller: SignedIn) -> Intros:
-    _parents_only(caller)
     child = await _owned(runtime, caller, id)
     return Intros(seen=intros.seen(await _intros_doc(runtime, child)))
 
@@ -970,10 +925,9 @@ async def child_intros(id: ChildId, runtime: Ready, caller: SignedIn) -> Intros:
     "/{id}/intros/{key}",
     dependencies=[Depends(per_user("60/minute"))],
     description="Record that one of the child's intros is done: played to the end, or "
-    "skipped (parents only). Marking one already done changes nothing.",
+    "skipped. Marking one already done changes nothing.",
 )
 async def mark_intro(id: ChildId, key: IntroKeyPath, runtime: Ready, caller: SignedIn) -> Intros:
-    _parents_only(caller)
     child = await _owned(runtime, caller, id)
     db = runtime.db
     now = datetime.now(UTC)
@@ -1005,6 +959,66 @@ async def mark_intro(id: ChildId, key: IntroKeyPath, runtime: Ready, caller: Sig
 
     await _transaction(runtime, write)
     return Intros(seen=intros.seen(result["doc"]))
+
+
+class AiReportIn(BaseModel):
+    """`POST /children/{id}/ai-reports`: AI content the parent flags (docs/compliance.md C-22).
+    Where it was and why, never a copy of the text (children/app/reports.py)."""
+
+    model_config = _Strict
+    section: reports.Section = Field(description="Where the content was shown")
+    reason: reports.Reason
+    area_id: str | None = Field(
+        default=None, max_length=reports.REF_MAX, description="The growth area, if any"
+    )
+    item: str | None = Field(
+        default=None,
+        max_length=reports.REF_MAX,
+        description="Which item in the section (an observation's id, a milestone's number)",
+    )
+
+
+class AiReportOut(BaseModel):
+    id: str
+
+
+@router.post(
+    "/{id}/ai-reports",
+    status_code=201,
+    dependencies=[Depends(per_user("20/hour"))],
+    description="Report AI-generated content about the child as offensive, harmful or wrong "
+    "(Google Play's AI-generated content policy): the operator reviews reports to change the "
+    "prompts and filters. Stored with the child and deleted with them.",
+)
+async def report_ai_content(
+    id: ChildId, body: AiReportIn, runtime: Ready, caller: SignedIn
+) -> AiReportOut:
+    child = await _owned(runtime, caller, id)
+    db = runtime.db
+    doc = reports.new_report(
+        child, body.section, body.reason, body.area_id, body.item, datetime.now(UTC)
+    )
+
+    async def write(session: AsyncClientSession) -> None:
+        # Not for a child or account being deleted, as mark_intro: behind their guards.
+        stones = [tombstone_key("user", child["user_id"]), tombstone_key("child", id)]
+        await write_guards(db, stones, location=child["location"], session=session)
+        if await is_tombstoned(db, stones, session, location=child["location"]):
+            raise _not_found()
+        live = await db[CHILDREN].find_one(
+            {"_id": id, "location": child["location"], "is_deleted": False}, session=session
+        )
+        if live is None:
+            raise _not_found()
+        await db[reports.AI_REPORTS].insert_one(doc, session=session)
+
+    await _transaction(runtime, write)
+    _logger.info(
+        "ai_report id=%s",
+        doc["_id"],
+        extra={"circle": doc["circle"], "section": doc["section"], "reason": doc["reason"]},
+    )
+    return AiReportOut(id=doc["_id"])
 
 
 app.include_router(health_router)
@@ -1052,6 +1066,18 @@ async def internal_child(
         progress=Progress(**{flag: bool(doc["progress"].get(flag)) for flag in PROGRESS_FLAGS}),
         version=doc["version"],
     )
+
+
+def _photos_of(collection: str, doc: Mapping[str, Any]) -> list[str]:
+    """A child's avatar, for the export's download links."""
+    key = doc.get("avatar_key") if collection == CHILDREN else None
+    return [key] if key else []
+
+
+add_export_route(
+    internal_router, service=SERVICE, collections=(CHILDREN, KID_ACTIVITY, CHILD_INTROS, reports.AI_REPORTS, withdrawals.CONSENT_WITHDRAWALS),
+    ready=runtime_ready, files_of=_photos_of,
+)  # fmt: skip
 
 
 internal_app.include_router(internal_router)

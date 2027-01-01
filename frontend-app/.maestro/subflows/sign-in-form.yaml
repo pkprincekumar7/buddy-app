@@ -1,0 +1,24 @@
+# Fills in Login's dev-only password form (the test build's LOCAL_SIGNIN=1, .env.e2e) and sends
+# it: COUNTRY in the picker (a fresh install remembers none), parent@example.test and PASSWORD.
+# The caller waits for what comes next: the next screen (sign-in.yaml) or an error.
+appId: com.superpowerapp
+---
+- extendedWaitUntil:
+    visible:
+      id: signin-country
+    timeout: 30000
+- runFlow:
+    file: choose-country.yaml
+    env:
+      FIELD: signin-country
+      COUNTRY: ${COUNTRY}
+- tapOn:
+    id: login-email
+- inputText: parent@example.test
+- tapOn:
+    id: login-password
+- inputText: ${PASSWORD}
+# The password field's Go key submits the form (onSubmitEditing), on both platforms. Not
+# hideKeyboard and a tap on the button: on iOS hideKeyboard presses Go itself, so the form was
+# already sent and the button gone by the time of the tap.
+- pressKey: Enter

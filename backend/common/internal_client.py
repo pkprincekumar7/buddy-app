@@ -1,4 +1,4 @@
-"""Calls between services: service tokens and the Cloud Map DNS client (docs/auth-users-split.md, 13.2).
+"""Calls between services: service tokens and the Cloud Map DNS client (docs/backend-design.md, 13.2).
 
 Internal endpoints live under `/internal/*` on port 8001, which the public ALB never routes.
 Callers reach the callee's tasks directly through Cloud Map DNS
@@ -8,7 +8,7 @@ resolves through Docker's DNS instead.
 **Identity.** Every call carries a service token: a JWT signed with the caller's own Ed25519
 key, `sub` = caller, `aud` = `<callee>-internal`, valid 60 s. The callee verifies it against
 a public-key map keyed by `sub` (and by `kid` within it, so a rotation can hold two keys), so
-a token signed by grow's key with `sub = "auth"` fails. Each internal route then lists the
+a token signed by grow's key with `sub = "users"` fails. Each internal route then lists the
 callers it accepts with `allow_callers(...)`.
 
 **The client** does what a load balancer would: a random IP from the DNS answer for each
@@ -39,7 +39,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import PyJWTError
 
-from common.authz import AuthUnavailable, AuthzEntry, AuthzFill, mark_policy
+from common.authz import mark_policy
 from common.logging import request_id_var
 
 INTERNAL_PORT = 8001
@@ -409,30 +409,3 @@ class InternalClient:
 
 def _url_host(address: str) -> str:
     return f"[{address}]" if ":" in address else address
-
-
-# ── the authz fill (9.3) ───────────────────────────────────────────────────────
-
-
-def authz_fill(client: InternalClient) -> AuthzFill:
-    """The Authorizer's fill: auth's `GET /internal/authz/{user_id}`, which also refills Valkey.
-
-    404 means the account doesn't exist (None); anything else that isn't a valid 200 means
-    auth can't answer, and the request fails closed.
-    """
-
-    async def fill(user_id: str) -> AuthzEntry | None:
-        try:
-            response = await client.get("auth", f"/internal/authz/{user_id}")
-        except (InternalUnavailable, httpx.HTTPError) as exc:
-            raise AuthUnavailable(str(exc)) from exc
-        if response.status_code == 404:
-            return None
-        if response.status_code != 200:
-            raise AuthUnavailable(f"auth answered {response.status_code}")
-        try:
-            return AuthzEntry.from_dict(response.json())
-        except (ValueError, TypeError, AttributeError) as exc:
-            raise AuthUnavailable("auth's answer isn't an authz entry") from exc
-
-    return fill

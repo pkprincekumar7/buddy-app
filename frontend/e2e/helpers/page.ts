@@ -208,36 +208,6 @@ export async function spoken(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
 }
 
-/**
- * Google Identity Services without Google: the script is answered with a fake
- * `google.accounts.id` whose button calls the app's callback with a fake credential (the
- * app then calls `POST /auth/google`, which the scenario stubs).
- */
-export async function stubGoogle(page: Page, credential = 'fake-google-id-token'): Promise<void> {
-  await page.route('https://accounts.google.com/gsi/client', (route) =>
-    route.fulfill({
-      contentType: 'text/javascript',
-      body: `
-        (() => {
-          let callback = null;
-          window.google = { accounts: { id: {
-            initialize: (o) => { callback = o.callback; },
-            renderButton: (el) => {
-              const b = document.createElement('button');
-              b.type = 'button';
-              b.textContent = 'Continue with Google';
-              b.onclick = () => callback && callback({ credential: ${JSON.stringify(credential)} });
-              el.appendChild(b);
-            },
-            prompt: () => {},
-            disableAutoSelect: () => {},
-            cancel: () => {},
-          } } };
-        })();`,
-    }),
-  );
-}
-
 /** The presigned S3 form POSTs (avatars, plan photos): answered 204, or `status`. */
 export async function stubUploads(page: Page, status = 204): Promise<string[]> {
   const uploads: string[] = [];

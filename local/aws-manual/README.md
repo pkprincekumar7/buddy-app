@@ -2,7 +2,8 @@
 
 What the local stack's manual mode (`docker compose up -d`, docs/getting-started.md, "Manual
 and test modes") needs in AWS: the personal buckets below and an IAM user whose access key
-the services sign with (profile `superpower-local` in `~/.aws`).
+the services sign with (profile `superpower-local` in `~/.aws-superpower`, this project's own AWS
+folder: only it is mounted into the containers, never your main `~/.aws`).
 
 | Bucket | Region | Used by the local stack |
 |---|---|---|
@@ -29,7 +30,7 @@ link reads it with the IAM user's key. The photos' buckets, by contrast, are pri
 
 These are personal buckets, not an environment's: Terraform owns those, and its next apply
 would replace this CORS and policy. Nothing here is a secret; the access key goes in
-`~/.aws/credentials` only.
+`~/.aws-superpower/credentials` only.
 
 ## Setting it up (once, in your own AWS account)
 
@@ -60,18 +61,18 @@ Not a work account: this is a personal key for a local stack.
 4. **IAM → Users → Create user** `superpower-local-manual`, without console access; attach
    `superpower-local-manual-s3` directly. Then the user → **Security credentials → Create
    access key**, use case *Local code*; copy both values (the secret is shown once).
-5. **On this machine:** the key in `~/.aws/credentials` (mode 600), region in `~/.aws/config`,
-   both under `superpower-local`:
+5. **On this machine:** the key in `~/.aws-superpower/credentials` (mode 600, in a folder of mode
+   700 that you own), region in `~/.aws-superpower/config`, both under `superpower-local`:
 
    ```ini
-   # ~/.aws/credentials
+   # ~/.aws-superpower/credentials
    [superpower-local]
    aws_access_key_id = <access key id>
    aws_secret_access_key = <secret access key>
    ```
 
    ```ini
-   # ~/.aws/config
+   # ~/.aws-superpower/config
    [profile superpower-local]
    region = ap-south-1
    output = json
@@ -83,12 +84,13 @@ Not a work account: this is a personal key for a local stack.
 6. **Check the key:**
 
    ```bash
-   aws s3 ls s3://person-local-uploads-bucket-ap-south-1/uploads/ --profile superpower-local
+   AWS_CONFIG_FILE=~/.aws-superpower/config AWS_SHARED_CREDENTIALS_FILE=~/.aws-superpower/credentials \
+     aws s3 ls s3://person-local-uploads-bucket-ap-south-1/uploads/ --profile superpower-local
    ```
 
    An empty result, not *AccessDenied*, means the key and the policy work.
 7. **Then the manual mode:** `.env`'s `UPLOADS_BUCKET_NAME`, `ASSETS_BUCKET_NAME`,
-   `LOCAL_AWS_PROFILE=superpower-local` and `LOCAL_AWS_DIR` (your `~/.aws`); `LOCAL_S3_URL=`,
+   `LOCAL_AWS_PROFILE=superpower-local` and `LOCAL_AWS_DIR=~/.aws-superpower`; `LOCAL_S3_URL=`,
    `LOCAL_S3_PUBLIC_URL=`, `LOCAL_AWS_ACCESS_KEY_ID=` and `LOCAL_AWS_SECRET_ACCESS_KEY=` set
    empty (not commented out: unset, they default to Moto and its fake keys); the 8 Atlas URIs,
    Moto running for the events, and `docker compose up -d`.

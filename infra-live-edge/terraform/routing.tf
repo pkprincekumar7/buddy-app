@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------
 # Routing data — read from the repo-wide single source of truth,
-# shared/routing.json (country → location → AWS region → Atlas zone; see
+# shared/routing.json (country → location → AWS region; see
 # shared/README.md). The backend and both frontends get generated copies of the
 # same file (scripts/sync-routing.mjs); Terraform reads it directly, so the
 # Lambda@Edge routing and the WAF geo-block can
@@ -14,8 +14,8 @@ locals {
   # Used by the Lambda@Edge to route API calls by the token's location claim.
   # Locations not in the file (legacy cn/ru accounts) have no entry: the
   # Lambda answers 503.
-  # An environment in served_from (prod until the Atlas Global Cluster, DEC-01 A) routes
-  # every location to its one region instead.
+  # An environment in served_from (stg and prod until their other regions' Atlas
+  # clusters are made, DEC-01) routes every location to its one region instead.
   served_from = lookup(lookup(local.routing, "served_from", {}), var.environment, null)
   location_to_region = merge([
     for region, cfg in local.routing.regions : { for loc in cfg.locations : loc => coalesce(local.served_from, region) }

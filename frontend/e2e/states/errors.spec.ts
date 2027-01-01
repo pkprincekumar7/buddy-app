@@ -100,8 +100,9 @@ test.describe('a failed main request shows its error, and Try again loads the pa
   test('ALL-03 signing in: the account check', async ({ api, page }) => {
     await failThenRetry(api, page, {
       path: '/',
-      key: 'GET /auth/me',
-      error: 'Something went wrong',
+      key: 'GET /users/me',
+      // A 5xx is a sentence of the app's own, never the service's words (lib/apiError.ts).
+      error: 'Service temporarily unavailable. Please try again later.',
       retry: 'Retry',
       loaded: 'Continue Your Journey',
     });

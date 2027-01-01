@@ -1,0 +1,32 @@
+# ACC-07: Download my data fetches the export once and hands it, as a .json file, to the
+# share sheet (the system's, left open: the next flow's start clears the app).
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: Address line 1
+    timeout: 30000
+- scrollUntilVisible:
+    element: Download my data
+    direction: DOWN
+    timeout: 60000
+    centerElement: true
+- tapOn: Download my data
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: GET /users/me/export
+      FIELD: path
+      EXPECTED: '["/users/me/export"]'
+      WAIT_MS: '10000'
+- runFlow: ../../subflows/finish.yaml

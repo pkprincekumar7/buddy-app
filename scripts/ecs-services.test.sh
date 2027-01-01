@@ -480,27 +480,27 @@ tds() {  # tds FAMILY STATUS REVISION...
 }
 left() { grep -rlv DELETE_IN_PROGRESS "$FAKE/tds" | sed "s|$FAKE/tds/||" | sort | paste -sd, -; }
 rm -rf "$FAKE/tds" "$FAKE/delete-batches"
-tds superpower-auth-dev ACTIVE 3 4
-tds superpower-auth-dev INACTIVE 1 2
-tds superpower-auth-worker-dev ACTIVE $(seq 1 12)
-tds superpower-auth-sbx ACTIVE 1        # another environment
-tds other-auth-dev ACTIVE 1             # another app
+tds superpower-onboarding-dev ACTIVE 3 4
+tds superpower-onboarding-dev INACTIVE 1 2
+tds superpower-onboarding-worker-dev ACTIVE $(seq 1 12)
+tds superpower-onboarding-sbx ACTIVE 1        # another environment
+tds other-onboarding-dev ACTIVE 1             # another app
 out=$(delete_task_definitions superpower dev ap-south-1)
-check "every revision of the env's families goes, active or not" "$(left)" "other-auth-dev/1,superpower-auth-sbx/1"
+check "every revision of the env's families goes, active or not" "$(left)" "other-onboarding-dev/1,superpower-onboarding-sbx/1"
 check "it says how many" "$out" "Deleted 16 task definition revision(s) in 2 superpower-*-dev families (ap-south-1)."
 check "deletes ten at a time at most" "$(paste -sd, - < "$FAKE/delete-batches")" "4,10,2"
 check "nothing left: a no-op" "$(delete_task_definitions superpower dev ap-south-1)" "Deleted 0 task definition revision(s) in 2 superpower-*-dev families (ap-south-1)."
 
-rm -rf "$FAKE/tds"; tds superpower-auth-dev INACTIVE 1
+rm -rf "$FAKE/tds"; tds superpower-onboarding-dev INACTIVE 1
 if out=$(FAKE_DELETE_FAILS=1 delete_task_definitions superpower dev ap-south-1 2>&1); then fail "a refused delete fails"; else
-  [[ "$out" == *"could not delete task definition(s): arn:aws:ecs:ap-south-1:1:task-definition/superpower-auth-dev:1: TASK_DEFINITION_IN_USE"* ]] \
+  [[ "$out" == *"could not delete task definition(s): arn:aws:ecs:ap-south-1:1:task-definition/superpower-onboarding-dev:1: TASK_DEFINITION_IN_USE"* ]] \
     && ok "a refused delete fails, naming the revision and the reason" || fail "refused delete" "$out"
 fi
 
 # A listing that fails stops the cleanup, not reads as nothing to delete (it did, inside
 # `< <(…)`: a broken jq once printed "Deleted 0" and passed).
 for status in ACTIVE INACTIVE; do
-  rm -rf "$FAKE/tds" "$FAKE/delete-batches"; tds superpower-auth-dev ACTIVE 2; tds superpower-auth-dev INACTIVE 1
+  rm -rf "$FAKE/tds" "$FAKE/delete-batches"; tds superpower-onboarding-dev ACTIVE 2; tds superpower-onboarding-dev INACTIVE 1
   if out=$(FAKE_LIST_FAILS=$status delete_task_definitions superpower dev ap-south-1 2>&1); then
     fail "a failed $status listing fails" "$out"
   else

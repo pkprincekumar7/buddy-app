@@ -1,7 +1,7 @@
 """The shared service (named `platform` in the proposal). The plan's checks:
 - the audio is never stored or logged;
 - the APK link expires in 300 s.
-Plus parents only, the limits, the build's health, and configuration."""
+Plus the onboarding gate, the limits, the build's health, and configuration."""
 
 import asyncio
 import dataclasses
@@ -14,10 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 from shared_testkit import (
-    ADMIN,
     BUCKET,
-    JWT_PUBLIC,
-    KID,
     SHARED_PRIVATE,
     Running,
     auth_header,
@@ -170,8 +167,10 @@ def test_refusals(caplog):
         assert too_big.status_code == 413 and _code(too_big) == "audio_too_large"
         exe = await _speak(r, filename="voice.webm\x00.exe")
         assert exe.status_code == 415 and _code(exe) == "unsupported_audio_type"
-        admin = await _speak(r, user=ADMIN)
-        assert admin.status_code == 403 and _code(admin) == "parents_only"
+        early = await r.http.post(
+            SPEECH, files={"audio": ("v.webm", b"a")}, headers=auth_header(onboarded=False)
+        )
+        assert early.status_code == 403 and _code(early) == "onboarding_required"
         assert (await r.http.post(SPEECH, files={"audio": ("v.webm", b"a")})).status_code == 401
         assert r.openai.calls == []
         r.openai.error = RuntimeError("upstream timeout with secret audio inside")
@@ -223,8 +222,8 @@ def test_the_newest_apk_link_expires_in_300_seconds():
         assert query["response-content-disposition"] == [
             'attachment; filename="superpower-android.apk"'
         ]
-        admin = await r.http.get(APK, headers=auth_header(ADMIN))
-        assert admin.status_code == 403 and _code(admin) == "parents_only"
+        early = await r.http.get(APK, headers=auth_header(onboarded=False))
+        assert early.status_code == 403 and _code(early) == "onboarding_required"
 
     live(test)
 
@@ -257,7 +256,11 @@ def test_apk_refusals():
 
 def _env(**extra: str) -> dict[str, str]:
     return {
-        "JWT_PUBLIC_KEYS": json.dumps({KID: JWT_PUBLIC}),
+        "APP_ENV": "local",  # pinned: from_env also reads the process environment
+        "COGNITO_POOLS": json.dumps(
+            {"in": "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Test"}
+        ),
+        "COGNITO_CLIENT_IDS": json.dumps(["test-client"]),
         "INTERNAL_SIGNING_KID": "s1",
         "INTERNAL_SIGNING_KEY": SHARED_PRIVATE,
         **extra,
@@ -325,7 +328,7 @@ def test_the_lifespan_shares_one_runtime(fake_aws_credentials, monkeypatch, tmp_
         assert main.app.state.runtime is None
 
     asyncio.run(run())
-    monkeypatch.delenv("JWT_PUBLIC_KEYS")
+    monkeypatch.delenv("COGNITO_POOLS")
 
     async def unconfigured() -> None:
         async with main.app.router.lifespan_context(main.app):
@@ -354,8 +357,8 @@ def test_stg_and_prod_start_shared_without_a_database(monkeypatch):
     # common.serve's stg/prod check reads CONFIGURED_BY: shared has no MONGODB_URI.
     from common import serve
 
-    assert serve.configured_by("shared") == "JWT_PUBLIC_KEYS"
-    task = {"APP_ENV": "prod", "BEHIND_PROXY": "true", **_env()}
+    assert serve.configured_by("shared") == "COGNITO_POOLS"
+    task = {**_env(), "APP_ENV": "prod", "BEHIND_PROXY": "true"}
     assert serve.unsafe_http_environment(task, serve.configured_by("shared")) == []
 
 

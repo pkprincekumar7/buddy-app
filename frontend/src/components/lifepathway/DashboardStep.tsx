@@ -12,8 +12,11 @@ import type { NinetyDayPlan } from '@/hooks/useNinetyDayPlan';
 import { GOLD, GOLD_PALE, CYAN, INK, FROST, FIELD_LABEL_STYLE } from './theme';
 import { TextField, TextAreaField } from './fields';
 import { AVATAR_TYPES } from '@/api/children';
+import AiNotice from '@/components/shared/AiNotice';
 
 interface DashboardStepProps {
+  /** Where an AI report (AiNotice) is filed; no notice without it. */
+  childId?: string;
   childName: string;
   childGender: string | null;
   interest: Interest;
@@ -28,6 +31,7 @@ const activityId = (month: PlanMonth, act: PlanActivity) => month.key + act.n;
 const fieldKey = (activityId: string, fieldK: string) => `act:${activityId}:${fieldK}`;
 
 export default function DashboardStep({
+  childId,
   childName,
   childGender,
   interest,
@@ -100,6 +104,7 @@ export default function DashboardStep({
 
   return (
     <div className="px-9 py-9">
+      {childId && <AiNotice childId={childId} section="ninety_day_plan" className="mb-4" />}
       <div className="flex flex-wrap items-end justify-between gap-6">
         <div style={{ maxWidth: 560 }}>
           <div

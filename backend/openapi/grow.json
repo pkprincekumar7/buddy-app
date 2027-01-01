@@ -48,7 +48,7 @@
           "growth-areas"
         ],
         "summary": "List Areas",
-        "description": "Every growth area of the child, in the order they were started, with `generating` naming the kinds with a job running. An admin with `children:read:any` passes the owner's `?location=` (audited).",
+        "description": "Every growth area of the child, in the order they were started, with `generating` naming the kinds with a job running.",
         "operationId": "list_areas_api_v1_children__id__growth_areas_get",
         "security": [
           {
@@ -70,25 +70,6 @@
               "title": "Id"
             },
             "description": "The child's id"
-          },
-          {
-            "name": "location",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "pattern": "^[a-z0-9_-]{1,16}$"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The owner's location (admins only)",
-              "title": "Location"
-            },
-            "description": "The owner's location (admins only)"
           }
         ],
         "responses": {
@@ -1217,7 +1198,7 @@
       "APIKeyCookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "__Host-access_token"
+        "name": "__Host-access"
       },
       "HTTPBearer": {
         "type": "http",

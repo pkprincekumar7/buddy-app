@@ -1,4 +1,4 @@
-# One Dockerfile for every backend service (docs/auth-users-split.md, 15.2):
+# One Dockerfile for every backend service (docs/backend-design.md, 15.2):
 #
 #   docker build --build-arg SERVICE=<name> -f backend/Dockerfile .
 #

@@ -1,4 +1,4 @@
-"""The outbox relay and the SNS publisher (docs/auth-users-split.md, 7.3).
+"""The outbox relay and the SNS publisher (docs/backend-design.md, 7.3).
 
 The relay runs in the service's worker. It watches `outbox` with a change stream, publishes
 each new row to the service's own SNS topic and sets `published_at`. It also polls on an

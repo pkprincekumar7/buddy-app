@@ -1,0 +1,89 @@
+# Mode 2 of the local stack (docs/cognito-auth-plan.md 6.3; docs/getting-started.md, "Mode 2:
+# the real sign-in screens"): sign-in on the `local` identity environment's real Cognito
+# pools, in dev's AWS account (in, apac and me, in ap-south-1), instead of Moto's. Laid over
+# docker-compose.yml, in either of its modes:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.cognito.yml up -d --build --force-recreate
+#   docker compose -f docker-compose.yml -f docker-compose.cognito.yml \
+#     --env-file .env --env-file .env.test up -d --build --force-recreate   (the mongo container)
+#
+# --force-recreate whenever you switch into or out of this mode: every service reads the pools'
+# settings (/cognito/cognito.env) only when it starts, and compose would recreate only the
+# containers this file changes, leaving the rest on the other mode's pools (their tokens a 401).
+#
+# What changes, and only that:
+# - `local-signin` runs the edge token handler's own code (local/token-handler/server.js
+#   around infra-live-edge/functions/token-handler-lambda.js.tpl) instead of the dev-only
+#   form: /auth/signin redirects to the location's managed login, which comes back to
+#   http://localhost:5173/auth/callback (the `local` client's callback URL).
+# - `moto-setup` reads the pools' settings from the identity stack's SSM parameters
+#   (LOCAL_IDENTITY=aws, scripts/local-aws-setup.py) into /cognito/cognito.env, with no
+#   COGNITO_JWKS_URLS: every service checks tokens against the real pools' keys.
+# - `users` and `users-worker` make their Cognito and deletion ledger calls to AWS
+#   (IDENTITY_ENDPOINT_URL set but empty); their events and mail stay on Moto.
+# - `frontend`'s CSP lets a form's redirect go to the pools' managed login (form-action), as
+#   deployed: sign-out is a form POST that ends at managed login's logout. The origins are
+#   local-auth-<location>.<LOCAL_COGNITO_DOMAIN> (infra-live-identity's main.tf).
+# Only moto-setup, users and users-worker get AWS credentials: LOCAL_COGNITO_AWS_PROFILE, a profile in
+# LOCAL_COGNITO_AWS_DIR (default ~/.aws-superpower, this project's own AWS folder, mounted
+# read-only; never your main ~/.aws) that assumes the
+# superpower-local-developer role infra-live-identity makes for local (iam.tf): the local
+# pools, their ledger and their SSM parameters only, nothing of dev's. Every other service
+# keeps Moto's fake credentials. The e2e scripts refuse this mode (scripts/e2e/stack.py).
+
+x-cognito-aws: &cognito-aws
+  # Assuming the role is an STS call, which botocore would otherwise send to AWS_ENDPOINT_URL
+  # (Moto, set for every service), getting Moto's fake credentials back. The Cognito and
+  # ledger clients go to AWS's own endpoints by themselves (users.app.identity, .ledger).
+  AWS_ENDPOINT_URL_STS: https://sts.ap-south-1.amazonaws.com
+  AWS_ACCESS_KEY_ID: ""
+  AWS_SECRET_ACCESS_KEY: ""
+  AWS_PROFILE: ${LOCAL_COGNITO_AWS_PROFILE:?set LOCAL_COGNITO_AWS_PROFILE in .env (docs/getting-started.md, mode 2)}
+
+services:
+  moto-setup:
+    environment:
+      <<: *cognito-aws
+      LOCAL_IDENTITY: aws
+      APP_NAME: superpower
+    volumes:
+      # moto-setup runs as root, so the profile's home is /root.
+      - ${LOCAL_COGNITO_AWS_DIR:-${HOME}/.aws-superpower}:/root/.aws:ro
+
+  users:
+    environment:
+      <<: *cognito-aws
+      IDENTITY_ENDPOINT_URL: ""
+    volumes:
+      - ${LOCAL_COGNITO_AWS_DIR:-${HOME}/.aws-superpower}:/home/appuser/.aws:ro
+
+  users-worker:
+    environment:
+      <<: *cognito-aws
+      IDENTITY_ENDPOINT_URL: ""
+    volumes:
+      - ${LOCAL_COGNITO_AWS_DIR:-${HOME}/.aws-superpower}:/home/appuser/.aws:ro
+
+  frontend:
+    environment:
+      MANAGED_LOGIN_ORIGINS: >-
+        https://local-auth-in.${LOCAL_COGNITO_DOMAIN:?set LOCAL_COGNITO_DOMAIN in .env (docs/getting-started.md, mode 2)}
+        https://local-auth-apac.${LOCAL_COGNITO_DOMAIN}
+        https://local-auth-me.${LOCAL_COGNITO_DOMAIN}
+
+  local-signin:
+    # The frontend image's Node (frontend/Dockerfile's build stage), pinned the same way.
+    image: node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75
+    pull_policy: missing
+    user: node
+    command: ["/bin/sh", "-c", ". /cognito/cognito.env; exec node /app/server.js"]
+    environment:
+      TOKEN_HANDLER_TEMPLATE: /app/token-handler-lambda.js.tpl
+      # Where the browser has the app, and so the callback: the `local` client's URLs
+      # (infra-live-identity's local_client_port, 5173).
+      APP_ORIGIN: http://localhost:${FRONTEND_PORT:-5173}
+    volumes:
+      - ./local/token-handler/server.js:/app/server.js:ro
+      - ./infra-live-edge/functions/token-handler-lambda.js.tpl:/app/token-handler-lambda.js.tpl:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/health"]

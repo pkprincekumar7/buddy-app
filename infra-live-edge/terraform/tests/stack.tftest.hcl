@@ -16,6 +16,64 @@ mock_provider "aws" {
 
 mock_provider "time" {}
 
+# Each pool's JWKS (identity.tf), and the identity hand-off's client IDs, which must be
+# JSON (the mock's default SSM value isn't).
+mock_provider "http" {
+  mock_data "http" {
+    defaults = {
+      status_code   = 200
+      response_body = "{\"keys\":[{\"kid\":\"key-1\",\"kty\":\"RSA\",\"alg\":\"RS256\",\"use\":\"sig\",\"n\":\"AQAB\",\"e\":\"AQAB\"}]}"
+    }
+  }
+}
+
+# Which locations are live (identity.tf): every location's pool is applied, in each
+# environment a run may set.
+override_data {
+  target = data.aws_ssm_parameters_by_path.identity
+  values = { names = [
+    "/superpower/dev/identity/apac/issuer",
+    "/superpower/dev/identity/br/issuer",
+    "/superpower/dev/identity/eu/issuer",
+    "/superpower/dev/identity/in/issuer",
+    "/superpower/dev/identity/me/issuer",
+    "/superpower/dev/identity/us/issuer",
+    "/superpower/sbx/identity/apac/issuer",
+    "/superpower/sbx/identity/br/issuer",
+    "/superpower/sbx/identity/eu/issuer",
+    "/superpower/sbx/identity/in/issuer",
+    "/superpower/sbx/identity/me/issuer",
+    "/superpower/sbx/identity/us/issuer",
+    "/superpower/stg/identity/apac/issuer",
+    "/superpower/stg/identity/br/issuer",
+    "/superpower/stg/identity/eu/issuer",
+    "/superpower/stg/identity/in/issuer",
+    "/superpower/stg/identity/me/issuer",
+    "/superpower/stg/identity/us/issuer",
+    "/superpower/prod/identity/apac/issuer",
+    "/superpower/prod/identity/br/issuer",
+    "/superpower/prod/identity/eu/issuer",
+    "/superpower/prod/identity/in/issuer",
+    "/superpower/prod/identity/me/issuer",
+    "/superpower/prod/identity/us/issuer",
+  ] }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_client_ids
+  values = { value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}", insecure_value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}" }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_issuer
+  values = { value = "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_TEST", insecure_value = "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_TEST" }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_domain
+  values = { value = "stg-auth-test.example.com", insecure_value = "stg-auth-test.example.com" }
+}
+
 variables {
   app_name                      = "superpower"
   environment                   = "stg"
@@ -27,7 +85,6 @@ variables {
   spa_bucket_name               = "superpower-stg-spa"
   assets_bucket_name            = "superpower-stg-assets"
   uploads_bucket_names          = { "ap-south-1" = "superpower-stg-uploads-ap-south-1" }
-  jwt_public_keys               = { "key-v1" = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkq\n-----END PUBLIC KEY-----\n" }
   origin_verify_secret          = "current-secret"
   ops_email                     = "ops@example.com"
   backend_regions               = ["ap-south-1"]
@@ -99,8 +156,9 @@ run "ssm_outputs" {
   }
 }
 
-# The validator can't be deleted until CloudFront has removed its edge replicas: the
-# sleep waits on destroy only. Its depends_on (the function) has no attribute to assert.
+# Neither Lambda@Edge function can be deleted until CloudFront has removed its edge
+# replicas: the sleep waits on destroy only. Its depends_on (both functions) has no
+# attribute to assert.
 run "lambda_edge_replica_wait" {
   command = apply
 
@@ -257,11 +315,16 @@ run "waf_rules" {
   command = apply
 
   assert {
+    condition     = one([for r in aws_wafv2_web_acl.frontend[0].rule : r if r.name == "AuthRateLimitPerIP"]).statement[0].rate_based_statement[0].limit == 300 && one([for r in aws_wafv2_web_acl.frontend[0].rule : r if r.name == "AuthRateLimitPerIP"]).statement[0].rate_based_statement[0].scope_down_statement[0].byte_match_statement[0].search_string == "/auth/" && length(one([for r in aws_wafv2_web_acl.frontend[0].rule : r if r.name == "AuthRateLimitPerIP"]).action[0].block) == 1
+    error_message = "The token handler's paths have their own per-IP limit, 300 in 5 minutes, which blocks."
+  }
+
+  assert {
     condition     = length(aws_wafv2_web_acl.frontend[0].default_action[0].allow) == 1 && aws_wafv2_web_acl.frontend[0].scope == "CLOUDFRONT"
     error_message = "A CloudFront web ACL that allows what no rule blocks."
   }
   assert {
-    condition     = toset([for r in aws_wafv2_web_acl.frontend[0].rule : r.name]) == toset(["GeoBlockUnservedCountries", "AWSManagedRulesCommonRuleSet", "BodySizeLimit", "AWSManagedRulesKnownBadInputsRuleSet", "AWSManagedRulesAmazonIpReputationList", "RateLimitPerIP"])
+    condition     = toset([for r in aws_wafv2_web_acl.frontend[0].rule : r.name]) == toset(["GeoBlockUnservedCountries", "AWSManagedRulesCommonRuleSet", "BodySizeLimit", "AWSManagedRulesKnownBadInputsRuleSet", "AWSManagedRulesAmazonIpReputationList", "RateLimitPerIP", "AuthRateLimitPerIP"])
     error_message = "The six rules are all present (geo block, CRS, body size, bad inputs, IP reputation, rate limit)."
   }
   assert {
@@ -280,6 +343,29 @@ run "waf_rules" {
 
 run "jwt_validator" {
   command = apply
+
+  # Phase 2b (docs/cognito-auth-plan.md 5.2): every pool of the environment, in its own
+  # region whatever served_from says, with its app clients and its keys.
+  assert {
+    condition     = keys(local.identity_jwt_pools) == ["apac", "br", "eu", "in", "me", "us"] && local.identity_pool_regions == { apac = "ap-south-1", br = "us-east-1", eu = "eu-west-1", in = "ap-south-1", me = "ap-south-1", us = "us-east-1" }
+    error_message = "The validator knows every location's pool, each in its own region."
+  }
+  assert {
+    condition     = jsonencode(local.identity_jwt_pools["eu"]) == jsonencode({ issuer = "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_TEST", client_ids = ["mobileclient", "webclient"], keys = [{ kid = "key-1", kty = "RSA", n = "AQAB", e = "AQAB", alg = "RS256", use = "sig" }] })
+    error_message = "Each pool brings its issuer, both app clients and its JWKS keys."
+  }
+  assert {
+    condition     = data.http.identity_jwks["eu"].url == "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_TEST/.well-known/jwks.json"
+    error_message = "The keys are read from the pool's own JWKS."
+  }
+  assert {
+    condition     = local.app_origin == "https://superpower-stg.example.com"
+    error_message = "The one Origin allowed to write is the app's."
+  }
+  assert {
+    condition     = aws_lambda_function.jwt_validator.memory_size == 128 && aws_lambda_function.jwt_validator.timeout == 5
+    error_message = "The validator's size and timeout."
+  }
 
   assert {
     condition     = aws_lambda_function.jwt_validator.publish && aws_lambda_function.jwt_validator.runtime == "nodejs22.x"
@@ -319,6 +405,54 @@ run "assets_bucket_and_the_validator_role" {
   assert {
     condition     = toset(jsondecode(aws_iam_role.jwt_validator_lambda.assume_role_policy).Statement[0].Principal.Service) == toset(["lambda.amazonaws.com", "edgelambda.amazonaws.com"]) && length(jsondecode(aws_iam_role.jwt_validator_lambda.assume_role_policy).Statement) == 1
     error_message = "Only Lambda and Lambda@Edge assume the validator's role."
+  }
+}
+
+# The web app's token handler (docs/cognito-auth-plan.md 5.1) on /auth/*.
+run "token_handler" {
+  command = apply
+
+  assert {
+    condition     = aws_lambda_function.token_handler.function_name == "superpower-stg-token-handler" && aws_lambda_function.token_handler.publish && aws_lambda_function.token_handler.runtime == "nodejs22.x" && aws_lambda_function.token_handler.timeout == 10
+    error_message = "A published Node function with an origin-request timeout long enough for a cold start."
+  }
+  assert {
+    condition     = keys(local.identity_web_pools) == ["apac", "br", "eu", "in", "me", "us"] && local.identity_web_pools["br"] == { domain = "stg-auth-test.example.com", region = "us-east-1", client_id = "webclient", secret_name = "superpower/stg/identity/br/web-client-secret" }
+    error_message = "Each location's managed login domain, pool region, web client and secret name."
+  }
+  assert {
+    condition     = toset(jsondecode(aws_iam_role.token_handler_lambda.assume_role_policy).Statement[0].Principal.Service) == toset(["lambda.amazonaws.com", "edgelambda.amazonaws.com"]) && aws_iam_role_policy_attachment.token_handler_lambda_basic.policy_arn == "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+    error_message = "Only Lambda and Lambda@Edge assume the handler's role, which writes its logs."
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role_policy.token_handler_secrets.policy).Statement) == 1 &&
+      one(jsondecode(aws_iam_role_policy.token_handler_secrets.policy).Statement).Action == "secretsmanager:GetSecretValue" &&
+      one(jsondecode(aws_iam_role_policy.token_handler_secrets.policy).Statement).Resource == [
+        for l in ["apac", "br", "eu", "in", "me", "us"] : "arn:aws:secretsmanager:us-east-1:111111111111:secret:superpower/stg/identity/${l}/web-client-secret-??????"
+      ]
+    )
+    error_message = "The handler may read only the web clients' secrets, in us-east-1."
+  }
+  assert {
+    condition     = one(one([for b in aws_cloudfront_distribution.frontend.ordered_cache_behavior : b if b.path_pattern == "/auth/*"]).lambda_function_association).event_type == "origin-request" && one(one([for b in aws_cloudfront_distribution.frontend.ordered_cache_behavior : b if b.path_pattern == "/auth/*"]).lambda_function_association).lambda_arn == aws_lambda_function.token_handler.qualified_arn
+    error_message = "/auth/* runs the token handler on origin-request."
+  }
+  assert {
+    condition     = one([for b in aws_cloudfront_distribution.frontend.ordered_cache_behavior : b if b.path_pattern == "/auth/*"]).cache_policy_id == "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" && one([for b in aws_cloudfront_distribution.frontend.ordered_cache_behavior : b if b.path_pattern == "/auth/*"]).origin_request_policy_id == "b689b0a8-53d0-40ab-baf2-68738e2966ac" && contains(one([for b in aws_cloudfront_distribution.frontend.ordered_cache_behavior : b if b.path_pattern == "/auth/*"]).allowed_methods, "POST")
+    error_message = "/auth/* has caching off, gets every viewer cookie, query string and header, and takes POST (refresh, sign-out)."
+  }
+  assert {
+    condition     = strcontains(aws_cloudfront_response_headers_policy.frontend_security.security_headers_config[0].content_security_policy[0].content_security_policy, "form-action 'self' https://stg-auth-test.example.com")
+    error_message = "The CSP lets the sign-out form's redirect reach managed login."
+  }
+  assert {
+    condition     = !strcontains(aws_cloudfront_response_headers_policy.frontend_security.security_headers_config[0].content_security_policy[0].content_security_policy, "accounts.google.com") && strcontains(aws_cloudfront_response_headers_policy.frontend_security.security_headers_config[0].content_security_policy[0].content_security_policy, "script-src 'self';")
+    error_message = "The SPA's CSP allows no third-party script: Google sign-in is on managed login, not in the page."
+  }
+  assert {
+    condition     = toset(aws_cloudfront_response_headers_policy.api_security.cors_config[0].access_control_allow_headers[0].items) == toset(["Authorization", "Content-Type", "X-Request-Id"])
+    error_message = "X-Client-Location is gone with the paths that had no session (5.2)."
   }
 }
 
@@ -446,26 +580,6 @@ run "uploads_bucket_names_must_cover_every_backend_region" {
   expect_failures = [var.uploads_bucket_names]
 }
 
-run "jwt_public_keys_must_not_be_empty" {
-  command = plan
-
-  variables {
-    jwt_public_keys = {}
-  }
-
-  expect_failures = [var.jwt_public_keys]
-}
-
-run "jwt_public_keys_must_be_pem" {
-  command = plan
-
-  variables {
-    jwt_public_keys = { "key-v1" = "MIIBIjANBgkq" }
-  }
-
-  expect_failures = [var.jwt_public_keys]
-}
-
 run "cloudfront_price_class_must_be_known" {
   command = plan
 
@@ -529,11 +643,11 @@ run "log_retention_sweeper" {
       aws_lambda_function.log_retention.function_name == "superpower-stg-log-retention" &&
       aws_lambda_function.log_retention.runtime == "python3.13" &&
       aws_lambda_function.log_retention.handler == "log_retention.lambda_handler" &&
-      jsondecode(aws_lambda_function.log_retention.environment[0].variables["LOG_GROUP_PREFIXES"]) == ["/aws/lambda/us-east-1.superpower-stg-jwt-validator", "/aws/lambda/cwsyn-api-health-stg-"] &&
+      jsondecode(aws_lambda_function.log_retention.environment[0].variables["LOG_GROUP_PREFIXES"]) == ["/aws/lambda/us-east-1.superpower-stg-jwt-validator", "/aws/lambda/us-east-1.superpower-stg-token-handler", "/aws/lambda/cwsyn-api-health-stg-"] &&
       aws_lambda_function.log_retention.environment[0].variables["RETENTION_DAYS"] == "30" &&
       aws_cloudwatch_log_group.log_retention.retention_in_days == 30
     )
-    error_message = "The sweeper sets log_retention_days on the validator's and the canary's log groups, and its own log has the same retention."
+    error_message = "The sweeper sets log_retention_days on both Lambda@Edge functions' and the canary's log groups, and its own log has the same retention."
   }
   assert {
     condition = (
@@ -548,6 +662,7 @@ run "log_retention_sweeper" {
     condition = (
       one([for st in jsondecode(aws_iam_role_policy.log_retention.policy).Statement : st if st.Sid == "SetRetention"]).Resource == [
         "arn:aws:logs:*:111111111111:log-group:/aws/lambda/us-east-1.superpower-stg-jwt-validator*",
+        "arn:aws:logs:*:111111111111:log-group:/aws/lambda/us-east-1.superpower-stg-token-handler*",
         "arn:aws:logs:*:111111111111:log-group:/aws/lambda/cwsyn-api-health-stg-*",
       ] &&
       one([for st in jsondecode(aws_iam_role_policy.log_retention.policy).Statement : st if st.Sid == "SetRetention"]).Action == "logs:PutRetentionPolicy"
@@ -652,4 +767,34 @@ run "log_retention_days_must_be_a_cloudwatch_value" {
   }
 
   expect_failures = [var.log_retention_days]
+}
+
+# Regions are added one at a time (docs/regions.md): only the live locations' pools are read.
+run "only_the_live_locations" {
+  command = plan
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.identity
+    values = { names = ["/superpower/stg/identity/apac/issuer", "/superpower/stg/identity/in/issuer", "/superpower/stg/identity/me/issuer", "/superpower/stg/identity/ap-south-1/deletion_ledger_bucket"] }
+  }
+
+  assert {
+    condition     = keys(local.identity_jwt_pools) == ["apac", "in", "me"] && keys(local.identity_web_pools) == ["apac", "in", "me"] && keys(data.http.identity_jwks) == ["apac", "in", "me"]
+    error_message = "Only the locations whose region's identity stack is applied are trusted and signed in to."
+  }
+  assert {
+    condition     = keys(data.aws_ssm_parameter.identity_domain) == ["apac", "in", "me"]
+    error_message = "A location that isn't live has nothing read for it, so its missing parameters fail nothing."
+  }
+}
+
+run "no_location_live" {
+  command = plan
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.identity
+    values = { names = ["/superpower/stg/identity/ap-south-1/deletion_ledger_bucket", "/superpower/dev/identity/in/issuer"] }
+  }
+
+  expect_failures = [data.aws_ssm_parameters_by_path.identity]
 }

@@ -14,13 +14,13 @@ module "alerts" {
 # ---------------------------------------------------------------------------
 # CloudWatch — log groups for ECS container logs
 # Retention is parameterised per environment: 7 days (dev/sbx), 30 days (stg),
-# 90 days (prod) via var.log_retention_days.
+# 365 days (prod, docs/compliance.md C-30) via var.log_retention_days.
 # ---------------------------------------------------------------------------
 
 # One per entry in local.services (services.tf): /ecs/<app>/<key>/<env>.
 resource "aws_cloudwatch_log_group" "service" {
   #checkov:skip=CKV_AWS_158:AWS-managed encryption is sufficient for application logs at this scale; CMK adds cost without meaningful security uplift
-  #checkov:skip=CKV_AWS_338:Retention is parameterised per environment — 7 days (dev/sbx), 30 days (stg), 90 days (prod) via var.log_retention_days
+  #checkov:skip=CKV_AWS_338:Retention is parameterised per environment — 7 days (dev/sbx), 30 days (stg), 365 days (prod, CERT-In and the DPDP Rules) via var.log_retention_days
   for_each = local.services
 
   name              = "/ecs/${var.app_name}/${each.key}/${var.environment}"
@@ -46,13 +46,13 @@ resource "aws_sns_topic_subscription" "ops_email" {
 }
 
 # ---------------------------------------------------------------------------
-# Job and event alarms — enable_all_alarms (docs/auth-users-split.md, 15.5)
+# Job and event alarms — enable_all_alarms (docs/backend-design.md, 15.5)
 #
 # Each service publishes its metrics to its own namespace, Superpower/<service>,
 # with an Environment dimension:
 #   - PendingJobCount and OldestRunningJobAgeSeconds (the 4 generating services,
 #     from one leader per region in the HTTP runtime);
-#   - OldestUnpublishedOutboxAgeSeconds (the 8 data services' relays, 0 when idle).
+#   - OldestUnpublishedOutboxAgeSeconds (the 7 data services' relays, 0 when idle).
 # ---------------------------------------------------------------------------
 
 locals {
@@ -325,9 +325,8 @@ resource "aws_cloudwatch_metric_alarm" "redis_connections" {
   }
 }
 
-# Valkey under strain (OBS-01). It holds the rate limits, the login throttle, the LLM
-# hourly limits and the authz cache, so running out of CPU or memory slows or weakens
-# all of them; an eviction means memory is already full; a lagging replica (prod) would
+# Valkey under strain (OBS-01). It holds the rate limits, the LLM hourly limits and the
+# leader locks, so running out of CPU or memory slows or weakens all of them; an eviction means memory is already full; a lagging replica (prod) would
 # lose recent writes on a failover. Each is over every node.
 locals {
   valkey_alarms = var.enable_all_alarms ? merge({
@@ -337,19 +336,19 @@ locals {
     }
     memory = {
       metric = "DatabaseMemoryUsagePercentage", stat = "Maximum", combine = "MAX", threshold = 80
-      what   = "Valkey memory is over 80% on a node — next it evicts keys (rate-limit counters, cached authz)."
+      what   = "Valkey memory is over 80% on a node — next it evicts keys (rate-limit counters, the LLM hourly limits)."
     }
     evictions = {
       metric = "Evictions", stat = "Sum", combine = "SUM", threshold = 0
-      what   = "Valkey evicted keys: its memory is full. Limits and cached authz are being lost; size the nodes up (TF-04)."
+      what   = "Valkey evicted keys: its memory is full. Limits are being lost; size the nodes up (TF-04)."
     }
     }, var.elasticache_replica_count > 0 ? {
     # Only replicas publish ReplicationLag, and which node is the replica changes after a
     # failover, so it's the largest over every node (OBS-01 fix 6). A lagging replica is
-    # what a failover would promote: counters and cached authz newer than the lag are lost.
+    # what a failover would promote: counters newer than the lag are lost.
     replication_lag = {
       metric = "ReplicationLag", stat = "Maximum", combine = "MAX", threshold = local.valkey_replication_lag_seconds
-      what   = "A Valkey replica is over ${local.valkey_replication_lag_seconds} s behind the primary: a failover now would lose that much (rate-limit counters, cached authz). Check the primary's CPU and network, and the memory alarm."
+      what   = "A Valkey replica is over ${local.valkey_replication_lag_seconds} s behind the primary: a failover now would lose that much (rate-limit counters). Check the primary's CPU and network, and the memory alarm."
     }
   } : {}) : {}
   # Seconds behind the primary, for 3 of 5 minutes; a healthy replica is well under 1 s.
@@ -475,10 +474,11 @@ resource "aws_cloudwatch_dashboard" "main" {
   dashboard_body = jsonencode({ widgets = local.dashboard_widgets })
 }
 
-# An account deletion older than 24 hours: a service hasn't confirmed it (10.3). The
-# auth-worker logs `auth.deletion.stuck` for each one every 10 minutes; this counts those
-# lines. The credentials are kept until every service confirms, so the account can't be
-# signed into meanwhile, and the deletion resumes once the stuck service catches up.
+# An account deletion older than 24 hours: a service hasn't confirmed it, or Cognito keeps
+# refusing the last step (docs/cognito-auth-plan.md 4.9). The users-worker logs
+# `users.deletion.stuck` for each one every 10 minutes; this counts those lines. The Cognito
+# user is disabled from the start and the account record is kept until every service
+# confirms, so the deletion resumes once the stuck service catches up.
 # The relay sets aside an outbox row SNS could never take (common.events.relay), so the
 # rows behind it still go; that event is lost until someone looks, so it alarms.
 resource "aws_cloudwatch_log_metric_filter" "outbox_set_aside" {
@@ -516,13 +516,13 @@ resource "aws_cloudwatch_metric_alarm" "outbox_set_aside" {
 resource "aws_cloudwatch_log_metric_filter" "deletion_stuck" {
   count = var.enable_all_alarms ? 1 : 0
 
-  name           = "${var.app_name}-auth-deletion-stuck-${var.environment}"
-  log_group_name = aws_cloudwatch_log_group.service["auth-worker"].name
-  pattern        = "\"auth.deletion.stuck\""
+  name           = "${var.app_name}-users-deletion-stuck-${var.environment}"
+  log_group_name = aws_cloudwatch_log_group.service["users-worker"].name
+  pattern        = "\"users.deletion.stuck\""
 
   metric_transformation {
     name          = "StuckDeletions"
-    namespace     = "Superpower/auth"
+    namespace     = "Superpower/users"
     value         = "1"
     default_value = "0"
   }
@@ -531,9 +531,9 @@ resource "aws_cloudwatch_log_metric_filter" "deletion_stuck" {
 resource "aws_cloudwatch_metric_alarm" "deletion_stuck" {
   count = var.enable_all_alarms ? 1 : 0
 
-  alarm_name          = "${var.app_name}-auth-deletion-stuck-${var.environment}"
-  alarm_description   = "An account deletion is older than 24 hours: a service hasn't sent user.data_deleted. The auth-worker log line names the user id and the services it's waiting for."
-  namespace           = "Superpower/auth"
+  alarm_name          = "${var.app_name}-users-deletion-stuck-${var.environment}"
+  alarm_description   = "An account deletion is older than 24 hours: a service hasn't sent user.data_deleted, or Cognito refuses the last step. The users-worker log line names the user id and what it's waiting for (the services, or cognito)."
+  namespace           = "Superpower/users"
   metric_name         = aws_cloudwatch_log_metric_filter.deletion_stuck[0].metric_transformation[0].name
   statistic           = "Sum"
   period              = 900
@@ -545,34 +545,34 @@ resource "aws_cloudwatch_metric_alarm" "deletion_stuck" {
   ok_actions          = local.alarm_actions
 }
 
-# The authz change stream skipped a change that failed MAX_CHANGE_ATTEMPTS times for a
-# reason other than Valkey being unreachable (auth.app.authz_stream). The user's cache entry
-# was deleted, so their next request reads authz from Mongo, but the failure itself needs a
-# look: the log line names the user id and the error class.
-resource "aws_cloudwatch_log_metric_filter" "authz_change_skipped" {
+# A person deleted their Cognito user with their own access token (DeleteUser; 4.7) and
+# `GET /users/me` couldn't start the account deletion (Cognito or the deletion ledger didn't
+# answer). The app retries while its token lasts, about 5 minutes; after that nothing does,
+# so every such line alarms: start it with users.delete (docs/infra-operations.md).
+resource "aws_cloudwatch_log_metric_filter" "deletion_not_started" {
   count = var.enable_all_alarms ? 1 : 0
 
-  name           = "${var.app_name}-auth-authz-change-skipped-${var.environment}"
-  log_group_name = aws_cloudwatch_log_group.service["auth-worker"].name
-  pattern        = "\"authz.stream.change_skipped\""
+  name           = "${var.app_name}-users-deletion-not-started-${var.environment}"
+  log_group_name = aws_cloudwatch_log_group.service["users"].name
+  pattern        = "\"users.deletion.not_started\""
 
   metric_transformation {
-    name          = "AuthzChangesSkipped"
-    namespace     = "Superpower/auth"
+    name          = "DeletionsNotStarted"
+    namespace     = "Superpower/users"
     value         = "1"
     default_value = "0"
   }
 }
 
-resource "aws_cloudwatch_metric_alarm" "authz_change_skipped" {
+resource "aws_cloudwatch_metric_alarm" "deletion_not_started" {
   count = var.enable_all_alarms ? 1 : 0
 
-  alarm_name          = "${var.app_name}-auth-authz-change-skipped-${var.environment}"
-  alarm_description   = "The authz change stream skipped a change it couldn't apply after 3 tries (not a Valkey outage). The auth-worker log line names the user id and the error; their cache entry was dropped, so authz is read from Mongo meanwhile."
-  namespace           = "Superpower/auth"
-  metric_name         = aws_cloudwatch_log_metric_filter.authz_change_skipped[0].metric_transformation[0].name
+  alarm_name          = "${var.app_name}-users-deletion-not-started-${var.environment}"
+  alarm_description   = "A user deleted in Cognito still has their account: GET /users/me couldn't start its deletion. The users log line names the user id and location; if no deletion follows, run users.delete for it."
+  namespace           = "Superpower/users"
+  metric_name         = aws_cloudwatch_log_metric_filter.deletion_not_started[0].metric_transformation[0].name
   statistic           = "Sum"
-  period              = 900
+  period              = 300
   evaluation_periods  = 1
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
@@ -754,9 +754,8 @@ resource "aws_cloudwatch_metric_alarm" "no_tasks" {
   }
 }
 
-# APP-04: a runtime that can't reach Valkey falls back to counting its rate limits,
-# login throttle and LLM limit per task (as many times looser as there are tasks) and
-# asks auth for every authz check. Each fallback logs a line with a top-level
+# APP-04: a runtime that can't reach Valkey falls back to counting its rate limits and
+# LLM limit per task (as many times looser as there are tasks). Each fallback logs a line with a top-level
 # valkey_degraded field (common.valkey.degraded); every runtime but the collector
 # counts them into one metric, in every environment.
 locals {
@@ -784,7 +783,7 @@ resource "aws_cloudwatch_metric_alarm" "valkey_degraded" {
   count = var.enable_all_alarms ? 1 : 0
 
   alarm_name          = "${var.app_name}-valkey-degraded-${var.environment}"
-  alarm_description   = "Runtimes can't reach Valkey for 10 minutes: rate limits, the login throttle and the LLM hourly limit are counted per task (looser by the number of tasks) and authz checks go to auth. Check the Valkey alarms and the services' 'Valkey unreachable' log lines (the valkey_degraded field names what fell back)."
+  alarm_description   = "Runtimes can't reach Valkey for 10 minutes: rate limits and the LLM hourly limit are counted per task (looser by the number of tasks). Check the Valkey alarms and the services' 'Valkey unreachable' log lines (the valkey_degraded field names what fell back)."
   namespace           = "Superpower/valkey"
   metric_name         = "ValkeyDegraded"
   statistic           = "Sum"
@@ -834,7 +833,7 @@ locals {
     }
     valkey = {
       what  = "Valkey"
-      check = "the Valkey alarms (CPU, memory, connections) and the valkey-degraded alarm: rate limits and the login throttle are counted per task meanwhile"
+      check = "the Valkey alarms (CPU, memory, connections) and the valkey-degraded alarm: rate limits are counted per task meanwhile"
     }
   } : {}
 }
@@ -904,43 +903,5 @@ resource "aws_cloudwatch_metric_alarm" "index_problems" {
 
   tags = {
     Name = "${var.app_name}-index-problems-${var.environment}"
-  }
-}
-
-# AUTH-02: a refresh token used again after its 30-second window is taken as stolen; auth
-# revokes the family and logs the account out everywhere, with a top-level
-# security_event field on that log line.
-resource "aws_cloudwatch_log_metric_filter" "security_events" {
-  name           = "${var.app_name}-auth-security-events-${var.environment}"
-  log_group_name = aws_cloudwatch_log_group.service["auth"].name
-  pattern        = "{ $.security_event = * }"
-
-  metric_transformation {
-    name          = "SecurityEvents"
-    namespace     = "Superpower/auth"
-    value         = "1"
-    default_value = "0"
-  }
-}
-
-resource "aws_cloudwatch_metric_alarm" "security_events" {
-  count = var.enable_all_alarms ? 1 : 0
-
-  alarm_name          = "${var.app_name}-auth-security-events-${var.environment}"
-  alarm_description   = "auth logged a security event: a refresh token reused after its window (taken as stolen; the account was logged out everywhere). The auth log lines with a security_event field name the account (sub) and the event."
-  namespace           = "Superpower/auth"
-  metric_name         = aws_cloudwatch_log_metric_filter.security_events.metric_transformation[0].name
-  statistic           = "Sum"
-  period              = 300
-  evaluation_periods  = 1
-  threshold           = 1
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "notBreaching"
-
-  alarm_actions = local.alarm_actions
-  ok_actions    = local.alarm_actions
-
-  tags = {
-    Name = "${var.app_name}-auth-security-events-${var.environment}"
   }
 }

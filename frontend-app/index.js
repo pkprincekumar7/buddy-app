@@ -7,6 +7,9 @@
 // installs. Without it every API call fails with "Property 'ReadableStream' doesn't exist".
 // It only adds the stream globals that are missing.
 import 'web-streams-polyfill/polyfill';
+// Amplify Auth (src/api/session.ts) makes the PKCE verifier and the OAuth state with
+// crypto.getRandomValues, which Hermes doesn't have: installed before Amplify loads.
+import 'react-native-get-random-values';
 import './global.css';
 import { AppRegistry, LogBox } from 'react-native';
 import Config from 'react-native-config';

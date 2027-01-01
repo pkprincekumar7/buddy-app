@@ -344,6 +344,7 @@ export default function Observations() {
             </Animated.View>
 
             <ObservationsSection
+              childId={childId}
               isGenerating={isGenerating}
               generationFailed={generationFailed}
               statusLabel={isGenerating ? progressMessage : trackedLabel}

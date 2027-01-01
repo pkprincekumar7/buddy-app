@@ -7,8 +7,8 @@ keeps the copies, starts the personality on `onboarding.conversation_completed` 
 on `child.deleted` and `user.deletion_requested` (discover.app.lifecycle); the job loop
 claims this region's personality jobs and calls the LLM (discover.app.generation). Only this
 runtime has LLM keys. Needs the service's configuration plus EVENTS_TOPIC_ARN and
-EVENTS_QUEUE_URL, and one of OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY (without
-one, every job fails at once with a clear error).
+EVENTS_QUEUE_URL, and OPENAI_API_KEY or ANTHROPIC_API_KEY (without one, every job fails at
+once with a clear error).
 """
 
 from __future__ import annotations

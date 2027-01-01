@@ -256,11 +256,7 @@ export default function Onboarding() {
             />
           ) : step === 1 ? (
             <Animated.View key="step1" exiting={STEP1_EXIT}>
-              <WelcomePhase
-                onContinue={handleWelcomeContinue}
-                isAuthenticated={isAuthenticated}
-                user={user}
-              />
+              <WelcomePhase onContinue={handleWelcomeContinue} user={user} />
             </Animated.View>
           ) : (
             <View key="step2">

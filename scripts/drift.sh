@@ -17,6 +17,8 @@
 #   drift_plan LABEL [PLAN_ARG...]      # e.g. drift_plan "backend / prod / ap-south-1" -var-file=…
 # and in terraform-drift-env.yml, with AWS credentials:
 #   drift_backend_regions APP ENVIRONMENT REGION...
+# and in terraform-live-all.yml (is the identity stack applied?):
+#   identity_regions APP ENVIRONMENT REGION...
 #
 # Changes the workflows make on purpose (a deploy's new task definition, autoscaling's task
 # count, the filled-in secrets) aren't drift: scripts/drift-ignore.json lists them, each
@@ -63,14 +65,27 @@ drift_up_output() {
 # parameter the backend stack writes (in us-east-1, where the edge reads it). Fails when
 # SSM answers anything but "not found".
 drift_backend_regions() {
-  local app="$1" environment="$2" region out up=()
-  shift 2
+  _ssm_regions backend "$1" "$2" backend alb_internal_fqdn "${@:3}"
+}
+
+# identity_regions APP ENVIRONMENT REGION... → a JSON array of the REGIONs whose identity
+# stack is applied: the ones with /APP/ENVIRONMENT/identity/REGION/deletion_ledger_bucket,
+# the parameter infra-live-identity writes last. terraform-live-all's identity check.
+identity_regions() {
+  _ssm_regions identity "$1" "$2" identity deletion_ledger_bucket "${@:3}"
+}
+
+# _ssm_regions LABEL APP ENVIRONMENT STACK PARAMETER REGION... → the REGIONs that have
+# /APP/ENVIRONMENT/STACK/REGION/PARAMETER in us-east-1, as a JSON array.
+_ssm_regions() {
+  local label="$1" app="$2" environment="$3" stack="$4" parameter="$5" region out up=()
+  shift 5
   for region in "$@"; do
     if out=$(aws ssm get-parameter --region us-east-1 \
-      --name "/$app/$environment/backend/$region/alb_internal_fqdn" --query Parameter.Name --output text 2>&1); then
+      --name "/$app/$environment/$stack/$region/$parameter" --query Parameter.Name --output text 2>&1); then
       up+=("$region")
     elif [[ "$out" != *ParameterNotFound* ]]; then
-      echo "::error::Could not read SSM for $environment's backend in $region: $out" >&2
+      echo "::error::Could not read SSM for $environment's $label in $region: $out" >&2
       return 1
     fi
   done

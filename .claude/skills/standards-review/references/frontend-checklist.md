@@ -96,6 +96,10 @@
     every service call goes through the typed clients (`frontend/src/api/services.ts`, the
     `frontend/src/api/<area>.ts` wrappers). From the repository root,
     `node scripts/sync-api-clients.mjs --check` must pass.
+    **The page holds no token:** signing in and out go through `frontend/src/lib/signIn.ts`
+    (page visits to the edge's `/auth/*`, never `fetch`), the account comes from
+    `GET /api/v1/users/me` (`frontend/src/lib/AuthContext.tsx`); there is no `auth` client (the
+    service is deleted).
 22. **Stage splashes** — an entry video uses `useStageSplash(delay, { childId, key })` and passes
     its `waiting` and `endSplash` to `<StageSplash waiting onReady>`, so it plays once per child
     (`frontend/src/lib/intros.ts`). No component whose hooks do work on mount (a fetch, joining a generation)

@@ -16,6 +16,37 @@ mock_provider "aws" {
 
 mock_provider "time" {}
 
+# Each pool's JWKS (identity.tf), and the identity hand-off, whose client IDs must be JSON.
+mock_provider "http" {
+  mock_data "http" {
+    defaults = {
+      status_code   = 200
+      response_body = "{\"keys\":[{\"kid\":\"key-1\",\"kty\":\"RSA\",\"n\":\"AQAB\",\"e\":\"AQAB\"}]}"
+    }
+  }
+}
+
+# Which locations are live (identity.tf): every location's pool is applied.
+override_data {
+  target = data.aws_ssm_parameters_by_path.identity
+  values = { names = ["/superpower/prod/identity/apac/issuer", "/superpower/prod/identity/br/issuer", "/superpower/prod/identity/eu/issuer", "/superpower/prod/identity/in/issuer", "/superpower/prod/identity/me/issuer", "/superpower/prod/identity/us/issuer", "/superpower/prod/identity/ap-south-1/deletion_ledger_bucket"] }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_client_ids
+  values = { value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}", insecure_value = "{\"mobile\":\"mobileclient\",\"web\":\"webclient\"}" }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_issuer
+  values = { value = "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_TEST", insecure_value = "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_TEST" }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.identity_domain
+  values = { value = "auth-in.example.com", insecure_value = "auth-in.example.com" }
+}
+
 variables {
   app_name                      = "superpower"
   environment                   = "prod"
@@ -27,7 +58,6 @@ variables {
   spa_bucket_name               = "superpower-prod-spa"
   assets_bucket_name            = "superpower-prod-assets"
   uploads_bucket_names          = { "ap-south-1" = "superpower-prod-uploads-ap-south-1", "eu-west-1" = "superpower-prod-uploads-eu-west-1", "us-east-1" = "superpower-prod-uploads-us-east-1" }
-  jwt_public_keys               = { "key-v1" = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkq\n-----END PUBLIC KEY-----\n" }
   origin_verify_secret          = "test-secret"
   ops_email                     = "ops@example.com"
   global_logging_bucket_name    = "superpower-prod-global-logs"
@@ -41,8 +71,12 @@ run "prod_ap_south_1" {
   }
 
   assert {
-    condition     = length(aws_cloudwatch_log_delivery.cloudfront) == 1 && aws_lambda_function.log_retention.environment[0].variables["RETENTION_DAYS"] == "90"
+    condition     = length(aws_cloudwatch_log_delivery.cloudfront) == 1 && aws_lambda_function.log_retention.environment[0].variables["RETENTION_DAYS"] == "365"
     error_message = "prod: CloudFront access logs on (OBS-01 fix 2); the log-retention sweeper uses the environment's retention (fix 7)."
+  }
+  assert {
+    condition     = alltrue([for r in aws_s3_bucket_lifecycle_configuration.global_logging[0].rule : one(r.expiration).days == 365 if length(r.expiration) > 0])
+    error_message = "prod keeps its WAF and CloudFront logs a year (CERT-In, the DPDP Rules: docs/compliance.md C-30)."
   }
   assert {
     condition     = local.fqdn == "superpower.example.com" && jsonencode(distinct(values(local.location_to_region))) == jsonencode(["ap-south-1"])

@@ -63,7 +63,8 @@ const ViewModeContext = createContext<ViewModeContextValue>({
 
 export function ViewModeProvider({ children }: { children: ReactNode }) {
   const { user, isLoadingAuth, authError } = useAuth();
-  const isParent = user?.role === 'parent';
+  // Child view needs the children: only after the first-run step (App.tsx shows it first).
+  const isParent = user?.onboarded === true;
   const [stored, setStored] = useState<Stored | null>(readStored);
   const kids = useChildren(isParent && stored !== null);
 

@@ -4,8 +4,7 @@
 
 | Route | Page | Notes |
 |---|---|---|
-| `/Login` | Login (email/password + Google) | Public, hardcoded in `App.tsx` |
-| `/Register` | Register | Public, hardcoded in `App.tsx` |
+| `/Login` | Sign-in screen: the country picks the location, then the browser goes to that location's managed login (`lib/signIn.ts`, [cognito-auth-plan.md](cognito-auth-plan.md) 4.1) | Public, hardcoded in `App.tsx`. Shows the edge's `?auth_error=` |
 | `/` | Home dashboard | Renders `mainPage` (`Home`) — set in `pages.config.ts` |
 | `/Onboarding/:childId` | Resume an existing child's onboarding | Protected, hardcoded — child-specific variant |
 | `/ConversationalOnboarding/:childId` | Chat-based child questionnaire | Protected, hardcoded |
@@ -21,10 +20,12 @@
 | `/Home` | Home dashboard | Protected, from `PAGES` map |
 | `/Onboarding` | Welcome / sign-in landing (new-child flow) | Protected, from `PAGES` map |
 | `/ConversationalOnboarding`, `/PersonalityJourney`, `/PersonalityProfile`, `/LifePathway`, `/GrowthAreas`, `/Observations`, `/Connect` | Bare (no `:childId`) variants of the pages above | Protected, from `PAGES` map |
-| `/AccountSettings` | Account settings (profile, sign out of all devices) | Protected, from `PAGES` map; admins get it too (`AdminRoutes`) |
-| `/Admin` | Allowed-emails admin panel (`AdminAllowedEmails`, lazy-loaded) | Restricted to `user.role === 'admin'` — served by a separate `AdminRoutes` tree (`/Admin` and `/AccountSettings`) that entirely replaces the routes above for admins, not layered on top of them |
+| `/AccountSettings` | Account settings: profile, sign-in email, download my data, withdraw consent for the children's data, sign out of all devices, delete account | Protected, from `PAGES` map |
+| *(any route)* | First-run step (`pages/FirstRun.tsx`): country, names, address, adult and guardian, the consents ([cognito-auth-plan.md](cognito-auth-plan.md) 4.8) | Shown instead of every page while `GET /users/me` says `onboarded: false` |
 
-Protected routes redirect to `/Login` when unauthenticated. Child-specific routes (`/:childId`) and the `GrowthAreas` redirect/nested routes are hardcoded in `App.tsx`, ordered before the generic block; the bare pages are registered via the `PAGES` map in `pages.config.ts` (`Home, LifePathway, Onboarding, ConversationalOnboarding, PersonalityJourney, PersonalityProfile, GrowthAreas, Observations, Connect, AccountSettings`). Any other path falls through to `PageNotFound` (non-admin) or redirects back to `/Admin` (admin).
+Protected routes redirect to `/Login` when unauthenticated. Child-specific routes (`/:childId`) and the `GrowthAreas` redirect/nested routes are hardcoded in `App.tsx`, ordered before the generic block; the bare pages are registered via the `PAGES` map in `pages.config.ts` (`Home, LifePathway, Onboarding, ConversationalOnboarding, PersonalityJourney, PersonalityProfile, GrowthAreas, Observations, Connect, AccountSettings`). Any other path falls through to `PageNotFound`. There is no admin page ([cognito-auth-plan.md](cognito-auth-plan.md) 4.10).
+
+**Signing in:** the page never holds a token. Sign-in is a full-page visit to the edge's `GET /auth/signin?location=…`, sign-out a form `POST /auth/signout` (`lib/signIn.ts`); the account comes from `GET /api/v1/users/me` (`lib/AuthContext.tsx`), and an API call's 401 gets one `POST /auth/refresh` and a retry (`api/client.ts`). Locally `/auth/*` reaches the dev-only sign-in through the Vite proxy or the `frontend` container's nginx, then the gateway.
 
 **Growth Map overlay:** the parent's reflections ("Guided Reflection") and the "Growth insights" are one overlay on the Growth Map itself (`components/growth/GrowthAreaSheet.tsx`), with Reflection / Recommendations tabs. The insights show what the parent answered and the child's latest run of the area's world in child view (score ring, strongest and weakest game, each game's score), then five recommendations grow writes from both, each tagged with its source (You + child / child's games / your answers / next step). An answered area opens on its insights; the page regenerates the recommendations when grow says they aren't from the area's present answers and feedback (`recommendations_current`, so a change saved elsewhere or while they were being written counts too) or the child played the world again (`recommendations_run_at`). Grow completes an answered area itself when its recommendations are written (the first one unlocks Transform): the page sends no completing save, so leaving while they load loses nothing. There is no hand-over step any more: the child's input is their child view worlds. The old `/GrowthAreas/:childId/Activity/:activity` page, the image-pick `/Game` page, and the separate `/GreatInsights` results page are gone — those three paths (and their legacy no-`:childId` forms, which no longer exist at all) now just redirect back to `/GrowthAreas/:childId` so old bookmarks/links don't dead-end.
 

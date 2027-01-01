@@ -1,4 +1,4 @@
-"""Valkey clients that sign in with an IAM token (docs/auth-users-split.md, 9.3).
+"""Valkey clients that sign in with an IAM token (docs/backend-design.md, 9.3).
 
 In AWS each service connects to ElastiCache as its own RBAC user, `<app>-<env>-<service>`,
 which only that service's task role may use (`elasticache:Connect`). There's no password:
@@ -30,8 +30,7 @@ REUSE_SECONDS = 600  # well inside it, so a connection never starts with a token
 
 def degraded(component: str) -> dict[str, str]:
     """The `extra=` for the log line a Valkey fallback writes when it can't reach Valkey: a
-    top-level `valkey_degraded` field naming what fell back (rate_limits, llm_limit,
-    login_throttle, authz_cache). The backend stack counts those lines into the
+    top-level `valkey_degraded` field naming what fell back (rate_limits, llm_limit). The backend stack counts those lines into the
     ValkeyDegraded metric and alarms when it keeps happening (production-readiness review,
     APP-04): limits counted per task are as many times looser as there are tasks.
     """

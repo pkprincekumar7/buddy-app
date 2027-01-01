@@ -34,7 +34,7 @@ variable "acm_certificate_arn_us_east_1" {
 }
 
 variable "backend_regions" {
-  description = "AWS regions with a deployed backend (ALB) — this is the single source of truth for every region-aware resource in this module: the jwt_validator Lambda@Edge (see lambda_edge.tf) uses it to route each /api/* request by the token's location claim with no default region, and response_headers.tf uses it to allow each region's uploads bucket in the CSP. Each entry must already be applied via infra-live-backend (its SSM alb_internal_fqdn parameter must exist, and its uploads bucket name must be present in uploads_bucket_names below) before being added here. Unless bootstrap_region below names a region, the FIRST entry is the bootstrap region (login, Google sign-in, health, hint-less register). Required — no default, so a run that doesn't pass it (TF_VAR_backend_regions from terraform-live-edge.yml's backend_regions input) fails instead of silently assuming a region."
+  description = "AWS regions with a deployed backend (ALB) — this is the single source of truth for every region-aware resource in this module: the jwt_validator Lambda@Edge (see lambda_edge.tf) uses it to route each /api/* request to the region of the token's pool, with no default region, and response_headers.tf uses it to allow each region's uploads bucket in the CSP. Each entry must already be applied via infra-live-backend (its SSM alb_internal_fqdn parameter must exist, and its uploads bucket name must be present in uploads_bucket_names below) before being added here. Unless bootstrap_region below names a region, the FIRST entry is the alb-backend origin's region, which serves /api/health. Required — no default, so a run that doesn't pass it (TF_VAR_backend_regions from terraform-live-edge.yml's backend_regions input) fails instead of silently assuming a region."
   type        = list(string)
 
   validation {
@@ -57,25 +57,20 @@ variable "backend_regions" {
   }
 }
 
-# The region that serves the jwt_validator Lambda@Edge's PUBLIC_PATHS
-# (register, login, google, health, and refresh/logout when no
-# location-bearing session is found) — every one of those requests genuinely
-# lands on this region's ALB (the alb-backend origin in cloudfront.tf),
-# unlike authenticated /api/* traffic, which is always re-routed by location.
+# The region whose ALB is the alb-backend origin (cloudfront.tf). Since phase 2b of
+# docs/cognito-auth-plan.md only /api/health lands there: every other /api/* request
+# needs a token and is re-routed to the token's region.
 #
-# Chosen at apply time. "auto" (the default) keeps the original behaviour:
-# whichever region is first in backend_regions. Naming a region pins it, so
-# changing the backend_regions selection can't silently move every login
-# worldwide to another region. Any region works — the Atlas cluster is
-# reachable from every backend region via its Mongo URI.
+# Chosen at apply time. "auto" (the default) is the first region in backend_regions;
+# naming a region pins it.
 variable "bootstrap_region" {
-  description = "AWS region whose ALB serves the bootstrap (unauthenticated) API paths: login, Google sign-in, health, and hint-less register/refresh/logout. \"auto\" (default) uses the first entry of backend_regions; otherwise it must be one of backend_regions. Set via terraform-live-edge.yml's bootstrap_region input (TF_VAR_bootstrap_region)."
+  description = "AWS region whose ALB is the alb-backend origin, which serves /api/health (every other /api/* request is routed by its token). \"auto\" (default) uses the first entry of backend_regions; otherwise it must be one of backend_regions. Set via terraform-live-edge.yml's bootstrap_region input (TF_VAR_bootstrap_region)."
   type        = string
   default     = "auto"
 
   validation {
     condition     = var.bootstrap_region == "auto" || contains(var.backend_regions, var.bootstrap_region)
-    error_message = "bootstrap_region must be \"auto\" or one of backend_regions — its ALB is the origin for login, Google sign-in and health."
+    error_message = "bootstrap_region must be \"auto\" or one of backend_regions — its ALB is the alb-backend origin."
   }
 }
 
@@ -101,22 +96,6 @@ variable "uploads_bucket_names" {
 }
 
 # -- CloudFront ---------------------------------------------------------------
-# -- JWT ----------------------------------------------------------------------
-variable "jwt_public_keys" {
-  description = "Map of JWT key ID → RSA public key PEM (SubjectPublicKeyInfo / PKCS#8). Normally one entry. During key rotation, include both the outgoing and incoming key so CloudFront accepts tokens signed by either. A token whose kid isn't a key here is rejected (no default key). The backend reads the same JWT_PUBLIC_KEYS variable. See docs/jwt-keys.md."
-  type        = map(string)
-
-  validation {
-    condition     = length(var.jwt_public_keys) > 0
-    error_message = "jwt_public_keys must contain at least one kid → PEM entry."
-  }
-
-  validation {
-    condition     = alltrue([for pem in values(var.jwt_public_keys) : can(regex("-----BEGIN PUBLIC KEY-----[A-Za-z0-9+/=\\s]+-----END PUBLIC KEY-----", pem))])
-    error_message = "Every jwt_public_keys value must be a PEM public key (-----BEGIN PUBLIC KEY----- ... -----END PUBLIC KEY-----). See docs/jwt-keys.md."
-  }
-}
-
 # -- Origin verify --------------------------------------------------------------
 
 variable "origin_verify_secret" {
@@ -218,7 +197,7 @@ variable "cloudfront_log_retention_days" {
 }
 
 variable "log_retention_days" {
-  description = "Retention the daily sweeper (log_retention.tf) gives Lambda@Edge and API canary log groups that have none, and its own log's. The same as the backend's log_retention_days: 7 = dev/sbx, 30 = stg, 90 = prod."
+  description = "Retention the daily sweeper (log_retention.tf) gives Lambda@Edge and API canary log groups that have none, and its own log's. The same as the backend's log_retention_days: 7 = dev/sbx, 30 = stg, 365 = prod."
   type        = number
 
   validation {

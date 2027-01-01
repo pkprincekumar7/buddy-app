@@ -5,7 +5,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type {
-  AuthSchemas,
   ChildrenSchemas,
   DiscoverSchemas,
   GrowSchemas,
@@ -17,7 +16,6 @@ import type {
 } from './routes';
 
 type S<C> = C extends { schemas: infer X } ? X : never;
-type Auth = S<AuthSchemas>;
 type Children = S<ChildrenSchemas>;
 type Discover = S<DiscoverSchemas>;
 type Grow = S<GrowSchemas>;
@@ -36,54 +34,6 @@ const CREATED = '2026-01-01T00:00:00Z';
 
 const repo = (path: string): unknown =>
   JSON.parse(readFileSync(resolve(import.meta.dirname, '../../..', path), 'utf8')) as unknown;
-
-// -- auth -----------------------------------------------------------------------------
-
-export const aMe = (over: Partial<Auth['MeResponse']> = {}): Auth['MeResponse'] => ({
-  id: USER_ID,
-  email: 'parent@example.test',
-  role: 'parent',
-  auth_provider: 'password',
-  location: 'IN',
-  created_at: CREATED,
-  ...over,
-});
-
-export const aToken = (): Auth['TokenResponse'] => ({ status: 'ok' });
-
-export const anAccount = (over: Partial<Auth['Account']> = {}): Auth['Account'] => ({
-  id: 'u-other',
-  email: 'someone@example.test',
-  role: 'parent',
-  auth_provider: 'password',
-  location: 'IN',
-  locked: false,
-  deleting: false,
-  created_at: CREATED,
-  ...over,
-});
-
-export const anAccountPage = (items = [anAccount()]): Auth['AccountPage'] => ({
-  items,
-  total: items.length,
-  skip: 0,
-  limit: 50,
-});
-
-export const anAllowedEmail = (over: Partial<Auth['AllowedEmail']> = {}): Auth['AllowedEmail'] => ({
-  key: 'k-1',
-  email_hint: 'f***@example.test',
-  added_by: 'admin@example.test',
-  created_at: CREATED,
-  ...over,
-});
-
-export const anAllowedEmailPage = (items = [anAllowedEmail()]): Auth['AllowedEmailPage'] => ({
-  items,
-  total: items.length,
-  skip: 0,
-  limit: 50,
-});
 
 // -- users ----------------------------------------------------------------------------
 
@@ -104,6 +54,52 @@ export const aProfile = (over: Partial<Users['Profile']> = {}): Users['Profile']
 export const somePreferences = (
   over: Partial<Users['Preferences']> = {},
 ): Users['Preferences'] => ({ tts_enabled: false, ...over });
+
+/** The consent versions in force (backend/users/app/consents.py). */
+export const CONSENT_VERSIONS = {
+  terms: '2026-12-28',
+  privacy: '2026-12-28',
+  child_data: '2026-12-28',
+  ai_processing: '2026-12-31',
+};
+
+/** `GET /users/me`: the signed-in account, first-run step done. */
+export const aUserAccount = (over: Partial<Users['Account']> = {}): Users['Account'] => ({
+  id: USER_ID,
+  location: 'in',
+  email: 'parent@example.test',
+  onboarded: true,
+  country_code: 'IN',
+  consents: Object.entries(CONSENT_VERSIONS).map(([type, version]) => ({
+    type,
+    version,
+    accepted_at: CREATED,
+  })),
+  consent_versions: { ...CONSENT_VERSIONS },
+  profile: aProfile(),
+  preferences: somePreferences(),
+  ...over,
+});
+
+/** An account signed in for the first time: no first-run step yet. */
+export const aNewUserAccount = (over: Partial<Users['Account']> = {}): Users['Account'] =>
+  aUserAccount({
+    onboarded: false,
+    country_code: null,
+    consents: [],
+    profile: null,
+    preferences: null,
+    ...over,
+  });
+
+export const anExport = (): Users['AccountExport'] => ({
+  exported_at: CREATED,
+  location: 'in',
+  account: { email: 'parent@example.test' },
+  profile: { first_name: 'Test' },
+  cognito: {},
+  services: {},
+});
 
 // -- children -------------------------------------------------------------------------
 

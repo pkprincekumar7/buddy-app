@@ -1,4 +1,4 @@
-"""Prompt building on the server (docs/auth-users-split.md, 8).
+"""Prompt building on the server (docs/backend-design.md, 8).
 
 Prompts are built by the circle's service from its own data and local copies; nothing sends
 raw prompts to the backend any more. Values from parents (answers, names, notes) are

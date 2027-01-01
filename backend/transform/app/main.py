@@ -12,8 +12,7 @@ internal (port 8001, Cloud Map only). Each endpoint is in docs/api.md:
   quests in child view (transform.app.quests);
 - `GET /internal/transform/children/{id}/status`: release's confirm-before-deny.
 
-**Access** follows the circle rules (transform.app.access): the child's parent, or an admin
-with `children:read:any` reading with the owner's `?location=` (audited); unlocked once a
+**Access** follows the circle rules (transform.app.access): the child's parent only, once a
 growth area is completed. **Completion:** once the plan exists and the Day-90 event is set,
 whichever comes last, `completed_at` is set and `transform.completed` published in the same
 transaction. The HTTP runtime also publishes the job metrics from one leader per region.
@@ -40,6 +39,7 @@ from common import upload_tracking
 from common.audit import route_template
 from common.authz import Caller, current_caller, signed_in
 from common.events import Event, add_to_outbox, is_tombstoned, tombstone_key, write_guards
+from common.export import add_export_route
 from common.generation.jobs import JobRefused
 from common.internal_client import allow_callers
 from common.metrics import MetricsPublisher
@@ -70,7 +70,6 @@ from transform.app.store import (
 )
 
 LOCATION_PATTERN = r"^[a-z0-9_-]{1,16}$"
-READ_ANY = "children:read:any"
 STATUS_CALLERS = ("release",)  # confirm-before-deny (12.4)
 PHOTO_KIND: Final = "ninety-day-plan"
 PLAN_KINDS: tuple[Kind, ...] = ("plan", "event_tracker")
@@ -193,10 +192,6 @@ def per_user(limit: str) -> Callable[..., Awaitable[None]]:
 
 
 ChildId = Annotated[str, Path(pattern=CHILD_ID_PATTERN, description="The child's id")]
-LocationQuery = Annotated[
-    str | None,
-    Query(pattern=LOCATION_PATTERN, description="The owner's location (admins only)"),
-]
 
 
 async def _parents_child(runtime: Runtime, caller: Caller, child_id: str) -> dict[str, Any]:
@@ -440,37 +435,14 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": SERVICE}
 
 
-async def _admin_child(
-    request: Request, runtime: Runtime, caller: Caller, child_id: str, location: str | None
-) -> dict[str, Any]:
-    """An admin's read (`children:read:any`): audited whether it's allowed or refused."""
-    try:
-        if location is None:
-            raise error(422, "location_required", "Pass ?location= (the owner's location)")
-        child = await child_for(runtime, child_id, location=location, owner=None)
-    except HTTPException as exc:
-        runtime.authorizer.record(
-            request, caller, READ_ANY, None, privileged=True, status=exc.status_code
-        )
-        raise
-    runtime.authorizer.record(request, caller, READ_ANY, child["user_id"], privileged=True)
-    return child
-
-
 @router.get(
     "",
     dependencies=[Depends(per_user("60/minute"))],
     description="The Life Pathway (each completed growth area with its milestones) and the "
-    "90-day plan with its tracker; photos with their keys and short-lived URLs. An admin "
-    "with `children:read:any` passes the owner's `?location=` (audited).",
+    "90-day plan with its tracker; photos with their keys and short-lived URLs.",
 )
-async def get_transform(
-    request: Request, id: ChildId, runtime: Ready, caller: SignedIn, location: LocationQuery = None
-) -> Transform:
-    if caller.has(READ_ANY):
-        child = await _admin_child(request, runtime, caller, id, location)
-    else:
-        child = await _parents_child(runtime, caller, id)
+async def get_transform(id: ChildId, runtime: Ready, caller: SignedIn) -> Transform:
+    child = await _parents_child(runtime, caller, id)
     return await _view(runtime, child, await runtime.db[PLANS].find_one(_selector(child)))
 
 
@@ -953,6 +925,19 @@ async def internal_status(
         {"_id": id, "location": location, "completed_at": {"$exists": True}}, {"_id": 1}
     )
     return Completed(completed=found is not None)
+
+
+def _photos_of(collection: str, doc: Mapping[str, Any]) -> list[str]:
+    """A plan's photos, for the export's download links."""
+    if collection != PLANS:
+        return []
+    return [key for keys in (doc.get("photos") or {}).values() for key in keys]
+
+
+add_export_route(
+    internal_router, service=SERVICE, collections=(PLANS, quests.KID_QUESTS),
+    ready=runtime_ready, files_of=_photos_of,
+)  # fmt: skip
 
 
 internal_app.include_router(internal_router)

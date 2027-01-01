@@ -37,7 +37,7 @@ Playwright version.
 |---|---|---|
 | Every browser test (~520), with the pause | `npm run test:e2e` | ~6 min |
 | Every browser test, full speed | `SLOWMO=0 npm run test:e2e` | ~5 min |
-| The same as CI: full speed, with coverage, then the floor check (92% of lines) | `npm run test:e2e:ci` | ~7–9 min |
+| The same as CI: full speed, with coverage, then the floor check (93% of lines) | `npm run test:e2e:ci` | ~7–9 min |
 | With coverage, no floor check | `npm run test:e2e:coverage` | ~6 min |
 | Component and logic tests (Vitest, jsdom) | `npm test` | seconds |
 | Both kinds | `npm test && npm run test:e2e:ci` | ~7–9 min |

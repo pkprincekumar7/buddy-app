@@ -6,7 +6,7 @@ import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.routing import APIRoute
 
-from common.authz import Caller, require, signed_in
+from common.authz import Access, Caller, require_self, signed_in
 from common.routers import (
     MissingPolicyError,
     PolicyRouter,
@@ -49,26 +49,26 @@ def test_routes_with_a_policy_register():
 
 
 def test_a_router_level_policy_covers_its_routes():
-    router = PolicyRouter(dependencies=[Depends(require("accounts:list"))])
+    router = PolicyRouter(dependencies=[Depends(signed_in())])
 
-    @router.get("/accounts")
-    async def accounts() -> None:
+    @router.get("/children")
+    async def children() -> None:
         return None  # pragma: no cover - not called
 
-    assert route_policies(_routes(router)[0]) == ["require:accounts:list"]
+    assert route_policies(_routes(router)[0]) == ["signed_in"]
 
 
 def test_a_policy_nested_in_another_dependency_counts():
-    async def current_admin(caller: Annotated[Caller, Depends(require("accounts:lock"))]) -> Caller:
-        return caller  # pragma: no cover - not called
+    async def owner(access: Annotated[Access, Depends(require_self())]) -> Caller:
+        return access.caller  # pragma: no cover - not called
 
     router = PolicyRouter()
 
-    @router.post("/accounts/{account_id}/lock")
-    async def lock(account_id: str, admin: Annotated[Caller, Depends(current_admin)]) -> None:
+    @router.get("/users/{user_id}/profile")
+    async def profile(user_id: str, caller: Annotated[Caller, Depends(owner)]) -> None:
         return None  # pragma: no cover - not called
 
-    assert route_policies(_routes(router)[0]) == ["require:accounts:lock"]
+    assert route_policies(_routes(router)[0]) == ["require_self"]
 
 
 def test_including_a_plain_router_is_checked_too():
@@ -115,11 +115,11 @@ def test_a_router_refused_by_include_router_adds_nothing():
 def test_a_policy_from_the_including_router_or_the_include_call_covers_included_routes():
     plain = APIRouter()
 
-    @plain.get("/accounts")
-    async def accounts() -> None:
+    @plain.get("/children")
+    async def children() -> None:
         return None  # pragma: no cover - not called
 
-    guarded = PolicyRouter(prefix="/admin", dependencies=[Depends(require("accounts:list"))])
+    guarded = PolicyRouter(prefix="/signed-in", dependencies=[Depends(signed_in())])
     guarded.include_router(plain)
     by_call = PolicyRouter()
     by_call.include_router(plain, prefix="/open", dependencies=[Depends(public())])
@@ -129,8 +129,8 @@ def test_a_policy_from_the_including_router_or_the_include_call_covers_included_
     app.include_router(by_call)
     assert_every_route_has_a_policy(app)
     assert {route.path: route_policies(route) for route in api_routes(app)} == {
-        "/admin/accounts": ["require:accounts:list"],
-        "/open/accounts": ["public"],
+        "/signed-in/children": ["signed_in"],
+        "/open/children": ["public"],
     }
 
 

@@ -28,15 +28,6 @@ mock_provider "aws" {
 # Distinct ARNs per service, so the assertions can tell the topics and queues apart.
 
 override_resource {
-  target = aws_sns_topic.producer["auth"]
-  values = { arn = "arn:aws:sns:ap-south-1:111111111111:superpower-prod-auth-events" }
-}
-override_resource {
-  target = aws_sqs_queue.consumer["auth"]
-  values = { arn = "arn:aws:sqs:ap-south-1:111111111111:superpower-prod-auth-events", id = "https://sqs.ap-south-1.amazonaws.com/111111111111/superpower-prod-auth-events" }
-}
-
-override_resource {
   target = aws_sns_topic.producer["children"]
   values = { arn = "arn:aws:sns:ap-south-1:111111111111:superpower-prod-children-events" }
 }
@@ -109,9 +100,9 @@ run "topics_queues_and_subscriptions_from_the_catalogue" {
 
   assert {
     condition = keys(aws_sns_topic.producer) == [
-      "auth", "children", "discover", "grow", "onboarding", "release", "transform", "users",
+      "children", "discover", "grow", "onboarding", "release", "transform", "users",
     ]
-    error_message = "One topic per producing service (7.2); connect isn't built."
+    error_message = "One topic per producing service (7.2); connect isn't built, and auth publishes nothing (cognito-auth-plan.md 4.9)."
   }
   assert {
     condition     = aws_sns_topic.producer["grow"].name == "superpower-prod-grow-events" && aws_sns_topic.producer["grow"].kms_master_key_id == aws_kms_key.events.arn && aws_kms_key.events.enable_key_rotation
@@ -123,7 +114,7 @@ run "topics_queues_and_subscriptions_from_the_catalogue" {
   }
   assert {
     condition = keys(aws_sqs_queue.consumer) == [
-      "auth", "children", "discover", "grow", "onboarding", "release", "transform", "users",
+      "children", "discover", "grow", "onboarding", "release", "transform", "users",
     ]
     error_message = "One queue per consuming service."
   }
@@ -147,15 +138,16 @@ run "topics_queues_and_subscriptions_from_the_catalogue" {
       output.subscriptions["grow:discover"] == tolist(["discover.personality_finalised"])
       && output.subscriptions["grow:children"] == tolist(["child.changed", "child.deleted"])
       && output.subscriptions["grow:onboarding"] == tolist(["onboarding.answers_updated", "onboarding.conversation_completed"])
-      && output.subscriptions["grow:auth"] == tolist(["user.deletion_requested"])
+      && output.subscriptions["grow:users"] == tolist(["user.deletion_requested"])
+      && output.subscriptions["children:users"] == tolist(["user.child_data_withdrawn", "user.deletion_requested"])
     )
     error_message = "Each subscription takes only the events the consumer subscribes to from that topic."
   }
   assert {
     condition = alltrue([
-      for p in ["users", "children", "onboarding", "discover", "grow", "transform", "release"] : output.subscriptions["auth:${p}"] == tolist(["user.data_deleted"])
-    ]) && !contains(keys(output.subscriptions), "auth:auth")
-    error_message = "auth hears user.data_deleted from every service holding user data, and nothing else (7.2)."
+      for p in ["children", "onboarding", "discover", "grow", "transform", "release"] : output.subscriptions["users:${p}"] == tolist(["user.data_deleted"])
+    ]) && !contains(keys(output.subscriptions), "users:users")
+    error_message = "users hears user.data_deleted from every service holding user data, and nothing else (4.9, 7.2)."
   }
   assert {
     condition     = !contains(keys(output.subscriptions), "children:children")
@@ -184,7 +176,7 @@ run "topics_queues_and_subscriptions_from_the_catalogue" {
       one(one(data.aws_iam_policy_document.queue["grow"].statement).principals).identifiers == toset(["sns.amazonaws.com"])
       && one(data.aws_iam_policy_document.queue["grow"].statement).actions == toset(["sqs:SendMessage"])
       && toset(one(one(data.aws_iam_policy_document.queue["grow"].statement).condition).values) == toset([
-        for p in ["auth", "children", "discover", "onboarding"] : aws_sns_topic.producer[p].arn
+        for p in ["children", "discover", "onboarding", "users"] : aws_sns_topic.producer[p].arn
       ])
     )
     error_message = "Each queue accepts SendMessage only from the topics it's subscribed to."
@@ -238,7 +230,7 @@ run "alarms_on_dlq_depth_and_message_age" {
     error_message = "An idle queue stops reporting: missing data isn't an alarm (15.5)."
   }
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.dlq_depth) == 8 && length(aws_cloudwatch_metric_alarm.oldest_message_age) == 8
+    condition     = length(aws_cloudwatch_metric_alarm.dlq_depth) == 7 && length(aws_cloudwatch_metric_alarm.oldest_message_age) == 7
     error_message = "Both alarms on every consumer."
   }
 }
@@ -272,15 +264,15 @@ run "only_the_deployed_services" {
   command = plan
 
   variables {
-    services = ["auth", "users", "children"]
+    services = ["shared", "users", "children"]
   }
 
   assert {
-    condition     = keys(aws_sns_topic.producer) == ["auth", "children", "users"] && keys(aws_sqs_queue.consumer) == ["auth", "children", "users"]
+    condition     = keys(aws_sns_topic.producer) == ["children", "users"] && keys(aws_sqs_queue.consumer) == ["children", "users"]
     error_message = "Topics and queues only for the deployed services."
   }
   assert {
-    condition     = output.subscriptions == { "auth:children" = tolist(["user.data_deleted"]), "auth:users" = tolist(["user.data_deleted"]), "children:auth" = tolist(["user.deletion_requested"]), "users:auth" = tolist(["user.deletion_requested"]) }
+    condition     = output.subscriptions == { "users:children" = tolist(["user.data_deleted"]), "children:users" = tolist(["user.child_data_withdrawn", "user.deletion_requested"]) }
     error_message = "Subscriptions only between deployed services; user.data_deleted only from the deployed data services."
   }
 }

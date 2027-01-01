@@ -2,7 +2,7 @@
 
 # app_name, domain_name, hosted_zone_id, acm_certificate_arn,
 # assets_bucket_name, subdomain_internal, cookie_domain,
-# openai_model, anthropic_model, gemini_model
+# openai_model, anthropic_model
 # are supplied via GitHub Actions (TF_VAR_*) — no defaults set for these in variables.tf.
 
 # Networking
@@ -22,12 +22,11 @@ elasticache_node_type     = "cache.t4g.micro"
 elasticache_replica_count = 0
 elasticache_multi_az      = false
 
-# ECS — every runtime (9 services, 8 workers, the collector) at Fargate's
+# ECS — every runtime (8 services, 7 workers, the collector) at Fargate's
 # smallest size (0.25 vCPU / 512 MiB) × 1: a few testers, one process per task
-# (docs/auth-users-split.md, 15.3).
+# (docs/backend-design.md, 15.3).
 runtime_sizes = {
   "http"              = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
-  "auth"              = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
   "worker"            = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
   "generating-worker" = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 2 }
   "collector"         = { cpu = 256, memory = 512, desired_count = 1, min_capacity = 1, max_capacity = 1 }

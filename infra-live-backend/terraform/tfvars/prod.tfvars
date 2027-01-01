@@ -2,7 +2,7 @@
 
 # app_name, domain_name, hosted_zone_id, acm_certificate_arn,
 # assets_bucket_name, subdomain_internal, cookie_domain,
-# openai_model, anthropic_model, gemini_model
+# openai_model, anthropic_model
 # are supplied via GitHub Actions (TF_VAR_*) — no defaults set for these in variables.tf.
 
 # Networking
@@ -24,12 +24,11 @@ elasticache_node_type     = "cache.t4g.medium"
 elasticache_replica_count = 1
 elasticache_multi_az      = true
 
-# ECS — lean workers (docs/auth-users-split.md, 15.3): HTTP services keep two
+# ECS — lean workers (docs/backend-design.md, 15.3): HTTP services keep two
 # tasks for availability, workers one each (SQS holds messages while a task is
 # replaced). desired_count is only used on the first apply; autoscaling owns it after.
 runtime_sizes = {
   "http"              = { cpu = 1024, memory = 2048, desired_count = 2, min_capacity = 2, max_capacity = 7 }
-  "auth"              = { cpu = 2048, memory = 4096, desired_count = 3, min_capacity = 3, max_capacity = 9 }
   "worker"            = { cpu = 512, memory = 1024, desired_count = 1, min_capacity = 1, max_capacity = 3 }
   "generating-worker" = { cpu = 1024, memory = 2048, desired_count = 1, min_capacity = 1, max_capacity = 4 }
   "collector"         = { cpu = 512, memory = 1024, desired_count = 2, min_capacity = 2, max_capacity = 4 }
@@ -42,8 +41,8 @@ llm_hourly_limit    = 200
 # ECS Exec
 enable_execute_command = false
 
-# Observability — prod: 90-day retention, all alarms, dashboard enabled, email alerts on
-log_retention_days  = 90
+# Observability — prod: 365-day retention (compliance.md C-30), all alarms, dashboard enabled, email alerts on
+log_retention_days  = 365
 enable_basic_alarms = true
 enable_all_alarms   = true
 # API health canary per region (OBS-01 fix 8, canary.tf): ~$10.50 a month per region.
@@ -78,7 +77,7 @@ enable_container_insights = true
 # prod runs on Atlas M10 (DB-01, decided 2026-11-05), which allows 1500 connections per
 # cluster, for every region together. The budget is 70% of that (1050), the headroom DB-01
 # asks for (Atlas's own connections, a failover, one-off tasks), and this is one region's
-# share (TF-03). The max_capacity values above fit it: at peak (93 tasks, pool 5 + 6
-# monitoring each) the tasks open 1023. Atlas compute auto-scaling (up to M30) adds CPU and
+# share (TF-03). The max_capacity values above fit it: at peak (81 tasks, pool 5 + 6
+# monitoring each) the tasks open 891. Atlas compute auto-scaling (up to M30) adds CPU and
 # RAM, not connections: moving to M20 (3000) is what raises this, with the max counts.
 mongodb_connection_budget = 1050

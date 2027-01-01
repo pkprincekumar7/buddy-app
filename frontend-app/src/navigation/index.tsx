@@ -23,8 +23,7 @@ import AppHeader from '@/components/layout/AppHeader';
 import { color } from '@/theme';
 
 import Login from '@/screens/Login';
-import Register from '@/screens/Register';
-import Admin from '@/screens/Admin';
+import FirstRun from '@/screens/FirstRun';
 import Home from '@/screens/Home';
 import Onboarding from '@/screens/Onboarding';
 import ConversationalOnboarding from '@/screens/ConversationalOnboarding';
@@ -116,13 +115,20 @@ function FullScreenSpinner() {
 
 /**
  * Root navigator — the RN counterpart of web App.tsx's AppShell. Each auth
- * state renders a different screen set (public / admin / protected), so a
- * login or logout swaps the whole stack exactly like the web re-rendering a
- * different <Routes> block.
+ * state renders a different screen set (signed out / first-run step / the app),
+ * so a sign-in or sign-out swaps the whole stack exactly like the web
+ * re-rendering a different <Routes> block. There are no admin screens
+ * (docs/cognito-auth-plan.md 4.10).
  */
 function RootNavigator() {
-  const { isLoadingAuth, authError, isAuthenticated, checkAppState, user } =
-    useAuth();
+  const {
+    isLoadingAuth,
+    authError,
+    isAuthenticated,
+    checkAppState,
+    needsFirstRun,
+    logout,
+  } = useAuth();
   // The stored view decides the first screen in child view: wait for it.
   const { ready: viewReady } = useViewMode();
 
@@ -137,6 +143,11 @@ function RootNavigator() {
         <Button variant="action" onPress={() => void checkAppState()}>
           Retry
         </Button>
+        {/* An account the services refuse (not linked, the wrong region) may never get past
+            Retry: signing out, and in again, is the way out (as on the web). */}
+        <Button variant="outline" onPress={() => void logout()}>
+          Sign out
+        </Button>
       </View>
     );
   }
@@ -146,13 +157,11 @@ function RootNavigator() {
       {!isAuthenticated ? (
         <Stack.Group screenOptions={bare}>
           <Stack.Screen name="Login" component={Login} />
-          <Stack.Screen name="Register" component={Register} />
         </Stack.Group>
-      ) : user?.role === 'admin' ? (
-        <>
-          <Stack.Screen name="Admin" component={Admin} />
-          <Stack.Screen name="AccountSettings" component={AccountSettings} />
-        </>
+      ) : needsFirstRun ? (
+        <Stack.Group screenOptions={bare}>
+          <Stack.Screen name="FirstRun" component={FirstRun} />
+        </Stack.Group>
       ) : (
         <>
           {(

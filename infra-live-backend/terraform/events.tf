@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------
 # Events — SNS topics, SQS queues, DLQs and subscriptions from the event
-# catalogue (../../modules/events, docs/auth-users-split.md 7.2)
+# catalogue (../../modules/events, docs/backend-design.md 7.2)
 #
 # One topic per producing service and one queue per consuming service, in this
 # region, for the services in local.split_services. The workers get their own topic's ARN and queue's URL (services.tf), and

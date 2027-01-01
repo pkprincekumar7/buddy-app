@@ -1,120 +1,109 @@
-// The account: sign-in (the auth service) and the profile and preferences (users), through
-// the generated clients. The name is the profile's: `/auth/me` carries no
-// name, so the app reads `GET /users/me/profile` alongside it. Tokens: serviceFetch keeps
-// the pair a login, register or Google response carries; logout clears them.
+// The account, through the users service (docs/api.md, "Users"), as the web app's
+// (frontend/src/api/account.ts): who is signed in (`GET /users/me`), the first-run step, the
+// profile and preferences, the email change, the export, the email code at sign-in, signing
+// out everywhere and deleting the account. Signing in and out themselves are the session's (api/session.ts).
 
-import { locationHint } from '@/lib/locationHint';
-import { dispatchAuthExpired, tokenStore } from './client';
-import type { components as AuthComponents } from './generated/auth';
 import type { components as UsersComponents } from './generated/users';
 import { services, unwrap } from './services';
+import { dispatchAuthExpired, isSessionEnded } from './client';
+import { ApiError } from './errors';
+import { ensureRefreshed } from './session';
 
-type AuthSchemas = AuthComponents['schemas'];
 type UsersSchemas = UsersComponents['schemas'];
 
-export type Me = AuthSchemas['MeResponse'];
+/** The signed-in account: `profile` and `preferences` are null before the first-run step. */
+export type CurrentUser = UsersSchemas['Account'];
 export type Profile = UsersSchemas['Profile'];
 export type ProfilePatch = UsersSchemas['ProfilePatch'];
 export type Preferences = UsersSchemas['Preferences'];
-/** Everything but the email, password and country: the names and the address lines. */
-export type RegisterDetails = Omit<
-  AuthSchemas['RegisterBody'],
-  'email' | 'password' | 'country_code'
->;
-
-/** The signed-in account, with its profile (null if users couldn't be reached). */
-export type CurrentUser = Me & { profile: Profile | null };
+export type OnboardingIn = UsersSchemas['OnboardingIn'];
+export type ConsentType = OnboardingIn['consents'][number]['type'];
+export type AccountExport = UsersSchemas['AccountExport'];
+/** Whether sign-in asks for a code sent to the email (phase 3). */
+export type Mfa = UsersSchemas['MfaOut'];
 
 const ME = { params: { path: { user_id: 'me' } } };
 
-let redirecting = false;
-
 export const account = {
-  me: (): Promise<Me> => unwrap(services.auth.GET('/api/v1/auth/me')),
+  current: (): Promise<CurrentUser> =>
+    unwrap(services.users.GET('/api/v1/users/me')),
 
-  async current(): Promise<CurrentUser> {
-    const me = await account.me();
-    // Best effort: the app works without the name (it greets "there").
-    const profile = await account.profile.get().catch(() => null);
-    return { ...me, profile };
-  },
-
-  async register(
-    email: string,
-    password: string,
-    countryCode: string,
-    details: RegisterDetails,
-  ): Promise<void> {
-    // X-Client-Location is a best-effort routing hint only (see @/lib/locationHint); the
-    // account's location is always computed from country_code on the server.
-    const hint = locationHint(countryCode);
-    await unwrap(
-      services.auth.POST('/api/v1/auth/register', {
-        body: { email, password, country_code: countryCode, ...details },
-        headers: hint ? { 'X-Client-Location': hint } : undefined,
-      }),
+  /** The first-run step (4.8), then a refresh: the new access token carries `onboarded`. */
+  async completeOnboarding(body: OnboardingIn): Promise<CurrentUser> {
+    const done = await unwrap(
+      services.users.PUT('/api/v1/users/me/onboarding', { body }),
     );
+    try {
+      await ensureRefreshed();
+    } catch (err) {
+      // The session ended meanwhile: the sign-in screen, as for any other call's refresh.
+      if (isSessionEnded(err)) {
+        dispatchAuthExpired();
+        throw err;
+      }
+      // Saved, but no new token (Amplify or the network failed): what the web's edge says
+      // for the same failure, so the step can say the answers were kept.
+      throw new ApiError(503, {
+        code: 'refresh_unavailable',
+        msg: "Couldn't refresh the session",
+      });
+    }
+    return done;
   },
 
-  async login(email: string, password: string): Promise<void> {
-    await unwrap(
-      services.auth.POST('/api/v1/auth/login', { body: { email, password } }),
-    );
-  },
-
-  async google(idToken: string, countryCode?: string): Promise<void> {
-    const body = countryCode
-      ? { id_token: idToken, country_code: countryCode }
-      : { id_token: idToken };
-    await unwrap(services.auth.POST('/api/v1/auth/google', { body }));
-  },
-
-  /** End this session on the server (best effort), then forget the tokens. Auth's logout
-   *  ends the session its refresh token names, read from the Bearer header as refresh reads
-   *  it (no cookie jar), so this sends that token, not the access token. */
-  async logout(): Promise<void> {
-    // Never throws: a token that can't be read or deleted (a locked device, a Keystore
-    // error) must not leave the app unable to sign out.
-    const refresh = await tokenStore.getRefresh().catch((err: unknown) => {
-      console.warn(
-        '[account] Could not read the refresh token to sign out:',
-        err,
-      );
-      return null;
-    });
-    await unwrap(
-      services.auth.POST(
-        '/api/v1/auth/logout',
-        refresh ? { headers: { Authorization: `Bearer ${refresh}` } } : {},
-      ),
-    ).catch(() => {});
-    await tokenStore.clear().catch((err: unknown) => {
-      console.warn('[account] Could not delete the tokens:', err);
-    });
-  },
-
-  /** End every session of the account, on every device. */
-  async logoutAll(): Promise<void> {
-    await unwrap(services.auth.POST('/api/v1/auth/logout-all'));
-  },
-
-  async redirectToLogin(): Promise<void> {
-    if (redirecting) return;
-    redirecting = true;
-    await account.logout();
-    // AuthContext reacts by dropping the session, which swaps the root navigator back to
-    // the Login screen.
-    dispatchAuthExpired(401, 'Session expired');
-    redirecting = false;
+  /** Revoke every refresh token of the account, on every device. */
+  async signOutEverywhere(): Promise<void> {
+    await unwrap(services.users.POST('/api/v1/users/me/signout-everywhere'));
   },
 
   async deleteAccount(confirmEmail: string): Promise<void> {
     await unwrap(
-      services.auth.DELETE('/api/v1/auth/account', {
+      services.users.DELETE('/api/v1/users/me', {
         body: { confirm_email: confirmEmail },
       }),
     );
   },
+
+  /** Withdraw consent to the children's data: every child and their data are deleted. */
+  async withdrawChildData(): Promise<void> {
+    await unwrap(services.users.DELETE('/api/v1/users/me/consents/child_data'));
+  },
+
+  /** Withdraw permission to use AI (C-05): nothing is deleted, but every service refuses the
+   *  account until the first-run step asks for it again. */
+  async withdrawAiProcessing(): Promise<void> {
+    await unwrap(
+      services.users.DELETE('/api/v1/users/me/consents/ai_processing'),
+    );
+  },
+
+  mfa: {
+    get: (): Promise<Mfa> => unwrap(services.users.GET('/api/v1/users/me/mfa')),
+    /** Turn the email code at sign-in on or off. */
+    setEmail: (email: boolean): Promise<Mfa> =>
+      unwrap(services.users.PUT('/api/v1/users/me/mfa', { body: { email } })),
+  },
+
+  email: {
+    /** Cognito sends a code to `email`; the old address stays until it's verified. */
+    async change(email: string): Promise<void> {
+      await unwrap(
+        services.users.POST('/api/v1/users/me/email', { body: { email } }),
+      );
+    },
+    verify: async (code: string): Promise<string> =>
+      (
+        await unwrap(
+          services.users.POST('/api/v1/users/me/email/verify', {
+            body: { code },
+          }),
+        )
+      ).email,
+  },
+
+  /** A copy of all the account's data (4.6). */
+  export: (): Promise<AccountExport> =>
+    unwrap(services.users.GET('/api/v1/users/me/export')),
 
   profile: {
     get: (): Promise<Profile> =>

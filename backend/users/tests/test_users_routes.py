@@ -1,5 +1,5 @@
-"""users' public API (docs/api.md): route policies, the ownership matrix
-(self, admin with `?location=`, anyone else 404), validation, auditing and rate limits."""
+"""users' public API (docs/api.md): route policies, the ownership matrix (self, anyone
+else 404), the onboarding gate, validation, auditing and rate limits."""
 
 import asyncio
 import uuid
@@ -9,7 +9,6 @@ from typing import Any
 import httpx
 import pytest
 from users_testkit import (
-    ADMIN,
     LOCATION,
     OTHER,
     PARENT,
@@ -49,15 +48,28 @@ def _paths(app: Any) -> set[str]:
 def test_internal_routes_stay_on_the_internal_app():
     assert all(path.startswith("/internal/") for path in _paths(main.internal_app))
     assert not any(path.startswith("/internal") for path in _paths(main.app))
-    assert {"/health", "/api/v1/users/profiles", "/api/v1/users/{user_id}/profile"} <= _paths(
-        main.app
-    )
+    assert _paths(main.app) == {
+        "/health",
+        "/api/v1/users/me",
+        "/api/v1/users/me/onboarding",
+        "/api/v1/users/me/email",
+        "/api/v1/users/me/email/verify",
+        "/api/v1/users/me/signout-everywhere",
+        "/api/v1/users/me/mfa",
+        "/api/v1/users/me/export",
+        "/api/v1/users/me/consents/child_data",
+        "/api/v1/users/me/consents/ai_processing",
+        "/api/v1/users/{user_id}/profile",
+        "/api/v1/users/{user_id}/preferences",
+    }
+    # auth's registration saga, its only caller, went with it (cognito-auth-plan.md 9).
+    assert _paths(main.internal_app) == {"/internal/ping"}
 
 
-def _public(method: str, path: str, **kwargs: Any) -> httpx.Response:
+def _public(method: str, path: str, app: Any = None, **kwargs: Any) -> httpx.Response:
     async def go() -> httpx.Response:
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=main.app), base_url="http://u"
+            transport=httpx.ASGITransport(app=app or main.app), base_url="http://u"
         ) as http:
             return await http.request(method, path, **kwargs)
 
@@ -66,6 +78,10 @@ def _public(method: str, path: str, **kwargs: Any) -> httpx.Response:
 
 def test_health_is_public_and_no_docs_are_served():
     assert _public("GET", "/health").json() == {"status": "ok", "service": "users"}
+    assert _public("GET", "/internal/ping", app=main.internal_app).json() == {
+        "status": "ok",
+        "service": "users",
+    }
     for path in ("/docs", "/redoc", "/openapi.json"):
         assert _public("GET", path).status_code == 404
 
@@ -81,7 +97,7 @@ def test_without_configuration_routes_answer_503():
 @pytest.mark.live_service
 def test_a_user_reads_their_own_profile_by_id_or_me(mongo_uri):
     async def test(r: Running) -> None:
-        assert (await create_profile(r, address_line_one="1 High St")).status_code == 201
+        await create_profile(r, address_line_one="1 High St")
         for who in (PARENT, "me"):
             response = await r.http.get(f"/api/v1/users/{who}/profile", headers=auth_header())
             assert response.status_code == 200
@@ -89,7 +105,7 @@ def test_a_user_reads_their_own_profile_by_id_or_me(mongo_uri):
             assert body["id"] == PARENT and body["first_name"] == "Jane"
             assert body["address_line_one"] == "1 High St" and body["location"] == LOCATION
             assert "email" not in body and "full_name" not in body and "preferences" not in body
-        # Reading your own data isn't privileged, so it isn't audited.
+        # Reading your own data isn't a denial, so it isn't audited.
         assert r.audit == []
 
     live(mongo_uri, test)
@@ -100,11 +116,7 @@ def test_someone_elses_profile_looks_exactly_like_a_missing_one(mongo_uri):
     async def test(r: Running) -> None:
         await create_profile(r)
         others = await r.http.get(f"/api/v1/users/{PARENT}/profile", headers=auth_header(OTHER))
-        missing = await r.http.get(
-            f"/api/v1/users/{uuid.uuid4()}/profile",
-            headers=auth_header(ADMIN),
-            params={"location": LOCATION},
-        )
+        missing = await r.http.get(f"/api/v1/users/{uuid.uuid4()}/profile", headers=auth_header())
         own_missing = await r.http.get("/api/v1/users/me/profile", headers=auth_header(OTHER))
         for response in (others, missing, own_missing):
             assert (response.status_code, response.json()) == (404, NOT_FOUND)
@@ -118,7 +130,7 @@ def test_someone_elses_profile_looks_exactly_like_a_missing_one(mongo_uri):
             )
             assert (patch.status_code, patch.json()) == (404, NOT_FOUND)
         # The denial is audited; the profile is unchanged.
-        assert any(e.outcome == "denied" and e.subject_id == PARENT for e in r.audit)
+        assert any(e.check == "self" and e.subject_id == PARENT for e in r.audit)
         doc = await r.runtime.db[USERS].find_one({"_id": PARENT})
         assert doc is not None and doc["first_name"] == "Jane" and doc["version"] == 1
 
@@ -126,28 +138,39 @@ def test_someone_elses_profile_looks_exactly_like_a_missing_one(mongo_uri):
 
 
 @pytest.mark.live_service
-def test_an_admin_reads_anyones_profile_with_its_location(mongo_uri):
+def test_the_profile_is_read_in_the_tokens_location_only(mongo_uri):
     async def test(r: Running) -> None:
         await create_profile(r)
-        path = f"/api/v1/users/{PARENT}/profile"
-        response = await r.http.get(path, headers=auth_header(ADMIN), params={"location": LOCATION})
-        assert response.status_code == 200 and response.json()["id"] == PARENT
-        assert [(e.permission, e.subject_id, e.privileged) for e in r.audit] == [
-            ("profiles:read:any", PARENT, True)
-        ]
-        # Without ?location= it's refused; with another zone's it isn't found.
-        without = await r.http.get(path, headers=auth_header(ADMIN))
-        assert (
-            without.status_code == 422 and without.json()["detail"]["code"] == "location_required"
-        )
-        elsewhere = await r.http.get(path, headers=auth_header(ADMIN), params={"location": "us"})
+        path = "/api/v1/users/me/profile"
+        # The location comes from the token's pool; `?location=` is no longer read.
+        elsewhere = await r.http.get(path, headers=auth_header(location="us"))
         assert (elsewhere.status_code, elsewhere.json()) == (404, NOT_FOUND)
-        bad = await r.http.get(path, headers=auth_header(ADMIN), params={"location": "Not A Zone"})
-        assert bad.status_code == 422
-        # An admin's own profile needs no location.
-        await create_profile(r, ADMIN, first_name="Ada")
-        own = await r.http.get("/api/v1/users/me/profile", headers=auth_header(ADMIN))
-        assert own.json()["first_name"] == "Ada"
+        ignored = await r.http.get(path, headers=auth_header(), params={"location": "us"})
+        assert ignored.status_code == 200 and ignored.json()["location"] == LOCATION
+
+    live(mongo_uri, test)
+
+
+@pytest.mark.live_service
+def test_every_route_waits_for_the_first_run_step(mongo_uri):
+    async def test(r: Running) -> None:
+        await create_profile(r)
+        early = auth_header(onboarded=False)
+        for method, path, body in (
+            ("GET", "/api/v1/users/me/profile", None),
+            ("PATCH", "/api/v1/users/me/profile", {"first_name": "X"}),
+            ("GET", "/api/v1/users/me/preferences", None),
+            ("PATCH", "/api/v1/users/me/preferences", {"tts_enabled": False}),
+        ):
+            response = await r.http.request(method, path, json=body, headers=early)
+            assert response.status_code == 403, path
+            assert response.json()["detail"]["code"] == "onboarding_required"
+        # A token without the app's user id isn't linked to an account.
+        unlinked = await r.http.get("/api/v1/users/me/profile", headers=auth_header(None))
+        assert unlinked.status_code == 403
+        assert unlinked.json()["detail"]["code"] == "account_not_linked"
+        doc = await r.runtime.db[USERS].find_one({"_id": PARENT})
+        assert doc is not None and doc["first_name"] == "Jane" and doc["version"] == 1
 
     live(mongo_uri, test)
 
@@ -158,7 +181,6 @@ def test_signed_out_is_401(mongo_uri):
         for method, path in (
             ("GET", "/api/v1/users/me/profile"),
             ("PATCH", "/api/v1/users/me/preferences"),
-            ("GET", f"/api/v1/users/profiles?ids={PARENT}"),
         ):
             assert (await r.http.request(method, path)).status_code == 401
 
@@ -187,8 +209,15 @@ def test_a_patch_replaces_only_the_fields_sent(mongo_uri):
         assert body["address_line_two"] is None
         doc = await r.runtime.db[USERS].find_one({"_id": PARENT})
         assert doc is not None and doc["version"] == 2 and doc["updated_at"] > doc["created_at"]
-        # No event: user.profile_updated is reserved (7.6).
+        # No event: user.profile_updated is reserved (7.6). Your own change isn't audited.
         assert await r.runtime.db.outbox.count_documents({}) == 0
+        assert r.audit == []
+        # No profile of your own: 404, not an upsert.
+        gone = await r.http.patch(
+            "/api/v1/users/me/profile", json={"last_name": "X"}, headers=auth_header(OTHER)
+        )
+        assert (gone.status_code, gone.json()) == (404, NOT_FOUND)
+        assert await r.runtime.db[USERS].find_one({"_id": OTHER}) is None
 
     live(mongo_uri, test)
 
@@ -218,35 +247,6 @@ def test_an_invalid_patch_is_422(mongo_uri, body):
     live(mongo_uri, test)
 
 
-@pytest.mark.live_service
-def test_an_admin_change_is_audited_with_the_field_names_only(mongo_uri):
-    async def test(r: Running) -> None:
-        await create_profile(r)
-        response = await r.http.patch(
-            f"/api/v1/users/{PARENT}/profile",
-            json={"last_name": "Smith", "address_line_one": "2 Low Rd"},
-            headers=auth_header(ADMIN),
-            params={"location": LOCATION},
-        )
-        assert response.status_code == 200 and response.json()["last_name"] == "Smith"
-        changes = [e for e in r.audit if e.changed_fields]
-        assert [(e.permission, e.subject_id, e.changed_fields) for e in changes] == [
-            ("profiles:write:any", PARENT, ("address_line_one", "last_name"))
-        ]
-        assert "2 Low Rd" not in repr(r.audit) and "Smith" not in repr(r.audit)
-        # Missing profile for an admin write: 404, not an upsert.
-        gone = await r.http.patch(
-            f"/api/v1/users/{OTHER}/profile",
-            json={"last_name": "X"},
-            headers=auth_header(ADMIN),
-            params={"location": LOCATION},
-        )
-        assert (gone.status_code, gone.json()) == (404, NOT_FOUND)
-        assert await r.runtime.db[USERS].find_one({"_id": OTHER}) is None
-
-    live(mongo_uri, test)
-
-
 # ── preferences ────────────────────────────────────────────────────────────────
 
 
@@ -261,65 +261,12 @@ def test_preferences_default_to_tts_on_and_can_be_changed(mongo_uri):
         assert (await r.http.get(path, headers=auth_header())).json() == {"tts_enabled": False}
         for body in ({}, {"tts_enabled": False, "dark_mode": True}, {"last_visited_path": "/"}):
             assert (await r.http.patch(path, json=body, headers=auth_header())).status_code == 422
-        # An admin, with the owner's location, is audited by field name.
-        admin = await r.http.patch(
-            f"/api/v1/users/{PARENT}/preferences",
-            json={"tts_enabled": True},
-            headers=auth_header(ADMIN),
-            params={"location": LOCATION},
-        )
-        assert admin.json() == {"tts_enabled": True}
-        assert [e.changed_fields for e in r.audit if e.changed_fields] == [("tts_enabled",)]
         # No profile, no preferences.
         missing = await r.http.get(path, headers=auth_header(OTHER))
         assert (missing.status_code, missing.json()) == (404, NOT_FOUND)
         assert (
             await r.http.patch(path, json={"tts_enabled": True}, headers=auth_header(OTHER))
         ).status_code == 404
-
-    live(mongo_uri, test)
-
-
-# ── the admin batch lookup ─────────────────────────────────────────────────────
-
-
-@pytest.mark.live_service
-def test_admins_get_names_for_a_page_of_accounts(mongo_uri):
-    async def test(r: Running) -> None:
-        await create_profile(r, PARENT, middle_name="Q", address_line_one="1 High St")
-        await create_profile(r, OTHER, first_name="Sam", last_name=None)
-        unknown = str(uuid.uuid4())
-        response = await r.http.get(
-            "/api/v1/users/profiles",
-            params={"ids": f"{OTHER}, {unknown},{PARENT},{OTHER}"},
-            headers=auth_header(ADMIN),
-        )
-        assert response.status_code == 200
-        assert response.json() == {
-            "items": [
-                {"id": OTHER, "first_name": "Sam", "middle_name": None, "last_name": None},
-                {"id": PARENT, "first_name": "Jane", "middle_name": "Q", "last_name": "Doe"},
-            ]
-        }
-        assert "address_line_one" not in response.text
-        # Audited: the check itself, then one event per id requested.
-        subjects = [e.subject_id for e in r.audit if e.permission == "profiles:read:any"]
-        assert subjects == [None, OTHER, unknown, PARENT]
-
-    live(mongo_uri, test)
-
-
-@pytest.mark.live_service
-def test_the_batch_lookup_is_admin_only_and_validated(mongo_uri):
-    async def test(r: Running) -> None:
-        path = "/api/v1/users/profiles"
-        parent = await r.http.get(path, params={"ids": PARENT}, headers=auth_header())
-        assert parent.status_code == 403
-        too_many = ",".join(str(uuid.uuid4()) for _ in range(101))
-        for ids in ("", " , ", "not-a-uuid", PARENT.upper(), too_many):
-            response = await r.http.get(path, params={"ids": ids}, headers=auth_header(ADMIN))
-            assert response.status_code == 422, ids
-        assert (await r.http.get(path, headers=auth_header(ADMIN))).status_code == 422
 
     live(mongo_uri, test)
 

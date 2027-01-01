@@ -44,7 +44,8 @@ current task definition**, with no new build:
 | A stuck or unhealthy task | Often, but find the cause in its logs first (`docs/infra-operations.md`, "Finding a request in the logs"). A task that fails at start will fail again |
 | An env var, model, CPU or memory (tfvars, or a GitHub value that feeds an env var) | **No.** Run `terraform-live-backend` apply, then `deploy-live-backend` (dev, sbx, stg) or `promote-live-backend` from stg (prod) |
 | Application code | **No.** That's a deploy (or a promote in prod) |
-| The JWT key or service-token keys | **No.** Follow `/rotate-secret` B or D, which need rollouts |
+| Service-token keys | **No.** Follow `/rotate-secret` D, which needs a rollout |
+| A change to the identity stack (a pool, an app client) | **No.** The backend and the edge read its SSM parameters at apply time: run `terraform-live-backend` apply, then a deploy (or a promote in prod), then `terraform-live-edge` apply with the full `backend_regions` (its Lambda@Edge functions carry the pools' client IDs) |
 
 Then give the run:
 1. `restart-live-backend`: `environment`; `service` = `all` or a comma-separated list of
@@ -74,6 +75,9 @@ prod is allowed here: a restart starts no new build.
    `bootstrap_region` as before (`auto` unless one was named), and `deploy = true`. It runs
    backend (all regions) → edge → frontend → deploy backend → deploy frontend. The destroy deleted
    the ECR images, so the deploy builds them again.
+   - The run first checks each region's identity stack (`terraform-live-identity`) and stops if
+     one is missing. A destroy never removes it, so this only fails for a region never applied
+     there: apply `terraform-live-identity` for that region first.
    - **prod** (only after a "for now" destroy, since it's never scheduled): the run applies only
      infrastructure. Every prod apply needs a successful stg apply of the same commit first. Then
      run `promote-live-backend` and `promote-live-frontend` from stg. That copies stg's images, so

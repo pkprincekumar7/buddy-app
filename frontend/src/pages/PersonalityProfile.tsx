@@ -15,6 +15,7 @@ import { discover, viewModelOf } from '@/api/discover';
 import { useMediaQuery } from '@/hooks/use-mobile';
 import { onboardingProfileFromViewModel } from '@/lib/onboardingPersonalityProfile';
 import { generateAvatarDataUri } from '@/lib/avatarUtils';
+import AiNotice from '@/components/shared/AiNotice';
 
 interface TraitScore {
   label: string;
@@ -922,6 +923,7 @@ export default function PersonalityProfile() {
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
+          {childId && <AiNotice childId={childId} section="personality_profile" />}
           {/* ── Share row ──────────────────────────────────────────────────── */}
           <div
             style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10 }}

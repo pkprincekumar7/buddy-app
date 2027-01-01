@@ -106,7 +106,8 @@ rules come from `frontend-app/CLAUDE.md`. Run every grep from `frontend-app/`.
 19. **Platform services** — toasts from `@/lib/toast`; TTS via `speakText`/`stopSpeech`, gated on
     `useTts().ttsEnabled`; storage via AsyncStorage, tokens via `expo-secure-store`
     (`grep -rn "localStorage\|sessionStorage" src` should only hit comments); `/app-assets/*` via `${env.CDN_BASE_URL}`; pickers via `expo-image-picker`;
-    clipboard/share/open-URL via `Share`/`Linking`. No web-only API (`window`, `document`,
+    clipboard/share/open-URL via `Share`/`Linking`; a file download via `expo-file-system` (`Paths.cache`)
+    and `expo-sharing`'s `shareAsync`, removed at the next one or at sign-out (`frontend-app/src/lib/exportFile.ts`). No web-only API (`window`, `document`,
     `onClick`) left over from a port:
     `grep -rnE "onClick=|\bdocument\.[a-zA-Z]|\bwindow\.[a-zA-Z]" src | grep -vE "^[^:]+:[0-9]+:\s*(//|\*|/\*)"`
     (the second grep drops comment lines) should be empty.

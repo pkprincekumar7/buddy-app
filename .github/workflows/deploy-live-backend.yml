@@ -10,7 +10,7 @@ on:
       # the description are only help text, but scripts/check-service-lists.sh
       # (CI) fails if they don't match services.tf, in deploy_order.
       service:
-        description: "Services to deploy: all, or a comma-separated list of: otel-collector, auth, auth-worker, users, users-worker, children, children-worker, onboarding, onboarding-worker, discover, discover-worker, grow, grow-worker, transform, transform-worker, release, release-worker, shared (e.g. users,users-worker). Rolled out in parallel."
+        description: "Services to deploy: all, or a comma-separated list of: otel-collector, users, users-worker, children, children-worker, onboarding, onboarding-worker, discover, discover-worker, grow, grow-worker, transform, transform-worker, release, release-worker, shared (e.g. users,users-worker). Rolled out in parallel."
         required: true
         default: "all"
         type: string
@@ -195,7 +195,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   # ---------------------------------------------------------------------------
-  # One image per selected service (docs/auth-users-split.md 15.2): built once
+  # One image per selected service (docs/backend-design.md 15.2): built once
   # with --build-arg SERVICE=<service> and pushed to that service's repository
   # in every selected region, so all regions run byte-for-byte the same build.
   # fail-fast: false lets the other images finish; the deploy waits for all.

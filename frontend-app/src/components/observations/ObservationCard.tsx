@@ -15,6 +15,7 @@ import {
   bodyText,
   metaLabel,
 } from './styles';
+import AiNotice from '@/components/shared/AiNotice';
 
 const BADGE_GRADIENT = css(
   'linear-gradient(150deg,rgb(var(--constellation-badge-a-rgb)),rgb(var(--constellation-badge-b-rgb)))',
@@ -34,11 +35,14 @@ const BOX_TRANSITION: ViewStyle = {
 
 /** One generated observation: glyph, title, provenance, watch checkbox, summary and the parent's notes. */
 export default function ObservationCard({
+  childId,
   obs,
   on,
   childName,
   onToggle,
 }: {
+  /** Where an AI report (AiNotice) is filed; no notice without it. */
+  childId?: string;
   obs: ObservationItem;
   on: boolean;
   childName: string;
@@ -64,6 +68,9 @@ export default function ObservationCard({
           : { backgroundColor: rgb('constellation-card', 0.6) },
       ]}
     >
+      {childId ? (
+        <AiNotice childId={childId} section="observations" item={obs.id} />
+      ) : null}
       <View
         className="flex-row items-start justify-between"
         style={{ gap: 14 }}

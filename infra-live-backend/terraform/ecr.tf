@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# ECR — one repository per service (docs/auth-users-split.md, 15.2)
+# ECR — one repository per service (docs/backend-design.md, 15.2)
 #
 # The deploy workflow builds each selected service's image
 # (docker build --build-arg SERVICE=<service>), tags it with the git SHA and

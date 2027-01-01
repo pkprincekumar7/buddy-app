@@ -12,7 +12,6 @@ from common.audit import (
     AuditLog,
     log_sink,
     route_template,
-    should_record,
     source_ip,
 )
 
@@ -20,14 +19,11 @@ from common.audit import (
 def _event(**overrides) -> AuditEvent:
     fields = {
         "actor_id": "a",
-        "actor_role": "admin",
-        "permission": "accounts:lock",
+        "check": "self",
         "subject_id": "s",
-        "privileged": True,
-        "outcome": "allowed",
-        "status": 200,
-        "method": "POST",
-        "route": "/accounts/{id}/lock",
+        "status": 404,
+        "method": "GET",
+        "route": "/api/v1/users/{user_id}/profile",
         "request_id": "r-1",
         "source_ip": "203.0.113.9",
         **overrides,
@@ -48,21 +44,12 @@ def _request(headers: dict[str, str] | None = None, client=("198.51.100.7", 5000
     return Request(scope)
 
 
-@pytest.mark.parametrize(
-    ("privileged", "outcome", "recorded"),
-    [
-        (True, "allowed", True),
-        (False, "denied", True),
-        (True, "denied", True),
-        (False, "allowed", False),
-    ],
-)
-def test_privileged_accesses_and_denials_are_recorded(privileged, outcome, recorded):
-    seen: list[AuditEvent] = []
-    event = _event(privileged=privileged, outcome=outcome)
-    assert should_record(event) is recorded
-    AuditLog([seen.append]).record(event)
-    assert seen == ([event] if recorded else [])
+def test_every_event_goes_to_every_sink():
+    first: list[AuditEvent] = []
+    second: list[AuditEvent] = []
+    event = _event()
+    AuditLog([first.append, second.append]).record(event)
+    assert first == second == [event]
 
 
 def test_a_failing_sink_doesnt_stop_the_others(caplog):
@@ -78,9 +65,9 @@ def test_a_failing_sink_doesnt_stop_the_others(caplog):
 
 def test_the_default_sink_writes_one_json_line(caplog):
     with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
-        AuditLog().record(_event(changed_fields=("role",)))
+        AuditLog().record(_event())
     (record,) = [r for r in caplog.records if r.name == AUDIT_LOGGER]
-    assert json.loads(record.getMessage())["audit"]["changed_fields"] == ["role"]
+    assert json.loads(record.getMessage())["audit"]["check"] == "self"
     assert log_sink in AuditLog().sinks
 
 

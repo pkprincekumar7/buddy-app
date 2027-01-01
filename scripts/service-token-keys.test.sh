@@ -100,27 +100,27 @@ VERSIONS="$WORK/versions.json"
 echo '{"users": 2}' > "$VERSIONS"
 
 # -- a fresh environment -------------------------------------------------------------
-out=$(ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" auth users 2>&1)
+out=$(ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" onboarding users 2>&1)
 check "a pair per service and kid (version 1 by default)" "$(names)" \
-  "$P/auth/service_token/auth-v1/private,$P/auth/service_token/auth-v1/public,$P/users/service_token/users-v2/private,$P/users/service_token/users-v2/public"
+  "$P/onboarding/service_token/onboarding-v1/private,$P/onboarding/service_token/onboarding-v1/public,$P/users/service_token/users-v2/private,$P/users/service_token/users-v2/public"
 check "the private key is a SecureString, the public one a String" \
-  "$(field "$P/auth/service_token/auth-v1/private" type),$(field "$P/auth/service_token/auth-v1/public" type)" "SecureString,String"
-[[ "$(value "$P/auth/service_token/auth-v1/private")" == "-----BEGIN PRIVATE KEY-----"* ]] &&  # gitleaks:allow (a PEM header, no key)
-  [[ "$(value "$P/auth/service_token/auth-v1/public")" == "-----BEGIN PUBLIC KEY-----"* ]] \
+  "$(field "$P/onboarding/service_token/onboarding-v1/private" type),$(field "$P/onboarding/service_token/onboarding-v1/public" type)" "SecureString,String"
+[[ "$(value "$P/onboarding/service_token/onboarding-v1/private")" == "-----BEGIN PRIVATE KEY-----"* ]] &&  # gitleaks:allow (a PEM header, no key)
+  [[ "$(value "$P/onboarding/service_token/onboarding-v1/public")" == "-----BEGIN PUBLIC KEY-----"* ]] \
   && ok "PKCS#8 private and SPKI public PEMs, as tls_private_key wrote" || fail "PEM formats"
-derived=$(value "$P/auth/service_token/auth-v1/private" | "$OPENSSL" pkey -pubout 2>/dev/null)
-check "the public key is the private key's" "$derived" "$(value "$P/auth/service_token/auth-v1/public")"
-check "the private key went through a 0600 file" "$(jq -r --arg n "$P/auth/service_token/auth-v1/private#mode" '.[$n]' "$FAKE/ssm.json")" "0o600"
+derived=$(value "$P/onboarding/service_token/onboarding-v1/private" | "$OPENSSL" pkey -pubout 2>/dev/null)
+check "the public key is the private key's" "$derived" "$(value "$P/onboarding/service_token/onboarding-v1/public")"
+check "the private key went through a 0600 file" "$(jq -r --arg n "$P/onboarding/service_token/onboarding-v1/private#mode" '.[$n]' "$FAKE/ssm.json")" "0o600"
 grep -q 'BEGIN' "$FAKE/calls" && fail "no key in a command line" || ok "no key in a command line (passed as file://)"
 [[ "$out" != *BEGIN* ]] && ok "no key in the output" || fail "no key in the output" "$out"
-[[ "$out" == *"auth: created auth-v1."* ]] && ok "says what it created" || fail "created message" "$out"
+[[ "$out" == *"onboarding: created onboarding-v1."* ]] && ok "says what it created" || fail "created message" "$out"
 check "the temp files are gone" "$(find "$TMPDIR" -mindepth 1 | wc -l | tr -d ' ')" "0"
 
 # -- re-running changes nothing ----------------------------------------------------------
-before=$(value "$P/auth/service_token/auth-v1/private")
-out=$(ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" auth users 2>&1)
-check "an existing pair is kept" "$(value "$P/auth/service_token/auth-v1/private")" "$before"
-[[ "$out" == *"auth: auth-v1 already exists."* ]] && ok "says it's there" || fail "exists message" "$out"
+before=$(value "$P/onboarding/service_token/onboarding-v1/private")
+out=$(ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" onboarding users 2>&1)
+check "an existing pair is kept" "$(value "$P/onboarding/service_token/onboarding-v1/private")" "$before"
+[[ "$out" == *"onboarding: onboarding-v1 already exists."* ]] && ok "says it's there" || fail "exists message" "$out"
 
 # -- a half-written pair is replaced whole ---------------------------------------------
 python3 - "$FAKE/ssm.json" "$P/users/service_token/users-v2/public" <<'PY'
@@ -135,33 +135,33 @@ ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" users >/dev/null
   || fail "a half-written pair is replaced"
 
 # -- rotation -----------------------------------------------------------------------------
-echo '{"users": 2, "auth": 2}' > "$VERSIONS"
-out=$(ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" auth users 2>&1)
-check "bumping a version makes a new kid and deletes the old one" "$(names | tr ',' '\n' | grep '/auth/' | paste -sd, -)" \
-  "$P/auth/service_token/auth-v2/private,$P/auth/service_token/auth-v2/public"
-[[ "$out" == *"auth: deleted the rotated-out auth-v1."* ]] && ok "says what it deleted" || fail "deleted message" "$out"
+echo '{"users": 2, "onboarding": 2}' > "$VERSIONS"
+out=$(ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" onboarding users 2>&1)
+check "bumping a version makes a new kid and deletes the old one" "$(names | tr ',' '\n' | grep '/onboarding/' | paste -sd, -)" \
+  "$P/onboarding/service_token/onboarding-v2/private,$P/onboarding/service_token/onboarding-v2/public"
+[[ "$out" == *"onboarding: deleted the rotated-out onboarding-v1."* ]] && ok "says what it deleted" || fail "deleted message" "$out"
 # A failed listing of the old kids stops the rotation, not reads as nothing to rotate out
 # (it did, inside `< <(…)`, leaving the old pair behind with a success).
-cp "$FAKE/ssm.json" "$WORK/ssm-before.json"  # this run writes an auth-v3 pair: undone below
-echo '{"users": 2, "auth": 3}' > "$VERSIONS"
-if out=$(FAKE_FAIL=get-parameters-by-path ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" auth 2>&1); then
+cp "$FAKE/ssm.json" "$WORK/ssm-before.json"  # this run writes an onboarding-v3 pair: undone below
+echo '{"users": 2, "onboarding": 3}' > "$VERSIONS"
+if out=$(FAKE_FAIL=get-parameters-by-path ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" onboarding 2>&1); then
   fail "a failed listing of the old kids fails" "$out"
 else
   [[ "$out" != *"deleted the rotated-out"* ]] && ok "a failed listing of the old kids fails the rotation" \
     || fail "failed kid listing" "$out"
 fi
-echo '{"users": 2, "auth": 2}' > "$VERSIONS"
+echo '{"users": 2, "onboarding": 2}' > "$VERSIONS"
 cp "$WORK/ssm-before.json" "$FAKE/ssm.json"
 
 # -- errors ----------------------------------------------------------------------------------
-if out=$(FAKE_FAIL=get-parameter ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" auth 2>&1); then fail "a read error fails"; else
-  [[ "$out" == *"could not read"* ]] && ! grep -q 'put-parameter.*auth-v2' <(tail -2 "$FAKE/calls") \
+if out=$(FAKE_FAIL=get-parameter ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" onboarding 2>&1); then fail "a read error fails"; else
+  [[ "$out" == *"could not read"* ]] && ! grep -q 'put-parameter.*onboarding-v2' <(tail -2 "$FAKE/calls") \
     && ok "a read error fails, and isn't taken for a missing key" || fail "read error" "$out"; fi
-echo '{"auth": "two"}' > "$WORK/bad.json"
-if out=$(ensure_service_token_keys sp prod ap-south-1 "$WORK/bad.json" auth 2>&1); then fail "a bad version fails"; else
+echo '{"onboarding": "two"}' > "$WORK/bad.json"
+if out=$(ensure_service_token_keys sp prod ap-south-1 "$WORK/bad.json" onboarding 2>&1); then fail "a bad version fails"; else
   [[ "$out" == *"must be a whole number"* ]] && ok "a bad version fails" || fail "bad version message" "$out"; fi
 echo '[]' > "$WORK/bad.json"
-if ensure_service_token_keys sp prod ap-south-1 "$WORK/bad.json" auth >/dev/null 2>&1; then fail "a non-object file fails"; else ok "a non-object file fails"; fi
+if ensure_service_token_keys sp prod ap-south-1 "$WORK/bad.json" onboarding >/dev/null 2>&1; then fail "a non-object file fails"; else ok "a non-object file fails"; fi
 if ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" >/dev/null 2>&1; then fail "no services fails"; else ok "no services fails"; fi
 if out=$(OPENSSL=false ensure_service_token_keys sp prod ap-south-1 "$VERSIONS" children 2>&1); then fail "a failed key generation fails"; else
   [[ "$out" == *"could not create the service-token key pair children-v1"* ]] && [ -z "$(names | tr ',' '\n' | grep '/children/' || true)" ] \

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://buddy.local/events/user.deletion_requested.v1.json",
   "title": "user.deletion_requested v1",
-  "description": "auth starts deleting an account; every service holding user data deletes it. aggregate_id is the user id; version is the account's authz_version. Schema of the event's payload; the envelope (ids, location, version) is checked by common.events. Changes are additive only: new fields are optional (7.8).",
+  "description": "users starts deleting an account (cognito-auth-plan.md 4.9); every service holding user data deletes it and confirms with user.data_deleted. aggregate_id is the user id; version is the account record's version, which each service's tombstone of the user records. Schema of the event's payload; the envelope (ids, location, version) is checked by common.events. Changes are additive only: new fields are optional (7.8).",
   "type": "object",
   "properties": {},
   "required": [],

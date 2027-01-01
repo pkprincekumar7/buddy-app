@@ -9,7 +9,6 @@ from typing import Any
 import httpx
 import pytest
 from children_testkit import (
-    ADMIN,
     LOCATION,
     OTHER,
     PARENT,
@@ -165,8 +164,17 @@ def test_only_the_parent_reads_or_writes_and_only_their_live_child(mongo_uri):
         flip = {"type": "flip_power", "power": 0}
         assert (await _get(r, child_id, user=OTHER)).status_code == 404
         assert (await _event(r, child_id, flip, user=OTHER)).status_code == 404
-        admin = await _event(r, child_id, flip, user=ADMIN)
-        assert admin.status_code == 403 and _code(admin) == "parents_only"
+        early = await r.http.post(
+            f"{API}/{child_id}/kids/events",
+            params={"date": TODAY},
+            json=flip,
+            headers=auth_header(onboarded=False),
+        )
+        assert early.status_code == 403 and _code(early) == "onboarding_required"
+        early = await r.http.get(
+            f"{API}/{child_id}/kids", params={"date": TODAY}, headers=auth_header(onboarded=False)
+        )
+        assert early.status_code == 403 and _code(early) == "onboarding_required"
         await r.http.delete(f"{API}/{child_id}", headers=auth_header())
         assert (await _event(r, child_id, flip)).status_code == 404
         assert (await _get(r, child_id)).status_code == 404

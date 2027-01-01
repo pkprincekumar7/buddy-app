@@ -70,10 +70,10 @@ def _child_deleted(r: Running, child_id: str, version: int) -> str:
 
 def _deletion(r: Running, user_id: str = PARENT, version: int = 2) -> str:
     event = Event.new(
-        "user.deletion_requested", producer="auth", aggregate_id=user_id,
+        "user.deletion_requested", producer="users", aggregate_id=user_id,
         location=LOCATION, version=version, region="ap-south-1",
     )  # fmt: skip
-    return sns_envelope(event, r.layout["topics"]["auth"])
+    return sns_envelope(event, r.layout["topics"]["users"])
 
 
 async def _saved(r: Running, child_id: str, user_id: str = PARENT) -> None:

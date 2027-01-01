@@ -22,7 +22,6 @@ cp .env.example .env
 
 | Variable                | Required | Description                                                                                   |
 | ----------------------- | -------- | --------------------------------------------------------------------------------------------- |
-| `VITE_GOOGLE_CLIENT_ID` | No       | Google OAuth client ID for Sign-In; leave empty to hide the Google button                     |
 | `VITE_API_URL`          | No       | API base URL — leave empty to use the Vite dev-server proxy (`/api → localhost:8088`, the gateway) |
 
 > `ASSETS_BUCKET_NAME` (the local assets bucket, public for `app-assets/*`; see `local/aws-manual`) makes the dev server and the container's nginx proxy `/app-assets/*` to it. It's read by the proxy only (not a `VITE_` variable), so it's never exposed to the client.
@@ -48,7 +47,7 @@ npm run test:watch          # the same, re-run on every save
 npm run test:e2e            # browser tests (Playwright): the real app in Chrome at phone width
 npm run test:e2e -- --ui    # the same, in Playwright's UI: watch, step through, rewind
 npm run test:e2e:coverage   # with coverage of src/ → coverage/index.html
-npm run test:e2e:ci         # as CI: full speed, with coverage, then the 92% floor check
+npm run test:e2e:ci         # as CI: full speed, with coverage, then the 93% floor check
 ```
 
 - **Component tests** sit next to their code as `*.test.ts(x)` under `src/`. Use them for what one component shows and does with some data; jsdom has no layout.

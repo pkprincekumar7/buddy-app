@@ -31,7 +31,7 @@ export interface paths {
         };
         /**
          * Get Transform
-         * @description The Life Pathway (each completed growth area with its milestones) and the 90-day plan with its tracker; photos with their keys and short-lived URLs. An admin with `children:read:any` passes the owner's `?location=` (audited).
+         * @description The Life Pathway (each completed growth area with its milestones) and the 90-day plan with its tracker; photos with their keys and short-lived URLs.
          */
         get: operations["get_transform_api_v1_children__id__transform_get"];
         put?: never;
@@ -491,10 +491,7 @@ export interface operations {
     };
     get_transform_api_v1_children__id__transform_get: {
         parameters: {
-            query?: {
-                /** @description The owner's location (admins only) */
-                location?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The child's id */

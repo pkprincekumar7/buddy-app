@@ -6,11 +6,15 @@ Run with the backend venv against the local compose stack (docs/getting-started.
     backend/.venv/bin/python scripts/e2e/full-journey.py
 
 journey.py walks one child from profile to Connect; this walks the rest on top of it, so a
-run touches every public route (except Google sign-in, which needs Google):
+run touches every public route except Google sign-in (which needs Google) and the email
+change (`POST /users/me/email` and its verify: Moto changes the email at once and then can't
+find the user, so they're covered by users' tests and in dev). Signing in is the dev-only
+sign-in on Moto's pools (docs/cognito-auth-plan.md 6.3, mode 1):
 
-- **Account (auth, users):** login, `me`, refresh (as the mobile app does, with the refresh
-  token), logout of one session (its refresh token stops working, the others don't),
-  logout-all (the old tokens stop working), the profile and preferences.
+- **Account (users):** the first-run step (journey.start), `me`, a second session and its
+  refresh (as the mobile app does, with the refresh token), signing out everywhere (every
+  refresh token stops working), the profile and preferences, the account export (every
+  participant's part), `users.lock` (no sign-in or refresh while locked) and `users.unlock`.
 - **Onboarding and Discover:** the answers read back; the personality's own job polled to
   `completed`, and a second start refused (`409 already_generated`).
 - **Children:** the list, a change to the child, and its intros (each kept once, from any
@@ -21,11 +25,13 @@ run touches every public route (except Google sign-in, which needs Google):
   release's observations, regenerated after the first watch.
 - **Shared:** the build's health, speech-to-text (a one-second tone, a real transcription
   call) and the APK link (a test APK put in the local assets bucket, then removed).
-- **Admin:** a second account made admin (stack.local_admin) lists and finds accounts and
-  their profile names, adds, finds, lists and removes a registration allow-list entry,
-  reads the parent's children and a circle with the owner's `?location=`, locks and
-  unlocks the parent, and promotes and demotes a third account. The admin is undone and
-  both extra accounts deleted at the end.
+- **AI reports:** `POST /children/{id}/ai-reports` keeps where the content was shown (its
+  circle too), refuses any text, and the purge removes them.
+- **The AI permission withdrawn:** `DELETE /users/me/consents/ai_processing` keeps the child,
+  every service refuses the account until the first-run step is done again, then serves it.
+- **Consent withdrawal, last:** `DELETE /users/me/consents/child_data` purges the children
+  and keeps the account, which is asked for the first-run step again (a token issued
+  before it can't add a child); done again, a child can be added.
 
 The generations use the LLM keys in .env: about ten provider calls and one transcription.
 Each account's password is generated and never printed. Exit code 0 when everything passed.
@@ -38,6 +44,7 @@ import json
 import math
 import struct
 import sys
+import time
 import uuid
 import wave
 from typing import Any
@@ -51,15 +58,15 @@ from stack import (
     GATEWAY,
     MOTO_URL,
     REGION,
+    SIGNIN,
     WalkFailed,
-    auth_gone,
     check,
-    local_admin,
-    new_password,
+    mongo,
     poll,
-    register,
-    seed_email,
+    refresh,
+    sign_in,
     step,
+    users_command,
 )
 
 ASSETS_BUCKET = "person-local-assets-bucket"
@@ -70,45 +77,40 @@ def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _login(email: str, password: str, *, expect: int = 200) -> dict[str, Any]:
-    response = httpx.post(f"{API}/auth/login", json={"email": email, "password": password})
-    return check(response, expect)  # type: ignore[no-any-return]
-
-
 def _signed_in(j: Journey) -> None:
     """A fresh session for the journey's client, after its tokens were revoked."""
-    tokens = _login(j.email, j.password)
-    j.http.headers["Authorization"] = f"Bearer {tokens['access_token']}"
+    j.use(sign_in(j.email, j.password, j.location))
 
 
 # ── the account ────────────────────────────────────────────────────────────────
 
 
 def account(j: Journey) -> None:
-    step("auth: one session's logout ends that session only")
-    other = _login(j.email, j.password)
-    check(httpx.post(f"{API}/auth/logout", headers=_bearer(other["refresh_token"])), 204)
-    check(httpx.post(f"{API}/auth/refresh", headers=_bearer(other["refresh_token"])), 401)
-    check(j.http.get(f"{API}/auth/me"), 200)  # the journey's own session goes on
+    step("users: me, and a second session with its refresh")
+    me = check(j.http.get(f"{API}/users/me"), 200)
+    if me["id"] != j.user_id or not me["onboarded"]:
+        raise WalkFailed(f"me isn't the onboarded account: {me['id']}")
+    other = sign_in(j.email, j.password, j.location)
+    # The mobile app refreshes with the refresh token in the body.
+    refreshed = refresh(other)
+    check(httpx.get(f"{API}/users/me", headers=_bearer(refreshed["access_token"])), 200)
 
-    step("auth: login, me, refresh, logout-all")
-    tokens = _login(j.email, j.password)
-    me = check(httpx.get(f"{API}/auth/me", headers=_bearer(tokens["access_token"])), 200)
-    if me.get("id", me.get("user_id")) != j.user_id:
-        raise WalkFailed(f"me is someone else: {me}")
-    # The mobile app refreshes with the refresh token as a bearer token.
-    refreshed = check(
-        httpx.post(f"{API}/auth/refresh", headers=_bearer(tokens["refresh_token"])), 200
-    )
-    check(httpx.get(f"{API}/auth/me", headers=_bearer(refreshed["access_token"])), 200)
+    step("users: the email code at sign-in (Moto takes it and keeps none)")
+    check(j.http.get(f"{API}/users/me/mfa"), 200)
+    if check(j.http.put(f"{API}/users/me/mfa", json={"email": True}), 200) != {"email": True}:
+        raise WalkFailed("turning on the email code didn't answer {email: true}")
+    check(j.http.put(f"{API}/users/me/mfa", json={"email": False}), 200)
+
+    step("users: signing out everywhere ends every session's refresh token")
     check(
-        httpx.post(f"{API}/auth/logout-all", headers=_bearer(refreshed["access_token"])),
-        200,
+        httpx.post(
+            f"{API}/users/me/signout-everywhere", headers=_bearer(refreshed["access_token"])
+        ),
         204,
     )
-    # Every token issued before it stops working, the journey's own included.
-    check(httpx.get(f"{API}/auth/me", headers=_bearer(refreshed["access_token"])), 401)
-    check(j.http.get(f"{API}/auth/me"), 401)
+    refresh(other, expect=401)
+    refresh(j.tokens, expect=401)
+    check(httpx.post(f"{SIGNIN}/signout"), 204)  # the dev-only sign-in clears its cookies
     _signed_in(j)
 
     step("users: the profile and preferences")
@@ -248,6 +250,15 @@ def children(j: Journey) -> None:
     if child["school"] != "Hillside Primary":
         raise WalkFailed(f"marking an intro changed the child: {child}")
 
+    step("children: a report of AI content keeps where it was shown, never the text")
+    report = {"section": "observations", "reason": "inaccurate", "item": "obs-1"}
+    made = check(j.http.post(f"{j.child}/ai-reports", json=report), 201)
+    check(j.http.post(f"{j.child}/ai-reports", json={**report, "text": "x"}), 422)
+    with mongo() as client:
+        kept = client["children"]["ai_reports"].find_one({"_id": made["id"]})
+    if not kept or kept["child_id"] != j.child_id or kept["circle"] != "release":
+        raise WalkFailed(f"the report isn't kept for the child: {kept}")
+
 
 # ── shared ─────────────────────────────────────────────────────────────────────
 
@@ -294,93 +305,83 @@ def shared(j: Journey) -> None:
         s3.delete_object(Bucket=ASSETS_BUCKET, Key=latest)
 
 
-# ── admin ──────────────────────────────────────────────────────────────────────
+# ── export, lock and withdrawal ────────────────────────────────────────────────
+
+EXPORT_PARTS = ("children", "onboarding", "discover", "grow", "transform", "release")
 
 
-def _register() -> tuple[str, str, str]:
-    """A plain new account: (email, password, user id)."""
-    email, password = seed_email(), new_password()
-    tokens = register(None, email, password, "E2E")
-    return email, password, journey._claims(tokens["access_token"])["sub"]
+def export(j: Journey) -> None:
+    step("users: the account export, every participant's part")
+    exported = check(j.http.get(f"{API}/users/me/export"), 200)
+    if exported["account"].get("_id", exported["account"].get("id")) != j.user_id:
+        raise WalkFailed("the export is someone else's account")
+    missing = [part for part in EXPORT_PARTS if part not in exported["services"]]
+    if missing:
+        raise WalkFailed(f"the export has no part from {missing}")
+    if j.child_id not in json.dumps(exported["services"]["children"]):
+        raise WalkFailed("the export's children part hasn't the child")
 
 
-def admin(j: Journey) -> None:
-    step("admin: accounts, reads with the owner's location, lock, unlock, role")
-    admin_email, admin_password, admin_id = _register()
-    other_email, other_password, other_id = _register()
-    local_admin(admin_id, j.location, admin=True)
-    try:
-        signed_in = _login(admin_email, admin_password)
-        http = httpx.Client(timeout=30, headers=_bearer(signed_in["access_token"]))
-        check(http.get(f"{API}/auth/accounts"), 200)
-        found = check(http.post(f"{API}/auth/accounts/search", json={"email": j.email}), 200)
-        if j.user_id not in str(found):
-            raise WalkFailed(f"the search didn't find the parent: {found}")
-        # The account list's names (users), for the parent and the other account.
-        names = check(
-            http.get(f"{API}/users/profiles", params={"ids": f"{j.user_id},{other_id}"}), 200
-        )
-        if j.user_id not in str(names):
-            raise WalkFailed(f"the profile names leave out the parent: {names}")
+def locked(j: Journey) -> None:
+    step("users.lock, then users.unlock: no sign-in or refresh while locked")
+    users_command("lock", j.location, j.user_id)
+    body = {"location": j.location, "email": j.email, "password": j.password}
+    check(httpx.post(f"{SIGNIN}/signin", json=body), 401)
+    refresh(j.tokens, expect=401)
+    users_command("unlock", j.location, j.user_id)
+    _signed_in(j)
 
-        # The registration allow-list: an email added, found, listed, then removed.
-        allowed = f"{API}/auth/allowed-emails"
-        listed_email = f"e2e-allow-{uuid.uuid4().hex[:12]}@example.com"  # not on it yet
-        entry = check(http.post(allowed, json={"email": listed_email}), 201)
-        check(http.post(allowed, json={"email": listed_email}), 409)  # already_allowed
-        found_entry = check(http.post(f"{allowed}/search", json={"email": listed_email}), 200)
-        if found_entry["key"] != entry["key"] or listed_email in str(found_entry):
-            raise WalkFailed(f"the allow-list search: {found_entry}")  # hint only, never the email
-        page = check(http.get(allowed, params={"limit": 100}), 200)  # newest first
-        if entry["key"] not in [e["key"] for e in page["items"]]:
-            raise WalkFailed("the new allow-list entry isn't listed")
-        check(http.delete(f"{allowed}/{entry['key']}"), 204)
-        check(http.post(f"{allowed}/search", json={"email": listed_email}), 404)
-        owner = {"location": j.location}
-        listed = check(http.get(f"{API}/children", params={"user_id": j.user_id, **owner}), 200)
-        if [c["id"] for c in listed] != [j.child_id]:
-            raise WalkFailed(f"the admin's list: {listed}")
-        check(http.get(j.child, params=owner), 200)
-        check(http.get(f"{j.child}/personality", params=owner), 200)
-        # An admin reads but never writes a child.
-        check(http.patch(j.child, json={"school": "x"}), 403)
 
-        check(http.post(f"{API}/auth/accounts/{j.user_id}/lock", params=owner), 200, 204)
-        check(j.http.get(j.child), 401, 403)  # the parent's session stops at once
-        _login(j.email, j.password, expect=403)  # account_locked
-        check(http.post(f"{API}/auth/accounts/{j.user_id}/unlock", params=owner), 200, 204)
-        _signed_in(j)
-        check(j.http.get(j.child), 200)
+def _children_left(user_id: str) -> int:
+    with mongo() as client:
+        return client["children"]["children"].count_documents({"user_id": user_id})
 
-        role = f"{API}/auth/accounts/{other_id}/role"
-        check(http.patch(role, json={"role": "admin"}, params=owner), 200)
-        promoted = _login(other_email, other_password)
-        me = check(httpx.get(f"{API}/auth/me", headers=_bearer(promoted["access_token"])), 200)
-        if me.get("role") != "admin":
-            raise WalkFailed(f"the promotion didn't stick: {me}")
-        check(http.patch(role, json={"role": "parent"}, params=owner), 200)
-    finally:
-        local_admin(admin_id, j.location, admin=False)
 
-    step("admin: the two extra accounts deleted")
-    for email, password, user_id in (
-        (admin_email, admin_password, admin_id),
-        (other_email, other_password, other_id),
-    ):
-        tokens = _login(email, password)
-        check(
-            httpx.request(
-                "DELETE", f"{API}/auth/account", json={"confirm_email": email},
-                headers=_bearer(tokens["access_token"]),
-            ),
-            202,
-        )  # fmt: skip
-        poll(
-            lambda user_id=user_id: auth_gone(user_id),
-            bool,
-            f"account {user_id} deleted",
-            120,
-        )
+def ai_withdrawal(j: Journey) -> None:
+    step("users: withdrawing the AI permission deletes nothing and asks for the step again")
+    check(j.http.delete(f"{API}/users/me/consents/ai_processing"), 202)
+    withdrawn = time.time()
+    me = check(j.http.get(f"{API}/users/me"), 200)
+    if me["onboarded"] or any(c["type"] == "ai_processing" for c in me["consents"]):
+        raise WalkFailed(f"the account still has the AI permission: {me['consents']}")
+    if _children_left(j.user_id) != 1:
+        raise WalkFailed("withdrawing the AI permission deleted the child")
+    # A token refreshed after it has no onboarded claim: every service refuses it.
+    j.use(refresh(j.tokens))
+    refused = check(j.http.get(j.child), 403)
+    if refused["detail"]["code"] != "onboarding_required":
+        raise WalkFailed(f"the child is still served after the withdrawal: {refused}")
+    # As in withdrawal() below: a token from the withdrawal's own second can't be told apart.
+    time.sleep(max(0.0, math.floor(withdrawn) + 1 - time.time()))
+    j.use(journey.first_run(j.http, j.tokens))
+    check(j.http.get(j.child), 200)
+
+
+def withdrawal(j: Journey) -> None:
+    step("users: withdrawing consent to the children's data purges them, keeps the account")
+    check(j.http.delete(f"{API}/users/me/consents/child_data"), 202)
+    withdrawn = time.time()
+    poll(lambda: _children_left(j.user_id), lambda n: n == 0, "every child purged", 120)
+    with mongo() as client:
+        if client["children"]["ai_reports"].count_documents({"user_id": j.user_id}):
+            raise WalkFailed("the purge left the child's AI reports")
+    me = check(j.http.get(f"{API}/users/me"), 200)
+    if me["onboarded"] or any(c["type"] == "child_data" for c in me["consents"]):
+        raise WalkFailed(f"the account still has the consent: {me['consents']}")
+    # A token issued before the withdrawal still says onboarded: children refuses it.
+    body = {"name": journey.CHILD_NAME, "age": 8, "gender": "boy"}
+    again = check(j.http.post(f"{API}/children", json=body), 403)
+    if again["detail"]["code"] != "onboarding_required":
+        raise WalkFailed(f"a child added after the withdrawal: {again}")
+
+    step("users: the first-run step again, then a child can be added")
+    # A token's `iat` is in whole seconds, so one from the withdrawal's own second can't be
+    # told apart from an older one, and children refuses it (withdrawals.py). A parent takes
+    # longer than that to consent again; the walk waits for the next second.
+    time.sleep(max(0.0, math.floor(withdrawn) + 1 - time.time()))
+    j.use(refresh(j.tokens))
+    j.use(journey.first_run(j.http, j.tokens))
+    check(j.http.post(f"{API}/children", json=body), 201)
 
 
 # ── the walk ───────────────────────────────────────────────────────────────────
@@ -394,7 +395,7 @@ def walk_everything() -> Journey:
         part(j)
     journey.connect(j)
     journey.child_view(j)
-    for part in (children, shared, admin):
+    for part in (children, shared, export, locked, ai_withdrawal, withdrawal):
         part(j)
     return j
 

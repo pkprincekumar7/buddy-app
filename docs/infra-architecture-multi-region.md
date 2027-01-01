@@ -2,13 +2,21 @@
 
 This document is the single source of truth for the multi-region deployment architecture.
 It covers the rationale, the architecture diagram, and each infra and code change: the ones
-built, and the MongoDB Atlas Global Cluster work that is still planned.
+built, and the per-region MongoDB Atlas clusters (one per region, Change 10d), whose code is built
+and whose clusters are still to be made.
+
+> **Sign-in moved to Amazon Cognito** ([cognito-auth-plan.md](cognito-auth-plan.md)): phase 2a
+> deleted the `auth` service and its JWTs, and phase 2b (built) rebuilt the edge for Cognito. The
+> JWT check verifies the access tokens of the environment's pools and routes by the pool (`iss` →
+> location → region), and a second Lambda@Edge function, the token handler on `/auth/*`, serves
+> the web sign-in (plan 5.1, 5.2, 6.4). The web app moves to the token handler in phase 2c and the
+> mobile app to Amplify in 2d, neither built yet. Phases 2a–2d ship together.
 
 ---
 
 ## Background & Decision Trail
 
-### Decision: stg and prod run in ap-south-1 only until the Global Cluster (DEC-01)
+### Decision: stg and prod run in ap-south-1 only until the regional clusters (DEC-01)
 
 prod's database is one Atlas cluster in ap-south-1 (M10, DB-01). A request served from eu-west-1
 or us-east-1 would make several round trips to it, about 120–250 ms each, and the three regions
@@ -18,14 +26,14 @@ way (`shared/routing.json` `served_from: {"stg": "ap-south-1", "prod": "ap-south
 For each, the edge routes every location there, ap-south-1's workers handle every location, and
 Terraform refuses the backend in any other region (`aws_region`, edge `backend_regions`). Users
 keep their own `location`, so the data stays shard-ready. dev and sbx keep the three-region
-routing, which keeps the multi-region stacks and pipelines exercised. When the Global Cluster
-arrives (DB-01 Stage 2), remove stg and prod from `served_from`, apply their other regions, and
+routing, which keeps the multi-region stacks and pipelines exercised. When the regional clusters
+arrive (DB-01 Stage 2, option B, Change 10d), remove stg and prod from `served_from`, apply their other regions, and
 the routing map takes over.
 
 The Claude skills (`.claude/skills/`) repeat this decision: `new-environment` (an environment in
 `served_from` gets `ap-south-1` only), `rotate-secret` (stg's and prod's secrets are in
-`ap-south-1` only) and `add-backend-service` (collections for the Global Cluster, in
-`backend/tools/atlas_zone_ranges.py`). `scripts/check-skill-paths.py` checks only that the files
+`ap-south-1` only) and `scale-service` (each region's connection budget, `region_capacity`).
+`scripts/check-skill-paths.py` checks only that the files
 they name exist, not what they say, so when `served_from` or this decision changes, fix those
 skills in the same change.
 
@@ -115,14 +123,18 @@ evaluated and ruled out for this reason.
 Placing JWT auth at `viewer-request` and geo-routing at `origin-request` would add two
 sequential Lambda invocations per request.
 
-**Resolution — one function at `origin-request`:** `jwt-validator-lambda.js.tpl` combines
-both concerns into one function, associated at `origin-request` (see
-`infra-live-edge/terraform/cloudfront.tf`'s `lambda_function_association`), so each request
-costs one Lambda invocation, not two. It has to be `origin-request`: at `viewer-request`
-CloudFront silently ignores the function's `request.origin` change, so every `/api/*` call
-would go to the bootstrap region whatever the token's `location` (see
-`GLOBAL_ROUTING_MONGO.md` §4.1). `origin-request` fires only on a cache miss, which is safe
-because the cache is disabled on `/api/*`.
+**Resolution — one function per path at `origin-request`:** on `/api/*`,
+`jwt-validator-lambda.js.tpl` combines both concerns into one function, associated at
+`origin-request` (see `infra-live-edge/terraform/cloudfront.tf`'s
+`lambda_function_association`), so each API request costs one Lambda invocation, not two. It
+has to be `origin-request`: at `viewer-request` CloudFront silently ignores the function's
+`request.origin` change, so every `/api/*` call would go to the `alb-backend` origin's region
+whatever the token's location (see `GLOBAL_ROUTING_MONGO.md` §4.1). `origin-request` fires
+only on a cache miss, which is safe because the cache is disabled on `/api/*`.
+
+Since phase 2b the distribution has a second function, but on another path: the token handler
+(`token-handler-lambda.js.tpl`) is the `origin-request` function of the `/auth/*` behaviour,
+which serves the web sign-in. No request runs both, so each still costs one invocation.
 
 **Architectural constraint:** Enabling a cache
 policy on any authenticated endpoint in the future would bypass this Lambda entirely for
@@ -134,13 +146,15 @@ cached responses. This is a hard rule: all `/api/*` behaviours must keep
 Pure IP geo routing (CloudFront-Viewer-Country) routes based on where the user
 currently is, not where their data lives. A user registered in India (data in Atlas APAC
 zone, `location=in`) travelling to the UK would be routed to eu-west-1, causing every
-MongoDB read to cross regions (~150–200 ms penalty). The JWT access token already
-carries a `location` claim (set at login from the user's stored `location` field in the
-users collection). The combined L@E function decodes the token for auth anyway, so
-reading `payload.location` for routing is free. There is no IP-geo fallback in the
-implementation (see Change 1 and the "Fallback behaviour" note below) — `login`/
-`google`/`health` always land on the static bootstrap origin unchanged, while `register`/
-`refresh`/`logout` use a session-cookie or client-header location *hint* instead of IP geo.
+MongoDB read to cross regions (~150–200 ms penalty).
+
+Before phase 2b the `auth` service's tokens carried a `location` claim, and the function routed
+by it. A Cognito access token has no such claim, but it doesn't need one: each location has its
+own user pool, so the token's issuer (`iss`) names the location. The function verifies the
+token against its issuer's keys anyway, so routing by the issuer is free, and a user can't pick
+another location's region without a token from that location's pool. There is no IP-geo
+fallback (see Change 1 and the "Fallback behaviour" note below): a request without a valid
+token is a 401, never routed, and only `GET /api/health` passes without one.
 
 ---
 
@@ -158,42 +172,34 @@ implementation (see Change 1 and the "Fallback behaviour" note below) — `login
                           │     CloudFront      │
                           │  + WAF WebACL       │
                           │  (us-east-1/global) │
-                          └──────┬─────────┬───┘
-                       /api/*    │         │   /*
-                  ┌──────────────┘         └──────────────────────┐
-                  │                                                 │
-                  ▼                                                 ▼
-        ┌───────────────────────────────┐    ┌─────────────────────────┐
-        │       Lambda@Edge             │    │  S3 — frontend assets   │
-        │  origin-request (single fn)   │    │  (us-east-1)            │
-        │                               │    │  OAC — no public access │
-        │  Bypass paths (login/google/  │    └─────────────────────────┘
-        │  health): pass through        │
-        │  unchanged — no auth, no      │
-        │  routing                      │
-        │                               │
-        │  Refresh/logout/register:     │
-        │    • best-effort location     │
-        │      HINT from an existing    │
-        │      cookie/Bearer token, or  │
-        │      (register only)          │
-        │      X-Client-Location header │
-        │    • never blocks; no hint    │
-        │      → falls through to the   │
-        │      static bootstrap origin  │
-        │                               │
-        │  All other /api/*:            │
-        │    • extract access_token     │
-        │      cookie / Bearer header   │
-        │    • verify RS256 sig + exp   │
-        │    • 401 on failure           │
-        │    • resolve payload.location │
+                          └──┬──────┬───────┬──┘
+                     /api/*  │      │       │ /*
+                  ┌──────────┘      │       └──────────────────────────────────┐
+                  │                 └────────────────┐ /auth/*                 │
+                  ▼                                  ▼                         ▼
+        ┌───────────────────────────────┐ ┌──────────────────────┐ ┌─────────────────────────┐
+        │  Lambda@Edge: JWT check       │ │ Lambda@Edge: token   │ │  S3 — frontend assets   │
+        │  origin-request               │ │ handler              │ │  (us-east-1)            │
+        │                               │ │ origin-request       │ │  OAC — no public access │
+        │  GET /api/health: passes      │ │                      │ └─────────────────────────┘
+        │  untouched, to the            │ │ GET  /auth/signin    │
+        │  alb-backend origin           │ │ GET  /auth/callback  │
+        │                               │ │ POST /auth/refresh   │
+        │  Every other /api/*:          │ │ POST /auth/signout   │
+        │    • cross-site write (Origin │ │ GET  /auth/passkey   │
+        │      / Sec-Fetch-Site) → 403  │ │ answers every        │
+        │    • token from __Host-access │ │ request itself:      │
+        │      cookie / Bearer header   │ │ managed login (code  │
+        │    • verify RS256, kid, iss   │ │ + PKCE), the token   │
+        │      (one of the pools),      │ │ endpoint, cookies    │
+        │      token_use, client_id,    │ │ (plan 5.1)           │
+        │      exp → 401 on failure     │ └──────────────────────┘
+        │    • iss → location → region  │
         │      → regional ALB           │
-        │    • 503 if location unmapped │
-        │      or region undeployed     │
-        │      (no default fallback)    │
-        │    • attach X-Origin-Verify   │
-        │      header to the ALB origin │
+        │    • 503 if the region has no │
+        │      backend (no default)     │
+        │    • keep X-Origin-Verify     │
+        │      from the ALB origin      │
         └───────────────┬───────────────┘
                         │ HTTPS/443 to region-specific ALB
                         ▼
@@ -221,7 +227,7 @@ implementation (see Change 1 and the "Fallback behaviour" note below) — `login
   AWS service traffic (ECR image pull, Secrets Manager, CloudWatch, X-Ray):
     ECS ──VPC Interface Endpoint──▶ AWS backbone (never leaves VPC)
 
-  External internet traffic (LLM API calls — OpenAI, Anthropic, Gemini):
+  External internet traffic (LLM API calls — OpenAI, Anthropic):
     ECS ──NAT Gateway──▶ internet
 
   MongoDB traffic:
@@ -229,19 +235,17 @@ implementation (see Change 1 and the "Fallback behaviour" note below) — `login
 
          │PrivateLink       │PrivateLink       │PrivateLink
          ▼                  ▼                  ▼
-┌────────────────────────────────────────────────────────┐
-│             MongoDB Atlas — Global Cluster             │
-│   sharded by `location` field · zone-aware routing     │
-├──────────────────┬──────────────────┬──────────────────┤
-│   Zone: APAC     │    Zone: EU      │  Zone: Americas  │
-│  (ap-south-1)    │  (eu-west-1)     │  (us-east-1)     │
-│  location: in    │  location: eu    │  location: us    │
-│  location: apac  │  location: me    │  location: br    │
-├──────────────────┴──────────────────┴──────────────────┤
-│         cross-zone replication (Atlas managed)         │
-└────────────────────────────────────────────────────────┘
+┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐
+│ Atlas M10        │ │ Atlas M10        │ │ Atlas M10        │
+│ ap-south-1       │ │ eu-west-1        │ │ us-east-1        │
+│ location: in     │ │ location: eu     │ │ location: us     │
+│ location: apac   │ │                  │ │ location: br     │
+│ location: me     │ │                  │ │                  │
+└──────────────────┘ └──────────────────┘ └──────────────────┘
+  one replica set per region (option B, decided 2026-12-30, Change 10d);
+  a region's services reach only their own region's cluster
 
-  cn / ru: excluded, not assigned to any zone — see the Location → ALB region
+  cn / ru: excluded, not assigned to any cluster — see the Location → ALB region
   mapping table below (same exclusion enforced at the edge, for the same reason).
 ```
 
@@ -251,8 +255,9 @@ served from ap-south-1 only (see the Decision above). The **database** side is t
 state, still planned. Each environment has its own single-region Atlas cluster in ap-south-1:
 stg and prod an M10 each, served from ap-south-1 only and reached through PrivateLink
 (`infra-live-backend/terraform/atlas.tf`, DEC-01, DEC-02); dev and sbx an M0 each, reached
-from all three regions through their NAT gateways. The MongoDB Atlas Global Cluster box is planned: see
-Change 10d for what it needs and the Deployment Order for the sequence.
+from all three regions through their NAT gateways. The three regional clusters' code is built (phase 5
+of the Cognito plan) and the clusters are still to be made: see Change 10d for what they need and
+the Deployment Order for the sequence.
 
 **TLS chain:**
 ```
@@ -261,9 +266,10 @@ Browser ──HTTPS──▶ CloudFront ──[L@E origin-request: JWT auth + ge
 ```
 
 **Location → ALB region mapping (as implemented in `jwt-validator-lambda.js.tpl`'s
-`LOCATION_TO_REGION`):**
+`LOCATION_TO_REGION`, rendered from `shared/routing.json`; in an environment in `served_from`,
+stg and prod today, every location goes to that one region instead):**
 
-| JWT `location` value | Routed to ALB region |
+| Token's location (its pool) | Routed to ALB region |
 |---|---|
 | `in` | ap-south-1 |
 | `apac` | ap-south-1 |
@@ -271,33 +277,32 @@ Browser ──HTTPS──▶ CloudFront ──[L@E origin-request: JWT auth + ge
 | `eu` | eu-west-1 |
 | `us` | us-east-1 |
 | `br` | us-east-1 |
-| `cn` | **not routed — 503** (China needs AWS's separate China partition, unreachable from this infrastructure) |
-| `ru` | **not routed — 503** (serving Russia from a commercial region carries OFAC/EAR export-control exposure this business has decided not to take on) |
-| any other unmapped location, or a region not deployed | **not routed — 503** (no default-region fallback; see below) |
+| `cn` | **no pool, so no token — 401** (China needs AWS's separate China partition, unreachable from this infrastructure) |
+| `ru` | **no pool, so no token — 401** (serving Russia from a commercial region carries OFAC/EAR export-control exposure this business has decided not to take on) |
+| a location whose region has no backend in `backend_regions` | **not routed — 503** (no default-region fallback; see below) |
 
 Two choices in this table are worth calling out explicitly: `me` (Middle East) is grouped
 with `ap-south-1`, not `eu-west-1`; and `cn`/`ru` are deliberately excluded rather than
 mapped anywhere — both are compliance decisions made in the code, not omissions.
 
 **Fallback behaviour — no IP-geo routing exists.** The implementation does **not** use
-`CloudFront-Viewer-Country` or any country-to-region map. Instead:
-- `PURE_BYPASS_PATHS` (login, google, health) and any authenticated `/api/*` request
-  whose location is unmapped or undeployed never get `request.origin` rewritten by the
-  Lambda at all — they fall through to the CloudFront distribution's own statically
-  configured origin, `local.bootstrap_region`: the `bootstrap_region` workflow input
-  (`TF_VAR_bootstrap_region`) when it names a region (it must be in `backend_regions`), or
-  the first region in `backend_regions` when it's `auto`, the default; see
-  `infra-live-edge/terraform/variables.tf` and `cloudfront.tf`.
-  An authenticated request with an unmapped/undeployed location gets a 503 instead of
-  silently landing on the bootstrap region — the bootstrap-region fallback only applies
-  to unauthenticated bypass paths.
-- `LOCATION_AWARE_PUBLIC_PATHS` (refresh, logout) and `register` use a **session hint**
-  instead: if an existing `access_token`/`refresh_token` cookie or `Authorization: Bearer`
-  header carries a valid signature (expiry ignored — staleness doesn't matter for a
-  routing hint), its `location` claim is used to pick the ALB, even though an expired
-  token authenticates nothing. `register` additionally falls back to a
-  client-supplied `X-Client-Location` header. No hint found → same bootstrap-region
-  fallback as above, never blocked.
+`CloudFront-Viewer-Country` or any country-to-region map, and since phase 2b it has no
+unauthenticated routing either:
+- `GET /api/health` is the one path that passes without a token. The function leaves
+  `request.origin` alone, so it reaches the distribution's own `alb-backend` origin, the
+  region `local.bootstrap_region` names: the `bootstrap_region` workflow input
+  (`TF_VAR_bootstrap_region`) when it names a region (it must be in `backend_regions`), or the
+  first region in `backend_regions` when it's `auto`, the default (see
+  `infra-live-edge/terraform/variables.tf` and `cloudfront.tf`). That is all
+  `bootstrap_region` decides now.
+- Every other `/api/*` request needs a valid access token or gets a 401; a token whose
+  location's region has no backend gets a 503. Nothing falls back to the bootstrap region.
+- Before phase 2b, login, Google sign-in, registration, refresh and logout were `/api/*`
+  routes that passed without a token, routed by a location hint (an old token or an
+  `X-Client-Location` header) or to the bootstrap region. Sign-in, sign-up and refresh now
+  happen at Cognito (managed login, through the token handler on `/auth/*` for the web app,
+  Amplify for the mobile app), each location's pool in its own region, so the edge has no such
+  paths and no hint.
 
 ---
 
@@ -308,68 +313,73 @@ publishes its ALB FQDN to SSM, and `infra-live-edge` runs last, once every regio
 `backend_regions` has published: its `data.aws_ssm_parameter` reads fail at plan time if any
 parameter is missing.
 
-The Global Cluster for stg and prod (Change 10d, planned) goes in this order:
+The regional clusters for stg and prod (Change 10d) go in this order, for stg first, then prod.
+Each step is the owner's; the full procedure, with the commands, is the runbook,
+[`GLOBAL_ROUTING_MONGO_ATLAS.md`](../GLOBAL_ROUTING_MONGO_ATLAS.md).
 
 ```
-Step 0 — Choose and approve the tier (M30 or larger)        ← not started
-         Today each environment has its own single-region cluster in ap-south-1, made by
-         hand (dev, sbx: M0; stg, prod: M10). A cost decision, not a config toggle.
+Step 0 — Check first: regionalized private endpoints, the MongoDB version, the cost
+         (two more M10s per environment)
 
-Step 1 — Create the Global Cluster                          ← blocked on Step 0
-         GEOSHARDED, one zone per backend region (ap-south-1, eu-west-1, us-east-1), in the
-         environment's Atlas project. Whether by hand or in Terraform is open (Change 10d).
+Step 1 — Make the eu-west-1 and us-east-1 M10s in the environment's Atlas project, by hand,
+         with one database user per service per region, restricted to its own cluster
 
-Step 2 — Remove the environment from served_from (shared/routing.json, DEC-01) and
-         apply terraform-live-backend in each region, ap-south-1 first
-         atlas.tf makes each region's PrivateLink endpoint end to end in the same run.
+Step 2 — Set MONGODB_URIS keyed by region (docs/ci-cd.md): ap-south-1's entry is today's object
 
-Step 3 — Give each region's services their private connection strings
-         (region-level MONGODB_URIS, planned), then restart-live-backend (service = all)
-         in each region.
+Step 3 — Stop the environment (terraform-live-all destroy) with no job or outbox row pending;
+         copy the eu, us and br documents and uploads to their regions; check the counts
 
-Step 4 — terraform-live-edge with all three regions in backend_regions
+Step 4 — Remove the environment from served_from (shared/routing.json, DEC-01), sync, commit,
+         and apply the whole environment in all three regions (terraform-live-all apply,
+         backend_regions ap-south-1,eu-west-1,us-east-1; prod: then promote from stg).
+         atlas.tf makes each region's PrivateLink endpoint, the fill step each region's
+         secrets, and the edge routes each location to its own region.
+
+Step 5 — Check, then delete the moved documents and uploads from ap-south-1
 ```
 
 ---
 
 ## Changes
 
-> **Status: items 1–9 are built; the sections below describe the implementation.** The
+> **Status: items 1–9 are built; the sections below describe the implementation** (the edge
+> as rebuilt for Cognito in phase 2b). The
 > design generalizes to any number of regions via `var.backend_regions` (not three hardcoded
-> ALB variables), fails closed with a 503 on an unmapped/undeployed location instead of
+> ALB variables), fails closed with a 503 on an undeployed location's region instead of
 > defaulting to a region, adds an `X-Origin-Verify` shared-secret header, and runs the
 > Lambda at `origin-request` (see "Why not two separate Lambda@Edge functions?" above).
-> Change 10's backend regions are built; its MongoDB Atlas Global Cluster (Change 10d) is
-> planned and not started.
+> Change 10's backend regions are built; its per-region Atlas clusters (Change 10d, option B)
+> have their code built and are still to be made.
 
 ### 1. `infra-live-edge/functions/jwt-validator-lambda.js.tpl`
 
-`jwt-validator-lambda.js.tpl` combines JWT auth + geo-routing in one `origin-request`
-function:
+`jwt-validator-lambda.js.tpl` combines the Cognito token check and geo-routing in one
+`origin-request` function (plan 5.2). Its top comment lists the steps; in short:
 
-- **Per-region map, not three hardcoded variables.** `REGIONAL_ALB_FQDNS` is built from a
-  `regional_alb_fqdns` map template variable (one entry per region in
-  `var.backend_regions`). This is what lets the edge module support 1, 2, or 3 deployed
-  backend regions without a code change.
-- **Three path classes, not "public vs. authenticated."** `PURE_BYPASS_PATHS` (login,
-  google, health) always pass through unchanged — no auth, no routing.
-  `LOCATION_AWARE_PUBLIC_PATHS` (refresh, logout) and `REGISTER_PATH` (register) use a
-  best-effort **location hint** from an existing session cookie or `Authorization: Bearer`
-  token (expiry ignored — a stale-but-validly-signed token is still a trustworthy routing
-  hint even though, once expired, it can't authenticate anything); `register` additionally falls
-  back to a client-supplied `X-Client-Location` header. None of these three ever block the
-  request — no hint found just leaves `request.origin` untouched. Every other `/api/*`
-  path requires a valid, unexpired token or gets a 401.
-- **No IP-geo fallback exists.** There is no `CloudFront-Viewer-Country` read and no
-  `COUNTRY_TO_REGION` map anywhere in the function. The "fallback" for bypass/no-hint
-  cases is simply not rewriting `request.origin`, which leaves it at whatever the
-  CloudFront distribution's own `alb-backend` origin is statically configured to (see
-  Change 4 below) — `var.bootstrap_region`, or `var.backend_regions[0]` when it's `auto`.
-- **Fails closed, no default region.** An authenticated request whose `location` claim
-  isn't in `LOCATION_TO_REGION`, or whose mapped region isn't in `REGIONAL_ALB_FQDNS`
-  (not deployed), gets a 503 with an explanatory message — never a silent
-  default-region guess. See the location-mapping table above for exactly which
-  locations map where (notably: `cn`/`ru` are deliberately excluded, not defaulted).
+- **Health passes.** `GET /api/health` goes through untouched, to the `alb-backend` origin
+  (the canary's and the load balancers' check). It's the only path without a token: there are
+  no bypass paths for sign-in, registration, refresh or logout, since those happen at Cognito.
+- **Cross-site writes are refused at the edge.** A `POST`, `PUT`, `PATCH` or `DELETE` whose
+  `Origin` isn't the app's (`app_origin`), or that has no `Origin` and a `Sec-Fetch-Site` other
+  than `same-origin` or `none`, gets a 403 `{"detail":{"code":"cross_site_request",...}}`, the
+  same body as the services' `OriginCheckMiddleware` (`backend/common/origin.py`). A request
+  with neither header isn't from a browser page and passes (the mobile app).
+- **The token.** From the `__Host-access` cookie (the web app, set by the token handler) or an
+  `Authorization: Bearer` header (the mobile app, which has no cookie jar).
+- **The rules.** RS256; a `kid`; an `iss` that is one of the environment's pools (one per
+  location of `shared/routing.json`, each in its own region); a signature by a key that pool
+  publishes; `token_use = access` (an ID token is refused); a `client_id` that is one of that
+  pool's app clients (Cognito access tokens have no `aud`); and `exp` not passed, with 30 s of
+  leeway for clock skew (the services' `COGNITO_LEEWAY_SECONDS`). Anything else is a 401. These
+  are the rules AWS's `aws-jwt-verify` applies, written out with Node's built-in `crypto`, so
+  the package has no dependencies: a deliberate change from the plan, which named the library.
+- **Keys.** Each pool's JWKS is read by Terraform at plan time and built into the function
+  (Change 2). A token with a `kid` the function doesn't have (Cognito rotated its keys) makes it
+  fetch that pool's JWKS, at most once a minute per pool with a 1.5 s timeout, and replace that
+  pool's keys. A failed fetch is a 503, not a 401, so an outage doesn't sign users out.
+- **Routing.** The issuer gives the location, `LOCATION_TO_REGION` (served_from-aware) the
+  region, and `REGIONAL_ALB_FQDNS` (one entry per region in `var.backend_regions`) that
+  region's ALB. A region with no backend is a 503, never a default region.
 - **`X-Origin-Verify` header.** Every resolved origin keeps the `customHeaders` of the
   distribution's `alb-backend` origin, which carry a shared secret (`ORIGIN_VERIFY_SECRET`,
   from the GitHub Environment Secret of that name — same value on both `infra-live-edge`
@@ -378,27 +388,50 @@ function:
   missing or mismatching this header, so traffic reaching the ALB via CloudFront's shared
   IP range but *not* through this app's own distribution (and therefore never through this
   Lambda's JWT check) is rejected before it reaches ECS.
-- **Mobile support.** Bearer-token extraction is checked identically to the cookie path
-  throughout — the mobile app has no cookie jar, so it sends its access/refresh token as
-  `Authorization: Bearer` instead. The `setOrigin()` helper also rewrites the `Host`
-  header to the chosen ALB: in an `origin-request` event `Host` still holds the
-  distribution's configured origin (the bootstrap region's ALB) and isn't updated when
-  `request.origin` changes, so without the rewrite the selected ALB gets the wrong `Host`
-  (and TLS SNI) and the request fails.
+- **`Host` rewrite.** The `setOrigin()` helper also rewrites the `Host` header to the chosen
+  ALB: in an `origin-request` event `Host` still holds the distribution's configured origin
+  (the bootstrap region's ALB) and isn't updated when `request.origin` changes, so without the
+  rewrite the selected ALB gets the wrong `Host` (and TLS SNI) and the request fails.
+
+The token handler, `infra-live-edge/functions/token-handler-lambda.js.tpl` (plan 5.1), is the
+other function. It answers `GET /auth/signin?location=` (sets a PKCE cookie holding the location,
+redirects to that location's managed login), `GET /auth/callback` (checks the state, exchanges
+the code with the web client's secret and the PKCE verifier, sets `__Host-access`,
+`__Secure-refresh` and `__Host-loc`), `POST /auth/refresh` (`GetTokensFromRefreshToken` on the pool's regional
+endpoint) and `POST /auth/signout` (revokes the refresh token at `/oauth2/revoke`, clears the
+cookies, 303 to managed login's `/logout`) and `GET /auth/passkey` (redirects to the session's
+location's managed login page for adding a passkey, which returns to `/AccountSettings`). It
+applies the same cross-site rule. A failed
+sign-in redirects to `/?auth_error=` with `cancelled`, `signin_failed` or `unknown_location`.
+It reads each web client's secret from Secrets Manager in us-east-1 the first time that
+location is used.
 
 ---
 
 ### 2. `infra-live-edge/terraform/lambda_edge.tf`
 
 Resources are updated in place rather than renamed (Lambda@Edge can't be destroyed while
-CloudFront replicas exist). The `archive_file` source points at `jwt-validator-lambda.js.tpl`
-(see Change 1) and its template variables are `jwt_public_keys`, `regional_alb_fqdns` (a
-map, not three scalars), `location_to_region`, `jwt_issuer` and `jwt_audience`. The
-origin-verify secret is not a template variable (EDGE-02): the function copies the header
-from the origin config instead. The stack holds `aws_iam_role`,
-`aws_iam_role_policy_attachment`, `aws_lambda_function`, and `time_sleep`. The CloudFront
-`lambda_function_association` (Change 4) points at
-`aws_lambda_function.jwt_validator.qualified_arn`.
+CloudFront replicas exist). The `jwt_validator` `archive_file` renders
+`jwt-validator-lambda.js.tpl` (see Change 1) with four template variables: `pools` (location
+→ its issuer, its app clients' IDs and its keys), `regional_alb_fqdns` (a map, not three
+scalars), `location_to_region` and `app_origin` (`https://` + the app's domain, the one
+`Origin` allowed to write). The `token_handler` `archive_file` renders
+`token-handler-lambda.js.tpl` with `pools` (location → its managed login domain, its pool's
+region, its web client and the Secrets Manager name of that client's secret) and `app_origin`.
+Each function has its own role, `aws_lambda_function` and log groups (`log_retention.tf`); the
+token handler's role may read only the `{app}/{env}/identity/*/web-client-secret` secrets in
+us-east-1. One `time_sleep` waits for both functions' replicas on destroy.
+
+Neither secret is a template variable (anything rendered is readable with
+`lambda:GetFunction`): the JWT check copies X-Origin-Verify from the origin config (EDGE-02),
+and the token handler reads the client secrets at run time.
+
+The pools come from `infra-live-edge/terraform/identity.tf`. For every location it reads, from
+SSM in us-east-1, the `/{app}/{env}/identity/{location}/issuer`, `client_ids` and `domain`
+parameters that `infra-live-identity` writes, and each pool's JWKS with the `hashicorp/http`
+provider's `http` data source, at plan time. So `infra-live-identity` must be applied before
+the edge, or the edge's plan fails. The edge no longer takes a `jwt_public_keys` variable, and
+the `terraform-live-edge` workflow no longer passes `JWT_PUBLIC_KEYS`.
 
 ---
 
@@ -428,9 +461,19 @@ into the Lambda template variable of the same name (Change 1/2).
 `lambda_function_association.event_type` is `"origin-request"` (see "Why not two separate
 Lambda@Edge functions?" above for the rationale). The `alb-backend` origin's `domain_name`
 references `local.regional_alb_fqdns[local.bootstrap_region]` (`var.bootstrap_region`, or
-`var.backend_regions[0]` when it's `auto`): the declared origin only matters as a static
-fallback, with the Lambda dynamically overriding it per request. There is one `alb-backend`
-origin, not one per region.
+`var.backend_regions[0]` when it's `auto`). Only `GET /api/health` reaches it as declared;
+the Lambda points every other `/api/*` request at its token's region. There is one
+`alb-backend` origin, not one per region.
+
+The `/auth/*` behaviour (phase 2b) runs the token handler at `origin-request`, with caching
+off and every viewer header, cookie and query string forwarded (refresh and sign-out read the
+cookies, the callback its query string, the cross-site check `Origin` and `Sec-Fetch-Site`).
+The function answers every request itself; the behaviour names `s3-frontend` only because a
+behaviour must name an origin.
+
+`response_headers.tf` changed with it: the API's CORS allow-headers no longer list
+`X-Client-Location`, and the CSP's `form-action` adds every pool's managed login domain
+(sign-out's form POST to `/auth/signout` redirects there).
 
 ---
 
@@ -438,6 +481,9 @@ origin, not one per region.
 
 Backend regions are `backend_regions` (plural, a validated list — `length > 0` and every
 entry one of `shared/routing.json`'s regions); there is no singular `backend_region`.
+`bootstrap_region` (`auto` or one of `backend_regions`) only picks which region's ALB is the
+`alb-backend` origin, which only `/api/health` reaches. There is no `jwt_public_keys`
+variable: the keys come from the pools (Change 2).
 
 ---
 
@@ -473,21 +519,13 @@ not any tfvars file.
 
 ---
 
-### 9. Backend — the `location` claim
+### 9. Backend — the location of a token
 
-The JWT `location` claim is present in every access and refresh token. From
-`TokenIssuer.issue()` in `backend/auth/app/tokens.py`:
-
-```python
-base = {"sub": user_id, "location": location, "iat": now, "iat_ms": now_ms}
-access = self._encode(
-    {**base, "type": "access", "role": role, "exp": now + self.access_minutes * 60}
-)
-```
-
-The `location` value is the account's `location` field in auth's `auth` collection, which is
-written at registration time from `resolve_region()` in `backend/auth/countries.py`.
-The edge routing needs nothing else from the backend.
+The location comes from the token's issuer: each location has its own Cognito user pool, and
+`backend/common/cognito.py` maps the pool's `iss` to its location (`COGNITO_POOLS`, written by
+the identity stack). The account's `location` is set when it's invited (`users.invite`), in that
+location's pool. The edge routes the same way (Change 1: `iss` → location → region), so the
+edge routing needs nothing else from the backend.
 
 ---
 
@@ -526,58 +564,23 @@ the workflow.
 Applying with `aws_region = eu-west-1` or `aws_region = us-east-1` creates the VPC, ALB, ECS
 and Redis there and publishes the SSM params.
 
-**d. Atlas Global Cluster** (planned)
+**d. Per-location storage: one Atlas cluster per region** (decided 2026-12-30; code built in
+phase 5 of the Cognito plan, clusters still to be made)
 
-> **Starting point:** the clusters themselves aren't in Terraform (only stg's and prod's
-> PrivateLink endpoint is, `atlas.tf`). Each environment's cluster is created by hand in its
-> own Atlas project, single region, ap-south-1: an **M0 (free tier)** for dev and sbx, an M10
-> for stg and prod. dev and sbx stay on M0 by design, so the Global Cluster is for stg and prod.
+> **Decision (2026-12-30): one cluster per region (option B), in all three regions.**
+> ap-south-1 keeps today's M10 for `in`, `apac` and `me`; eu-west-1 gets an M10 for `eu`, and
+> us-east-1 one for `us` and `br`, each sized on its own. With the `auth` service and its
+> unsharded collections gone (phase 2a), nothing needs a cross-region query, so three replica
+> sets do what a Global Cluster would, from about $200 a month instead of $1,200+, with no
+> sharding. The reasons are in [`cognito-auth-plan.md`](cognito-auth-plan.md), 2.3, and the
+> comparison in [`production-readiness-review.md`](production-readiness-review.md), DB-01,
+> "Option B". An Atlas Global Cluster (GEOSHARDED, three zones, M30 or larger) was the earlier
+> plan, superseded that day.
 >
-> **Decision (confirmed): Global Cluster, GEOSHARDED, exactly 3 zones.** One Atlas
-> Global Cluster, zone-sharded on the `location` field, with zones mapped 1:1 to the
-> three backend regions this doc already targets — ap-south-1, eu-west-1, us-east-1 —
-> and no others. This is a deliberate cost boundary, not an oversight: both the backend
-> ECS footprint and the Atlas zone footprint are capped at these same three regions. A
-> broader 8-zone scheme exists elsewhere spanning up to 10 AWS regions (e.g. `apac` →
-> ap-southeast-1/ap-northeast-1, `br` → sa-east-1, `me` → me-south-1/me-central-1) — that
-> scheme is wider than this 3-region target and needs reconciling separately, outside
-> this doc's scope. For this doc's purposes, the backend assigns 6 `location` values
-> (`in`/`apac`/`eu`/`me`/`us`/`br` — see `shared/routing.json`; `cn`/`ru` survive only on
-> legacy accounts, the countries being blocked at registration), which **collapse into the three zones** in the
-> `LOCATION_TO_REGION` map above (APAC/EU/Americas), matching the `REGIONAL_ALB_FQDNS`/
-> API-region targets this doc's Lambda@Edge function routes to. **`cn` and `ru` are
-> deliberately excluded from both** — the Lambda already fails these closed (503, see the
-> Location → ALB region mapping table above), and this Atlas zone design should exclude
-> them the same way rather than assign them a zone that the edge layer will never route
-> traffic to: sharding `cn`/`ru` user data into a zone no ALB ever serves would mean
-> writing data with no corresponding compute path to read it from. If either is added to
-> a zone here, add a matching entry to the edge layer's `LOCATION_TO_REGION` at the same
-> time — the two must stay in sync. `location` is captured on every token and user record
-> (see Change 9), so the remaining reconciliation is infra-only.
->
-> **Alternative under consideration: one cluster per region.** Once the Cognito plan
-> ([`docs/cognito-auth-plan.md`](cognito-auth-plan.md)) is built, auth's unsharded collections
-> (`email_index` and the rest) go, so nothing needs a cross-region query and each region can have
-> its own M10 replica set instead (ap-south-1: today's M10 for `in`/`apac`/`me`; eu-west-1 for `eu`;
-> us-east-1 for `us`/`br`), from about $200 a month instead of $1,200+. The decision above stands
-> until the owner chooses; the comparison and what B changes are in
-> [`production-readiness-review.md`](production-readiness-review.md), DB-01, "Option B", and
-> [`cognito-auth-plan.md`](cognito-auth-plan.md), 2.3. Under B, the Deployment Order's Steps 0–1
-> become "create each region's cluster when its first location opens", and with Step 2 the `eu`,
-> `us` and `br` users' documents and uploads written in ap-south-1 while `served_from` was in force
-> move to their region: copy first, then pause those locations' writes (or run a final catch-up
-> copy) while the edge switches them. Steps 2–4 are otherwise the same.
->
-> **Tier: M30 or larger.** Global Clusters need a dedicated tier of M30 or above (DB-01
-> Stage 2); M0 has no Global Clusters, sharding or PrivateLink. The size above M30 isn't
-> chosen yet: size it from the connection budget (DB-02, TF-03) and get the cost approved:
-> that is Step 0 of the Deployment Order.
->
-> **Where the cluster is defined is open.** Today's clusters are made by hand, and the Global
-> Cluster can be too ([`GLOBAL_ROUTING_MONGO_ATLAS.md`](../GLOBAL_ROUTING_MONGO_ATLAS.md) is that
-> runbook). Or Terraform can own it, with a `mongodbatlas_advanced_cluster` (`cluster_type =
-> "GEOSHARDED"` from the start, not a `REPLICASET` converted later) and a
-> `mongodbatlas_global_cluster_config`. Decide before Step 1.
+> **The clusters are made by hand**, as today's are, each in the environment's own Atlas
+> project; Terraform makes only each region's PrivateLink endpoint (`atlas.tf`). dev and sbx stay
+> on their one M0 in ap-south-1 by design: they hold no real users. `cn` and `ru` get no cluster:
+> the edge already fails them closed (no pool, so a 401).
 
 **PrivateLink per region needs no new code.** MongoDB traffic flows over PrivateLink, not the
 NAT gateway, as stg's and prod's already does. `atlas.tf` is region-agnostic: applied in a
@@ -593,17 +596,29 @@ region with `atlas_project_id` set, it makes that region's endpoint in one run:
 So adding eu-west-1 and us-east-1 is applying `infra-live-backend` there. There is no separate
 Atlas stack or workflow, and no SSM handoff between them.
 
-**Connection strings (planned).** `MONGODB_URIS` (service → its `MONGODB_URI`) is one GitHub
-environment secret, so every region gets the same strings. With an endpoint per region, each
-region's services use their own endpoint's private connection string, so `MONGODB_URIS` needs
-a region level, like the region-keyed maps in b2. That is a change to
-`terraform-live-backend.yml` and `scripts/fill-service-secrets.sh`, not written yet.
+**Connection strings (built).** `MONGODB_URIS` is one GitHub environment secret: either service →
+its `MONGODB_URI`, used in every region (one cluster), or region → that object, like the
+region-keyed maps in b2, so each region's services get their own cluster's private connection
+string. `terraform-live-backend.yml` checks the job's region has an entry, and
+`scripts/fill-service-secrets.sh` fills each region's secrets from it ([ci-cd.md](ci-cd.md)).
+
+**Each region's own capacity (built).** A region's cluster has its own connection limit, so
+`region_capacity` (`infra-live-backend/terraform/capacity.tf`) can set a region's
+`mongodb_connection_budget`, `mongodb_max_pool_size` and tiers' `max_capacity` apart from the
+environment's; the peak-connections check in `ecs.tf` uses them. One M10 per region fits the
+environments' budgets as they are, so no tfvars sets it yet.
+
+**Wrong-region requests (built).** The edge routes by the token's pool, so a request reaches its
+location's region. As a backstop, each service outside local dev and `served_from` refuses a
+token from a location its region doesn't serve with `403 location_not_served`
+(`backend/common/cognito.py`), so nothing is written in the wrong region's cluster.
 
 **Serving from every region.** stg and prod are in `served_from` (DEC-01), and both stacks
 enforce it: `infra-live-backend` refuses an apply outside ap-south-1, and `infra-live-edge`
 requires `backend_regions` to be ap-south-1 alone (both `variables.tf`). Removing the
 environment from `served_from` is what opens the other regions; make that change once the
-Global Cluster exists and the region-level connection strings are in place.
+regional clusters exist, the `eu`, `us` and `br` data has moved, and the region-level
+connection strings are in place.
 
 ---
 
@@ -617,9 +632,9 @@ Global Cluster exists and the region-level connection strings are in place.
 
 2. **Every location's region must actually be deployed.** The Lambda has **no
    default-region fallback**: a location whose mapped region is not in
-   `var.backend_regions` produces a 503 (`resolveRegionalOrigin()` throws rather than
-   guessing an origin) for every authenticated request from that location — a hard outage
-   for those users, not a latency inefficiency.
+   `var.backend_regions` produces a 503 (the function answers it rather than guessing an
+   origin) for every authenticated request from that location — a hard outage for those
+   users, not a latency inefficiency.
 
 3. **Location → region is not maintained in the Lambda template.** Its `LOCATION_TO_REGION`
    is rendered from `shared/routing.json` (via `infra-live-edge/terraform/routing.tf`) — the
@@ -631,15 +646,18 @@ Global Cluster exists and the region-level connection strings are in place.
    be deployed in us-east-1. The `infra-live-edge` Terraform module is pinned
    to us-east-1.
 
-5. **Key rotation works the same in every region.** The function uses a `PUBLIC_KEYS`
-   map keyed by `kid`, so a rotation can add a new key alongside the old one, wait out the
-   overlap window, then remove the old key.
+5. **Signing keys come from the pools, never by hand.** Each pool's JWKS is read at plan
+   time (`identity.tf`), and a token with an unknown `kid` makes the function fetch that
+   pool's JWKS again (at most once a minute), so a Cognito key rotation needs no edge apply.
+   A new pool (a new location) does: apply `infra-live-identity` first, then the edge, which
+   reads its issuer, client IDs and keys.
 
 ---
 
 ## Checklist for Activating a New Region
 
-When adding a fourth region in future:
+When adding a fourth region in future (the per-environment steps, and removing one, are in
+[regions.md](regions.md)):
 
 - [ ] Provision ACM cert in the new region for the internal ALB subdomain; add its ARN to the
       `ACM_CERTIFICATE_ARNS` GitHub environment variable, and the region's buckets to
@@ -647,18 +665,21 @@ When adding a fourth region in future:
 - [ ] Apply `infra-live-backend` for the new region (VPC, ALB, ECS, Redis, VPC interface
       endpoints and, where `ATLAS_PROJECT_ID` is set, the Atlas PrivateLink endpoint and its
       security group, `atlas.tf`)
-- [ ] Where the environment uses the Global Cluster (planned, Change 10d): add a zone for the
-      region to the cluster, give the region's services their private connection strings, then
-      run `restart-live-backend` (service = all) in the region
+- [ ] Where the environment has regional clusters (Change 10d): create the region's cluster and
+      its database users in the environment's Atlas project and add the region's entry to
+      `MONGODB_URIS`, before the region's first apply (which fills its secrets from it)
 - [ ] Add the new region to `var.backend_regions` (a workflow input, not a code change) —
       `infra-live-edge/terraform/ssm_read.tf`'s `for_each` and the Lambda's
       `regional_alb_fqdns` map both pick up the new region automatically; no per-region
       edit to `ssm_read.tf`, `lambda_edge.tf`, or the Lambda template's ALB map is needed
-- [ ] Add the region (with its `atlas_zone`) and the locations it should serve to
+- [ ] Add the region and the locations it should serve to
       `shared/routing.json`, then run `node scripts/sync-routing.mjs` — this one *is* a
       manual edit, since it's a business decision (see Hard Rules 2–3 above), not something
       `var.backend_regions` can infer; the Lambda, CloudFront, WAF, backend and frontends all
       pick it up from that file
+- [ ] Apply `infra-live-identity` for any new location's pool (in its region) before the edge:
+      the edge's plan reads every live location's issuer, client IDs, domain and JWKS. The
+      steps per environment, adding and removing, are in [regions.md](regions.md)
 - [ ] The new region's SSM check happens automatically — `terraform-live-edge.yml`'s
       "Verify SSM parameters exist and are readable" step loops over whatever
       `backend_regions` JSON array is passed in; no hardcoded per-region check to add

@@ -1,4 +1,4 @@
-"""AI generation for discover, grow, transform and release: `common[generation]` (docs/auth-users-split.md, 8).
+"""AI generation for discover, grow, transform and release: `common[generation]` (docs/backend-design.md, 8).
 
 - `jobs`: the job queue in the service's own `jobs` (atomic start, region-scoped claim,
   backoff, completion, cancellation on deletion, superseding when the inputs change);

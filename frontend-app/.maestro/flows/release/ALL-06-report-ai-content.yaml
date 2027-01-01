@@ -1,0 +1,39 @@
+# ALL-06: AI content is labelled (docs/compliance.md C-23), and Report sends one report for it
+# (C-22): the reason picked, then Send report, once. The body (where it was shown, never the
+# text) is checked in src/__tests__/AiNotice.test.tsx and the web's flows/parent.spec.ts.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- runFlow: ../../subflows/to-circles.yaml
+- tapOn:
+    id: circle-release
+- extendedWaitUntil:
+    visible: Nothing selected yet
+    timeout: 30000
+- scrollUntilVisible:
+    element: Made by AI\. It can be wrong\.
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: Report AI content
+    index: 0
+- extendedWaitUntil:
+    visible: Report this content
+    timeout: 30000
+- tapOn: It's wrong or doesn't fit my child
+- tapOn: Send report
+- extendedWaitUntil:
+    visible: Thank you\. We review every report\.
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /children/{id}/ai-reports
+      FIELD: path
+      EXPECTED: '["/children/c-test/ai-reports"]'
+- runFlow: ../../subflows/finish.yaml

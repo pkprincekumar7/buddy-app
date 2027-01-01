@@ -1,4 +1,4 @@
-"""Protocol layer shared by every backend service (docs/auth-users-split.md, section 2).
+"""Protocol layer shared by every backend service (docs/backend-design.md, section 2).
 
 Only code that must behave the same in every service belongs here: token and authz
 checks, the event protocol, internal calls, telemetry and logging conventions. Code used
@@ -9,4 +9,4 @@ change is a new function next to the old one until every service has moved, and 
 major version bump.
 """
 
-__version__ = "0.40.0"
+__version__ = "3.0.0"

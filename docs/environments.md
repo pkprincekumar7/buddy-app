@@ -32,7 +32,7 @@ are account-global), and every Terraform state file and SSM parameter path inclu
 | Terraform state | `terraform-state-files/<APP_NAME>/<env>/<stack>/<region>/terraform.tfstate` |
 | SSM hand-off parameters (always in `us-east-1`) | `/<APP_NAME>/<env>/backend/<region>/…`, `/<APP_NAME>/<env>/edge/…` |
 | ECS / ECR / ALB / Redis | `<APP_NAME>-backend-…-<env>` (task families `<APP_NAME>-<runtime>-<env>`), one ECR repo per service, `<APP_NAME>/<env>/<service>` |
-| MongoDB | **Its own Atlas project and cluster** (`<APP_NAME>-<env>`, e.g. `superpower-sbx`); in it, one database per service, named after the service (`auth`, `users`, …), and one user per service (`<APP_NAME>-<env>-<service>`) |
+| MongoDB | **Its own Atlas project and cluster** (`<APP_NAME>-<env>`, e.g. `superpower-sbx`); in it, one database per service, named after the service (`users`, `children`, …), and one user per service (`<APP_NAME>-<env>-<service>`) |
 | Custom CloudWatch metrics | namespace `Superpower/<service>` (the literal `Superpower`, not `APP_NAME`), dimension `Environment=<env>` |
 
 The database names are the **same in every environment** (the service's name, `MONGODB_DB_NAME`), so two environments on one cluster would share data: each environment needs its own Atlas project and cluster.
@@ -83,6 +83,7 @@ Add `- qa` to the `environment` choice options in:
 | `.github/workflows/terraform-live-edge.yml` | `environment` |
 | `.github/workflows/terraform-live-frontend.yml` | `environment` |
 | `.github/workflows/terraform-live-scheduler.yml` | `environment` |
+| `.github/workflows/terraform-live-identity.yml` | `environment` (it also has `local`, the identity stack's extra environment) |
 | `.github/workflows/deploy-live-backend.yml` | `environment` |
 | `.github/workflows/deploy-live-frontend.yml` | `environment` |
 | `.github/workflows/restart-live-backend.yml` | `environment` |
@@ -103,6 +104,7 @@ Add `"qa"` to the `contains([...], var.environment)` list of `variable "environm
 - `infra-live-edge/terraform/variables.tf`
 - `infra-live-frontend/terraform/variables.tf`
 - `infra-live-scheduler/terraform/variables.tf`
+- `infra-live-identity/terraform/variables.tf`
 
 ### 3.3 tfvars — one file per stack
 
@@ -114,6 +116,7 @@ Copy the closest existing environment and adjust:
 | `infra-live-edge/terraform/tfvars/qa.tfvars` | same choice |
 | `infra-live-frontend/terraform/tfvars/qa.tfvars` | any (no per-env values today) |
 | `infra-live-scheduler/terraform/tfvars/qa.tfvars` | any (schedule times / timezone) |
+| `infra-live-identity/terraform/tfvars/qa.tfvars` | `dev.tfvars` (Essentials, no WAF, no Security Hub) or `stg.tfvars` (WAF, 365-day logs, Security Hub and Config: `enable_security_hub`) |
 
 Settings that matter (backend):
 
@@ -122,9 +125,10 @@ Settings that matter (backend):
 | `vpc_cidrs` | A map with one `/16` **per region** for this environment, listing all three regions even if not deployed yet, so each block is reserved. Pattern: `10.<base>`, `10.<base+1>`, `10.<base+2>` for ap-south-1, eu-west-1, us-east-1 (existing bases: dev `2`, stg `12`, prod `22`, sbx `32`), e.g. qa `10.42`/`10.43`/`10.44`. Every (environment, region) pair must be unique so VPCs can be peered later (NET-01). Values must be `10.x.0.0/16`; Terraform checks the shape and per-environment uniqueness. Subnets are derived in `modules/network` (public `/24` ×3, private `/20` ×3), not configured. |
 | `nat_gateway_count` | 1–3. Each NAT uses one Elastic IP — counts toward the account's per-region EIP quota (section 5). |
 | `elasticache_node_type`, `elasticache_replica_count`, `elasticache_multi_az` | `multi_az = true` needs `replica_count >= 1`. |
-| `runtime_sizes` | CPU, memory, desired count and the autoscaling range for each of the five tiers (`http`, `auth`, `worker`, `generating-worker`, `collector`); every one of the 18 runtimes uses one tier (`services.tf`). All of them count toward the account's Fargate vCPU quota (section 5). dev/sbx run every tier at 256 / 512 × 1; prod runs one task per worker. |
+| `runtime_sizes` | CPU, memory, desired count and the autoscaling range for each of the four tiers (`http`, `worker`, `generating-worker`, `collector`); every one of the 16 runtimes uses one tier (`services.tf`). All of them count toward the account's Fargate vCPU quota (section 5). dev/sbx run every tier at 256 / 512 × 1; prod runs one task per worker. |
 | `mongodb_max_pool_size` | MongoDB connections per task (default 5). |
 | `mongodb_connection_budget` | **Required.** The MongoDB connections this region's tasks may open: the Atlas cluster's limit (M0 500, M10 1500, M20/M30 3000), split between the regions sharing the cluster. The plan fails when every Mongo runtime at its peak (`max_capacity`, or a deploy's surge if larger) × (`mongodb_max_pool_size` + 6 monitoring connections) would exceed it (TF-03). Keep the peak at or under 70% of the limit, for headroom (DB-01). Today: 500 in dev and sbx (M0), 1050 in stg (70% of M10, peak 836), 1050 in prod (70% of M10, peak 1023; its `max_capacity` values are set to fit). |
+| `region_capacity` | Optional, empty by default. Per region, in place of the environment's `mongodb_connection_budget`, `mongodb_max_pool_size` and any tier's `max_capacity` ([cognito-auth-plan.md](cognito-auth-plan.md) 2.3, option B: each region its own Atlas cluster, sized on its own). A region without an entry, and whatever an entry leaves out, uses the environment's values. Set it when a region's cluster is a different tier from the others, for example `{ "ap-south-1" = { mongodb_connection_budget = 2100 } }` for an M20 there. |
 | `worker_spot` | Workers' share of Fargate Spot: `on_demand_base` tasks on demand, then `spot_weight` Spot tasks per further on-demand one (default 1 and 3). `spot_weight = 0` runs them on demand only. HTTP services and the collector always run on demand (TF-03). |
 | `service-token-versions.json` | Not a variable: one file in `infra-live-backend/terraform/`, shared by every environment (a bump rotates that service's keys in each environment at its next apply), `{service: version}` (default 1 each), read by Terraform and by `scripts/service-token-keys.sh`. Bump a service's version to rotate its service-token key pair (SEC-01; `docs/infra-operations.md`). |
 | `enable_guardduty` | GuardDuty in this region, created and destroyed with the environment (on in stg and prod, off in dev and sbx for cost). With one account per environment, any environment may turn it on; in a shared account, see section 5. |
@@ -141,9 +145,9 @@ Settings that matter (edge):
 | `enable_guardduty` | The `us-east-1` detector; set it as the backend's. |
 | `enable_cloudtrail` | Needs `GLOBAL_LOGGING_BUCKET_NAME`. |
 | `enable_waf`, `enable_waf_logging` | `enable_waf_logging` needs `enable_waf` and `GLOBAL_LOGGING_BUCKET_NAME`. |
-| `waf_log_retention_days` | Days WAF logs stay in the global logging bucket before S3 deletes them (default 90, SEC-02). The edge stack owns that bucket's whole lifecycle configuration: put any other rule (say, for `cloudtrail/`) there, not in the console. |
-| `enable_cloudfront_logging`, `cloudfront_log_retention_days` | CloudFront standard logs (v2) as JSON to the global logging bucket under `cloudfront-logs/`, deleted after `cloudfront_log_retention_days` (default 90; OBS-01). Needs `GLOBAL_LOGGING_BUCKET_NAME`. On in prod. |
-| `log_retention_days` | Required. The retention the daily sweeper (`log_retention.tf`) gives the Lambda@Edge and API canary log groups AWS creates with none; set it as the backend's `log_retention_days` (7 dev/sbx, 30 stg, 90 prod). |
+| `waf_log_retention_days` | Days WAF logs stay in the global logging bucket before S3 deletes them (default 90, SEC-02; 365 in prod, `docs/compliance.md` C-30). The edge stack owns that bucket's whole lifecycle configuration: put any other rule (say, for `cloudtrail/`) there, not in the console. |
+| `enable_cloudfront_logging`, `cloudfront_log_retention_days` | CloudFront standard logs (v2) as JSON to the global logging bucket under `cloudfront-logs/`, deleted after `cloudfront_log_retention_days` (default 90, 365 in prod; OBS-01). Needs `GLOBAL_LOGGING_BUCKET_NAME`. On in prod. |
+| `log_retention_days` | Required. The retention the daily sweeper (`log_retention.tf`) gives the Lambda@Edge and API canary log groups AWS creates with none; set it as the backend's `log_retention_days` (7 dev/sbx, 30 stg, 365 prod). |
 | `cloudfront_price_class` | `PriceClass_100` (cheap) or `PriceClass_All`. |
 
 Run `terraform fmt -recursive` and commit.
@@ -154,7 +158,7 @@ These hard-code `dev`, `sbx`, `stg` and `prod` too; a new name fails until it's 
 
 | File | What to change |
 |---|---|
-| `scripts/workflow-inputs.sh` | `check_environment`, which every workflow's validate job calls; and `scripts/workflow-inputs.test.sh`, which checks that `qa` is refused |
+| `scripts/workflow-inputs.sh` | `check_environment`, which every workflow's validate job calls, and `check_identity_environment` (the identity workflow's, with `local`); and `scripts/workflow-inputs.test.sh`, which checks that `qa` is refused |
 | `backend/common/settings_base.py` | `AppEnv` (the tasks' `APP_ENV` is the environment: an unknown one fails settings validation at startup); `STRICT_ENVS` if it's one real users reach |
 | `.github/workflows/terraform-drift.yml` | the `environments` default and description, so the daily drift check covers it |
 | `infra-live-*/terraform/tests/envs/<env>.tftest.hcl`, `check.yml` and `check.sh` | a test file per stack, and the `for env in dev sbx stg prod` loops that run them |
@@ -177,7 +181,8 @@ Do this once in every AWS account that hosts at least one environment.
 
    Attach `AdministratorAccess` (or a scoped policy covering ECS, ECR, ELB, EC2/VPC, ElastiCache,
    CloudFront, WAF, Lambda, S3, Route 53, ACM, Secrets Manager, SSM, IAM, CloudWatch, SNS,
-   X-Ray, GuardDuty, CloudTrail, Kinesis Firehose, EventBridge Scheduler). Its ARN is the
+   X-Ray, GuardDuty, CloudTrail, Kinesis Firehose, EventBridge Scheduler, Cognito, SES, Security
+   Hub, Config). Its ARN is the
    `ROLE_ARN` variable of every environment in this account.
 3. **Terraform state bucket** in `us-east-1` (versioning on). One per account is enough —
    state keys already include `APP_NAME` and environment. Its name is the `STATE_BUCKET` variable.
@@ -192,6 +197,12 @@ Do this once in every AWS account that hosts at least one environment.
      `ecr:GetDownloadUrlForLayer` and `ecr:BatchCheckLayerAvailability` on the source
      repositories (`arn:aws:ecr:<region>:<source account>:repository/<APP_NAME>/<source env>/*`).
      `AdministratorAccess` already includes them.
+6. **AWS Config's service-linked role** (accounts with `enable_security_hub`: stg and prod),
+   before the identity stack's first apply there:
+   `aws iam create-service-linked-role --aws-service-name config.amazonaws.com`. The recorder
+   uses it, as Security Hub's Config.1 control asks; it's account-wide, so no region's run
+   creates it, and the identity stack's plan stops until it exists
+   (`infra-live-identity/terraform/compliance.tf`).
 
 ---
 
@@ -206,8 +217,8 @@ These are the only things that can collide. Everything else is unique by name au
 | S3 buckets: `ASSETS_BUCKET_NAME`, `SPA_BUCKET_NAME`, the `UPLOADS_BUCKET_NAMES` entries | Never share between environments. | The edge/frontend stacks replace the bucket's whole policy with one that trusts only this environment's CloudFront — a shared bucket breaks the other environment with 403s. The backend stack replaces each uploads bucket's policy with its HTTPS-only one (TF-05). |
 | `GLOBAL_LOGGING_BUCKET_NAME` | Must differ from that environment's `us-east-1` entry in `REGIONAL_LOGGING_BUCKET_NAMES`. | Both stacks replace that bucket's policy (and the edge stack its lifecycle rules); the edge one has no ALB-log grant. |
 | `DOMAIN_NAME` + `SUBDOMAIN` + environment | Must produce hostnames no other environment uses. | CloudFront aliases are globally unique across all of AWS. |
-| Atlas project, cluster and `MONGODB_URIS` | **Each environment has its own Atlas project and cluster** (dev and sbx an M0 each, stg and prod an M10 each), with its own database user per service (`<APP_NAME>-<env>-<service>`, `readWrite` plus `collMod` on that service's database only). Never point two environments at one cluster. | The database names don't include the environment (each is the service's name), so a shared cluster means **shared data**: one environment reads and overwrites the other's users and children. |
-| `JWT_PRIVATE_KEY` / `JWT_PUBLIC_KEYS`, `ORIGIN_VERIFY_SECRET`, `EMAIL_HMAC_PEPPER` | Generate fresh per environment (the service-token keys are generated by Terraform per environment and region). | A token from one environment must not be valid in another. |
+| Atlas project, cluster and `MONGODB_URIS` | **Each environment has its own Atlas project and cluster** (dev and sbx an M0 each, stg and prod an M10 each, and after the per-region move an M10 per backend region, [GLOBAL_ROUTING_MONGO_ATLAS.md](../GLOBAL_ROUTING_MONGO_ATLAS.md)), with its own database user per service (`<APP_NAME>-<env>-<service>`, and `<APP_NAME>-<env>-<service>-<region>` for each further region's cluster, `readWrite` plus `collMod` on that service's database only). Never point two environments at one cluster. | The database names don't include the environment (each is the service's name), so a shared cluster means **shared data**: one environment reads and overwrites the other's users and children. |
+| `ORIGIN_VERIFY_SECRET` | Generate fresh per environment (the service-token keys are generated by Terraform per environment and region; user tokens are signed by each environment's own Cognito pools). | A request or token from one environment must not be valid in another. |
 
 Each `REGIONAL_LOGGING_BUCKET_NAMES` entry follows the same rule for every environment that turns
 on `enable_cloudtrail` or `enable_alb_access_logs` (its backend stack replaces that bucket's
@@ -227,6 +238,7 @@ may share one — but the secret must still be set (section 6).
 | Thing | Rule |
 |---|---|
 | **GuardDuty** | AWS allows one detector per account per region. The edge stack owns the `us-east-1` detector; the backend stack creates it in its other regions. With one account per environment this always holds. Environments that share an account: **at most one of them may set `enable_guardduty = true`** (in both its backend and edge tfvars), and destroying that one turns GuardDuty off for the others. |
+| **Security Hub, AWS Config** | One hub and one configuration recorder per account per region, all in the identity stack (`infra-live-identity/terraform/compliance.tf`). With one account per environment this always holds. Environments that share an account: **at most one of them may set `enable_security_hub = true`**, which is why `local`, in dev's account, never does. |
 | OIDC provider | One per account (section 4). |
 
 ### Shared quotas (sum over every environment in the account, per region)
@@ -235,7 +247,7 @@ may share one — but the secret must still be set (section 6).
 |---|---|---|
 | Elastic IPs | 5 | `nat_gateway_count` of every environment in that region |
 | VPCs | 5 | one per environment, plus the default VPC |
-| Fargate On-Demand vCPU | account-specific (often low on new accounts) | Σ over the 18 runtimes of `min_capacity × cpu/1024` for its `runtime_sizes` tier, ×1.5 during rolling deploys where the tier's `desired_count` is 2 or more, ×2 where it's 1 (TF-03's surge limit; up to the `max_capacity` values when scaled out) |
+| Fargate On-Demand vCPU | account-specific (often low on new accounts) | Σ over the 16 runtimes of `min_capacity × cpu/1024` for its `runtime_sizes` tier, ×1.5 during rolling deploys where the tier's `desired_count` is 2 or more, ×2 where it's 1 (TF-03's surge limit; up to the `max_capacity` values when scaled out) |
 | CloudTrail trails | 5 | environments with `enable_cloudtrail = true` (+1 in `us-east-1` for an edge trail) |
 
 Raise anything that would exceed its quota **before** the first apply.
@@ -258,22 +270,16 @@ Create the GitHub Environment (Settings → Environments → New environment →
 | `HOSTED_ZONE_ID` | Route 53 zone of `DOMAIN_NAME`, in the same account |
 | `ASSETS_BUCKET_NAME` | This environment's assets bucket (`us-east-1`) |
 | `SPA_BUCKET_NAME` | This environment's frontend bucket (`us-east-1`) |
-| `JWT_PUBLIC_KEYS` | Public key map matching `JWT_PRIVATE_KEY`, see [jwt-keys.md](jwt-keys.md). Required by the backend **and** edge workflows; must contain `JWT_KEY_ID`'s public key, because every service but auth verifies with these keys only (the backend workflow checks it matches `JWT_PRIVATE_KEY`) |
-| `JWT_KEY_ID` | Optional, defaults to `key-v1` |
-| `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `GEMINI_MODEL` | All three |
-| `GOOGLE_CLIENT_ID` | Google OAuth Web client ID |
-| `VITE_GOOGLE_CLIENT_ID` | Same value as `GOOGLE_CLIENT_ID` |
+| `OPENAI_MODEL`, `ANTHROPIC_MODEL` | Both |
 
 ### Secrets — required for every environment
 
 | Secret | Value |
 |---|---|
-| `JWT_PRIVATE_KEY` | RSA private key, see [jwt-keys.md](jwt-keys.md) |
 | `ORIGIN_VERIFY_SECRET` | Long random string with no `*` or `?` (the ALB treats them as wildcards), e.g. `openssl rand -hex 32` |
 | `ORIGIN_VERIFY_SECRET_NEXT` | **Don't create it at setup.** Optional, set only during a rotation; see [infra-operations.md](infra-operations.md#rotating-the-origin-verify-secret) |
-| `MONGODB_URIS` | JSON object, service → its own connection string (every service but shared), see [ci-cd.md](ci-cd.md) |
-| `EMAIL_HMAC_PEPPER` | `openssl rand -hex 32`; back it up, and change it only by the versioned rotation in [auth-users-split.md](auth-users-split.md) 6.5 |
-| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` | At least one |
+| `MONGODB_URIS` | JSON object, service → its own connection string (every service but shared), or, with one Atlas cluster per region, region → that object, with an entry for every backend region; see [ci-cd.md](ci-cd.md) |
+| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | At least one. Not Gemini: its API terms forbid services likely to be used by under-18s, while OpenAI's and Anthropic's allow them on conditions ([compliance.md](compliance.md) C-04) |
 
 ### Required per backend region — environment **variables** (TF-01)
 
@@ -293,8 +299,9 @@ Under **Settings → Environments → `<env>` → Variables** (not Secrets): thr
 | `ATLAS_PROJECT_ID` (variable), `MONGODB_ATLAS_PUBLIC_KEY` and `MONGODB_ATLAS_PRIVATE_KEY` (secrets) | stg and prod (required): the Atlas project and a project-scoped API key, for the PrivateLink endpoint Terraform makes (DEC-02). Not set in dev and sbx |
 | `OPS_EMAIL` (variable) | When backend `enable_ops_email = true` or edge `enable_alarms = true` (both on in stg and prod), or scheduler `enable_alarms = true` (stg). Use a team address, since variables show in logs. |
 | `ALARM_PUSH_DEVICE_ARNS` (variable) | Optional, where edge `enable_alarms = true`: a JSON list of AWS Console Mobile App device ARNs (`["arn:aws:consolemobileapp:…:device/…"]`) that get a push for every alarm going into ALARM (edge `alarms.tf`, AWS User Notifications, no charge). Turn on push notifications in the app first; the device's ARN is then in User Notifications. Unset: no push |
+| `COGNITO_GOOGLE_CLIENT_ID` (variable), `COGNITO_GOOGLE_CLIENT_SECRET` (secret) | For Google sign-in through the Cognito user pools (`terraform-live-identity.yml`). In dev also `LOCAL_COGNITO_GOOGLE_CLIENT_ID` and `LOCAL_COGNITO_GOOGLE_CLIENT_SECRET`, for the `local` identity environment. See [ci-cd.md](ci-cd.md) |
 | `GIT_ACTIONS_PAT` (secret) | When using the scheduler (`terraform-live-scheduler.yml`): a **fine-grained** GitHub token, this repository only, **Actions: Read and write** and nothing else (SEC-03). Settings → Developer settings → Personal access tokens → Fine-grained tokens. It expires: renew it and re-apply the scheduler |
-| `IOS_CLIENT_ID` (variable: a public OAuth client ID); `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` (secrets). `IOS_APPLE_TEAM_ID` (variable) is optional: the build reads the Team ID from the provisioning profile, and checks it against this when set | Only for building iOS IPAs (`build-ios-ipa.yml`) |
+| `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` (secrets). `IOS_APPLE_TEAM_ID` (variable) is optional: the build reads the Team ID from the provisioning profile, and checks it against this when set | Only for building iOS IPAs (`build-ios-ipa.yml`) |
 
 ---
 
@@ -303,7 +310,7 @@ Under **Settings → Environments → `<env>` → Variables** (not Secrets): thr
 | Where | What |
 |---|---|
 | Google Cloud → OAuth client (Web) | Add `https://<public hostname>` to **Authorized JavaScript origins**. |
-| MongoDB Atlas | Create the environment's **own project** (`<APP_NAME>-<env>`) and cluster, and one database user per service, named `<APP_NAME>-<env>-<service>` (e.g. `superpower-sbx-grow`), with `readWrite` plus the `collMod` action on its own database only (a custom role: each service keeps its collections' `$jsonSchema` validators current with `collMod`, which `readWrite` lacks). `MONGODB_URIS` holds each user's connection string ([ci-cd.md](ci-cd.md)). **stg and prod** (M10, ap-south-1): no IP access list; Terraform makes the PrivateLink endpoint (`ATLAS_PROJECT_ID`, the `MONGODB_ATLAS_*` key, DEC-02), and `MONGODB_URIS` holds the private-endpoint strings. **dev and sbx** (M0): allow the NAT Elastic IPs in **Network Access** after each backend apply. |
+| MongoDB Atlas | Create the environment's **own project** (`<APP_NAME>-<env>`) and cluster, and one database user per service, named `<APP_NAME>-<env>-<service>` (e.g. `superpower-sbx-grow`), with `readWrite` plus the `collMod` action on its own database only (a custom role: each service keeps its collections' `$jsonSchema` validators current with `collMod`, which `readWrite` lacks). `MONGODB_URIS` holds each user's connection string ([ci-cd.md](ci-cd.md)). **stg and prod** (M10, ap-south-1; one per backend region after the per-region move, each region's users restricted to its cluster and `MONGODB_URIS` keyed by region, [GLOBAL_ROUTING_MONGO_ATLAS.md](../GLOBAL_ROUTING_MONGO_ATLAS.md)): no IP access list; Terraform makes the PrivateLink endpoint (`ATLAS_PROJECT_ID`, the `MONGODB_ATLAS_*` key, DEC-02), and `MONGODB_URIS` holds the private-endpoint strings. **dev and sbx** (M0): allow the NAT Elastic IPs in **Network Access** after each backend apply. |
 
 ---
 
@@ -311,7 +318,15 @@ Under **Settings → Environments → `<env>` → Variables** (not Secrets): thr
 
 For stg, the step-by-step version, with the checks that close the production-readiness items needing a running environment, is [stg-first-deploy.md](stg-first-deploy.md).
 
-1. **Apply everything:** run `terraform-live-all.yml` with `action = apply`, the environment,
+1. **Identity stack first:** run `terraform-live-identity.yml` with `action = plan`, then
+   `apply`, in the backend regions at least (dev and sbx), or in any one region (stg and prod,
+   served from `ap-south-1`); more can follow one at a time ([regions.md](regions.md)). A
+   location is live once its region's identity stack is applied, and the edge and backend read
+   only the live locations' pools ([cognito-auth-plan.md](cognito-auth-plan.md) 6.5; prod after
+   stg, at the same commit). `terraform-live-all.yml` stops while no location is live, or a
+   backend region's own identity stack is missing (dev and sbx). It's never destroyed by a
+   workflow, so this is once per environment and region.
+2. **Apply everything:** run `terraform-live-all.yml` with `action = apply`, the environment,
    its backend regions, and `deploy = true`. It runs backend (all regions in parallel) → edge →
    frontend → deploy backend → deploy frontend. For **prod** it stops after frontend: prod is
    never deployed from a fresh build (CI-03), so once its infrastructure is applied, run
@@ -323,15 +338,15 @@ For stg, the step-by-step version, with the checks that close the production-rea
    `terraform-live-edge.yml`, then `terraform-live-frontend.yml`, then
    `deploy-live-backend.yml` and `deploy-live-frontend.yml` (or, for prod, the two promote
    workflows).
-2. **Plans on a brand-new environment:** only the backend can be planned before anything is
+3. **Plans on a brand-new environment:** only the backend can be planned before anything is
    applied — edge and frontend skip their plan with a **Partial plan** warning until the stack
    before them has been applied.
-3. **Check:** open `https://<public hostname>`, sign in, and look at `/api/health`.
-4. **Promotion:** once the environment has a running build, it can be the source or target of
+4. **Check:** open `https://<public hostname>`, sign in, and look at `/api/health`.
+5. **Promotion:** once the environment has a running build, it can be the source or target of
    `promote-live-backend.yml` / `promote-live-frontend.yml` (for the paths added in 3.1). Each
    promotion reads the source with the source's `ROLE_ARN` and writes the target with the
    target's, so source and target may be in different accounts.
-5. **Optional nightly start/stop** (non-prod only): run `terraform-live-scheduler.yml` with
+6. **Optional nightly start/stop** (non-prod only): run `terraform-live-scheduler.yml` with
    `action = apply`, `schedule_enabled = true` and the full `target_aws_regions` (the defaults
    are `plan`, `false` and `ap-south-1`). It can never be enabled for `prod`.
 
@@ -341,15 +356,16 @@ For stg, the step-by-step version, with the checks that close the production-rea
 
 **Code (new environment names only)**
 - [ ] Environment added to the workflow choice lists (3.1), incl. promotion paths
-- [ ] Environment added to the four Terraform `variable "environment"` lists (3.2)
+- [ ] Environment added to the five Terraform `variable "environment"` lists (3.2)
 - [ ] Environment added to the other lists of names (3.4): `workflow-inputs.sh` and its test, `AppEnv`, the drift defaults, the per-environment Terraform tests
-- [ ] `tfvars/<env>.tfvars` for backend, edge, frontend, scheduler (3.3), with a `vpc_cidrs` map whose `/16`s don't overlap any other environment's
+- [ ] `tfvars/<env>.tfvars` for backend, edge, frontend, scheduler, identity (3.3), with a `vpc_cidrs` map whose `/16`s don't overlap any other environment's
 
 **AWS account (once per account)**
 - [ ] OIDC provider and deploy role, trust limited to the account's environments (4)
 - [ ] State bucket in `us-east-1` (4)
 - [ ] Quotas fit the sum of all environments in the account (5)
 - [ ] At most one environment with `enable_guardduty = true` in the account (5)
+- [ ] At most one environment with `enable_security_hub = true` in the account (5)
 
 **Per environment**
 - [ ] Hosted zone in the environment's account (5)
@@ -360,4 +376,4 @@ For stg, the step-by-step version, with the checks that close the production-rea
 - [ ] `terraform-live-all.yml` apply with deploy (8)
 
 Related: [ci-cd.md](ci-cd.md) (workflows and secret reference), [infra-operations.md](infra-operations.md)
-(SSM hand-off, state paths, DNS names), [jwt-keys.md](jwt-keys.md).
+(SSM hand-off, state paths, DNS names), [cognito-auth-plan.md](cognito-auth-plan.md) (the identity stack).

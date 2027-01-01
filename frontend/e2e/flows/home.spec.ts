@@ -61,3 +61,38 @@ test.describe('in an Android browser', () => {
     await expect(download(page)).toBeEnabled();
   });
 });
+
+// Home's passkey prompt (e2e/FLOWS.md, ACC-11): once on this device after the first-run step
+// (components/home/PasskeyPrompt.tsx). The other tests' Home has it put away (fixtures.ts);
+// layout.spec.ts checks its layout and accessibility.
+test.describe("Home's passkey prompt", () => {
+  const prompt = (page: import('@playwright/test').Page) =>
+    page.getByRole('region', { name: 'Sign in faster with a passkey' });
+
+  test('ACC-11 the prompt shows once; Not now puts it away for good', async ({ api, page }) => {
+    await api.passkeyPrompt(page);
+    await page.goto('/');
+    await expect(prompt(page)).toBeVisible();
+    await prompt(page).getByRole('button', { name: 'Not now' }).click();
+    await expect(prompt(page)).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
+    await expect(prompt(page)).toHaveCount(0);
+    expect(api.edge.passkeys).toBe(0);
+  });
+
+  test('ACC-11 Add a passkey visits managed login and the prompt is done', async ({
+    api,
+    page,
+  }) => {
+    await api.passkeyPrompt(page);
+    await page.goto('/');
+    await prompt(page).getByRole('link', { name: 'Add a passkey' }).click();
+    // Managed login comes back to Account settings (the web client's second callback URL).
+    await expect(page).toHaveURL('/AccountSettings');
+    expect(api.edge.passkeys).toBe(1);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Continue Your Journey' })).toBeVisible();
+    await expect(prompt(page)).toHaveCount(0);
+  });
+});

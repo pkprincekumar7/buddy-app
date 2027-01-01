@@ -9,19 +9,22 @@ import React, {
 } from 'react';
 import type { ReactNode } from 'react';
 import { DeviceEventEmitter } from 'react-native';
-import { GoogleSignin } from '@react-native-google-signin/google-signin';
-import { toast } from '@/lib/toast';
-import {
-  api,
-  AUTH_EXPIRED_EVENT,
-  dispatchAuthExpired,
-  resolveAuthExpiry,
-} from '@/api/client';
+import { AUTH_EXPIRED_EVENT, ONBOARDING_REQUIRED_EVENT } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import { account, type CurrentUser } from '@/api/account';
+import { session, type Credentials } from '@/api/session';
 import { queryClientInstance } from '@/lib/query-client';
+import { authErrorMessage } from '@/lib/apiError';
+import { forgetExports } from '@/lib/exportFile';
 
-type UserData = CurrentUser;
+// Who is signed in, from `GET /api/v1/users/me` (docs/cognito-auth-plan.md 4.3), as on the web
+// (frontend/src/lib/AuthContext.tsx): the session (api/session.ts) holds the tokens, and a 401
+// from /me (after the one refresh serviceFetch makes) means signed out. An account whose
+// first-run step isn't done sees only that step (`needsFirstRun`).
+//
+// Navigation differs on purpose: the root navigator renders a different screen set for each
+// state (src/navigation/index.tsx), so flipping `isAuthenticated` or `needsFirstRun` IS the
+// redirect.
 
 interface AuthErrorValue {
   type: 'unknown';
@@ -29,47 +32,59 @@ interface AuthErrorValue {
 }
 
 interface AuthContextValue {
-  user: UserData | null;
+  user: CurrentUser | null;
   isAuthenticated: boolean;
   isLoadingAuth: boolean;
   authError: AuthErrorValue | null;
-  logout: (shouldRedirect?: boolean) => Promise<void>;
+  /** The first-run step is due: `onboarded` is false, or the services keep refusing the
+   *  token's missing `onboarded` claim after a refresh (the step's save then sets it again). */
+  needsFirstRun: boolean;
+  /** The first-run step was saved and the tokens refreshed: read the account again. */
+  finishFirstRun: () => Promise<void>;
+  /** Sign in to `location` (managed login, or the dev-only form's `credentials`), then read
+   *  the account. Throws what the sign-in threw. */
+  signIn: (location: string, credentials?: Credentials) => Promise<void>;
+  /** End the session (managed login's logout opens briefly), then show the sign-in screen. */
+  logout: () => Promise<void>;
   checkAppState: (options?: { withLoading?: boolean }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-/**
- * Same session logic as the web AuthContext. Navigation differs on purpose:
- * the web navigates to /Login or /Home when auth state changes; here the
- * root navigator renders a different screen set for each auth state (see
- * src/navigation/index.tsx), so flipping `isAuthenticated` IS the redirect.
- */
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
-  const [user, setUser] = useState<UserData | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [user, setUser] = useState<CurrentUser | null>(null);
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [authError, setAuthError] = useState<AuthErrorValue | null>(null);
-  const silentRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
   // The account the query cache was filled for: keys like ['children'] aren't per-user,
   // so the cache is cleared whenever that account changes or signs out.
   const cachedUserIdRef = useRef<string | null>(null);
+  // A fresh token without the `onboarded` claim, though the account may say onboarded (the
+  // step's save set the record but not the claim): the step, safe to repeat, sets it again.
+  const [claimMissing, setClaimMissing] = useState(false);
+  const claimBusyRef = useRef(false);
 
-  const clearUserCache = useCallback(() => {
+  const signedOut = useCallback(() => {
     cachedUserIdRef.current = null;
+    // The account's copy, if one is still in the cache, goes with the session.
+    forgetExports();
     queryClientInstance.clear();
+    setUser(null);
+    setAuthError(null);
+    setClaimMissing(false);
   }, []);
 
   const checkAppState = useCallback(
     async (options: { withLoading?: boolean } = {}) => {
       const withLoading = options.withLoading !== false;
       setAuthError(null);
-      if (withLoading) {
-        setIsLoadingAuth(true);
-      }
+      if (withLoading) setIsLoadingAuth(true);
       try {
+        await session.restore();
+        // No session on this device: signed out, without asking the API.
+        if ((await session.accessToken()) === null) {
+          signedOut();
+          return;
+        }
         const currentUser = await account.current();
         if (
           cachedUserIdRef.current !== null &&
@@ -79,30 +94,22 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
         cachedUserIdRef.current = currentUser.id;
         setUser(currentUser);
-        setIsAuthenticated(true);
       } catch (error) {
-        console.error('Auth check failed:', error);
         if (error instanceof ApiError && error.status === 401) {
-          void account.logout();
-          clearUserCache();
-          setUser(null);
-          setIsAuthenticated(false);
-          setAuthError(null);
+          // Refused after the one refresh (an account being deleted, say): the tokens kept
+          // here are no use, and left in the Keychain they'd bring this back on every start.
+          await session.forget();
+          signedOut();
         } else {
+          console.error('Auth check failed:', error);
           setUser(null);
-          setIsAuthenticated(false);
-          const msg =
-            (error as Error)?.message ??
-            'Service temporarily unavailable. Please try again later.';
-          setAuthError({ type: 'unknown', message: msg });
+          setAuthError({ type: 'unknown', message: authErrorMessage(error) });
         }
       } finally {
-        if (withLoading) {
-          setIsLoadingAuth(false);
-        }
+        if (withLoading) setIsLoadingAuth(false);
       }
     },
-    [clearUserCache],
+    [signedOut],
   );
 
   useEffect(() => {
@@ -110,77 +117,54 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [checkAppState]);
 
   useEffect(() => {
-    const onExpired = (detail: unknown) => {
-      // Session expiry is silent (expected/routine); a locked account carries
-      // a specific reason (see client.ts's request()) worth surfacing.
-      const rawMessage =
-        detail && typeof detail === 'object'
-          ? (detail as { message?: unknown }).message
-          : undefined;
-      const message = typeof rawMessage === 'string' ? rawMessage : null;
-      if (message && message !== 'Session expired') {
-        toast.error(message);
-      }
-      void account.logout();
-      clearUserCache();
-      setUser(null);
-      setIsAuthenticated(false);
-      setAuthError(null);
+    // The refresh was refused: the session ended (signed out elsewhere, or deleted). Forgotten
+    // here only: a sign-out would open managed login's logout in the browser, unasked.
+    const onExpired = () => {
+      void session.forget();
+      signedOut();
     };
-    const sub = DeviceEventEmitter.addListener(AUTH_EXPIRED_EVENT, onExpired);
-    return () => sub.remove();
-  }, [clearUserCache]);
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-
-    const ACCESS_LIFETIME_MS = 30 * 60 * 1000;
-    const BUFFER_MS = 60 * 1000;
-
-    const schedule = () => {
-      silentRefreshTimerRef.current = setTimeout(() => {
-        void (async () => {
-          try {
-            await api.auth.silentRefresh();
-            schedule();
-          } catch (err) {
-            if (
-              err instanceof ApiError &&
-              (err.status === 401 || err.status === 403)
-            ) {
-              const { status, message } = resolveAuthExpiry(err);
-              dispatchAuthExpired(status, message);
-            } else {
-              silentRefreshTimerRef.current = setTimeout(schedule, 30_000);
-            }
-          }
-        })();
-      }, ACCESS_LIFETIME_MS - BUFFER_MS);
+    // A service refused a freshly refreshed token as not onboarded (serviceFetch): a consent
+    // withdrawn, or the claim never set. The first-run step shows either way, with the
+    // account read again (the requests of a busy screen are coalesced into one read).
+    const onOnboardingRequired = () => {
+      setClaimMissing(true);
+      if (claimBusyRef.current) return;
+      claimBusyRef.current = true;
+      void checkAppState({ withLoading: false }).finally(() => {
+        claimBusyRef.current = false;
+      });
     };
+    const subs = [
+      DeviceEventEmitter.addListener(AUTH_EXPIRED_EVENT, onExpired),
+      DeviceEventEmitter.addListener(
+        ONBOARDING_REQUIRED_EVENT,
+        onOnboardingRequired,
+      ),
+    ];
+    return () => subs.forEach(sub => sub.remove());
+  }, [checkAppState, signedOut]);
 
-    schedule();
-
-    return () => {
-      if (silentRefreshTimerRef.current)
-        clearTimeout(silentRefreshTimerRef.current);
-    };
-  }, [isAuthenticated]);
-
-  // `shouldRedirect` is kept for API parity with the web; the redirect to
-  // Login happens implicitly when isAuthenticated flips to false.
-  const logout = useCallback(
-    async (_shouldRedirect = true) => {
-      // The session ends on the server best-effort; the local sign-out happens either way.
-      await account.logout();
-      // Also drop the native Google session so the account picker shows next time.
-      await GoogleSignin.signOut().catch(() => {});
-      clearUserCache();
-      setUser(null);
-      setIsAuthenticated(false);
-      setAuthError(null);
+  const signIn = useCallback(
+    async (location: string, credentials?: Credentials) => {
+      await session.signIn(location, credentials);
+      await checkAppState({ withLoading: false });
     },
-    [clearUserCache],
+    [checkAppState],
   );
+
+  const logout = useCallback(async () => {
+    // The session ends on the server best effort; the local sign-out happens either way.
+    await session.signOut();
+    signedOut();
+  }, [signedOut]);
+
+  const finishFirstRun = useCallback(async () => {
+    setClaimMissing(false);
+    await checkAppState({ withLoading: false });
+  }, [checkAppState]);
+
+  const isAuthenticated = user !== null;
+  const needsFirstRun = user !== null && (!user.onboarded || claimMissing);
 
   const contextValue = useMemo(
     () => ({
@@ -188,10 +172,23 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       isAuthenticated,
       isLoadingAuth,
       authError,
+      needsFirstRun,
+      finishFirstRun,
+      signIn,
       logout,
       checkAppState,
     }),
-    [user, isAuthenticated, isLoadingAuth, authError, logout, checkAppState],
+    [
+      user,
+      isAuthenticated,
+      isLoadingAuth,
+      authError,
+      needsFirstRun,
+      finishFirstRun,
+      signIn,
+      logout,
+      checkAppState,
+    ],
   );
 
   return (

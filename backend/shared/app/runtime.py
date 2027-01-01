@@ -1,8 +1,8 @@
 """What the shared service runs on: settings, authorization, rate limits, OpenAI's
 transcription client and S3 for the APK link.
 
-Shared has no database (docs/auth-users-split.md, 13.3), so MONGODB_URI isn't needed:
-the runtime is built once per process when JWT_PUBLIC_KEYS is set (`Runtime.from_env`).
+Shared has no database (docs/backend-design.md, 13.3), so MONGODB_URI isn't needed:
+the runtime is built once per process when COGNITO_POOLS is set (`Runtime.from_env`).
 Without it every route but the health checks answers 503. Speech-to-text needs
 OPENAI_API_KEY (`503 transcription_not_configured` otherwise), the APK link
 ASSETS_BUCKET_NAME (`503 downloads_not_configured`).
@@ -20,9 +20,9 @@ import boto3
 from botocore.config import Config
 from pydantic import Field, field_validator
 
-from common.authz import Authorizer, AuthzConfig
+from common.cognito import CognitoAuthorizer, CognitoConfig
 from common.dependencies import start_dependency_probe, stop_dependency_probe
-from common.internal_client import InternalClient, authz_fill
+from common.internal_client import InternalClient
 from common.limiter import RateLimits
 from common.settings_base import ServiceSettings, filled
 
@@ -61,7 +61,7 @@ class SharedSettings(ServiceSettings):
 @dataclass
 class Runtime:
     settings: SharedSettings
-    authorizer: Authorizer
+    authorizer: CognitoAuthorizer
     internal: InternalClient
     limits: RateLimits
     openai: Any = None  # AsyncOpenAI, or None without a key
@@ -102,9 +102,7 @@ class Runtime:
             )
         return cls(
             settings=settings,
-            authorizer=Authorizer(
-                AuthzConfig.from_env(environ), cache=cache, fill=authz_fill(internal)
-            ),
+            authorizer=CognitoAuthorizer(CognitoConfig.from_env(environ)),
             internal=internal,
             # The limiter's keys are prefixed with the service name: its Valkey user may
             # write only LIMITS:LIMITER/shared/*.

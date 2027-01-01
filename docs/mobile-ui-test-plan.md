@@ -3,7 +3,7 @@
 A plan for automated tests that run the mobile app (`frontend-app/`) on the iOS Simulator and
 an Android emulator and drive its UI flows end to end with [Maestro](https://maestro.dev), the
 way the web app's Playwright suite does in a browser ([web-ui-test-plan.md](web-ui-test-plan.md)).
-Phases 0 to 5 are built: the stand-in, the test build, the 15-flow smoke set, 13 navigation and child view flows, 16 write flows, 7 state flows, 11 auth and admin flows and 11 generation and Discover flows (73 in all) pass on both platforms. Phase 6 added CI: `maestro.yml` runs the flows on both platforms; `check.yml` calls it for the smoke sets and it runs every flow by hand or weekly, each behind a repository variable (section 12.3); `./check.sh maestro-android` / `maestro-ios` run them locally.
+Phases 0 to 5 are built: the stand-in, the test build, the 15-flow smoke set, 13 navigation and child view flows, 16 write flows, 7 state flows, 11 auth and admin flows and 11 generation and Discover flows (73 in all) passed on both platforms. Amazon Cognito's phase 2d (`docs/cognito-auth-plan.md`) then reworked the sign-in flows: Register and Admin are gone, the test build signs in with the dev-only password form, and the auth and account flows were rewritten (72 flows now; section 5 and `FLOWS.md`). Phase 6 added CI: `maestro.yml` runs the flows on both platforms; `check.yml` calls it for the smoke sets and it runs every flow by hand or weekly, each behind a repository variable (section 12.3); `./check.sh maestro-android` / `maestro-ios` run them locally.
 
 **Status** (kept current as phases land; the per-row state goes in `frontend-app/.maestro/FLOWS.md`):
 
@@ -14,7 +14,7 @@ Phases 0 to 5 are built: the stand-in, the test build, the 15-flow smoke set, 13
 | 2. Navigation and child view | **done** 2026-12-12: 13 flows (NAV-02 to NAV-07, KID-03, 06, 07, 08), full suite, on iOS and Android |
 | 3. Writes | **done** 2026-12-12: 16 flows (ONB-01, 03; GRW-01, 02; TRN-02, 04, 05; REL-02; CON-01, 02; ACC-01 to 05), each write checked against what was sent, on iOS and Android |
 | 4. States | **done** 2026-12-12: 7 flows (ALL-03: failed loads and Try again, circle_locked, child_not_found, the loader, offline) on iOS and Android |
-| 5. Auth and admin | **done** 2026-12-13: 11 flows (AUTH-02, 05, 06; ADM-01, 02) on iOS and Android |
+| 5. Auth and admin | **done** 2026-12-13: 11 flows (AUTH-02, 05, 06; ADM-01, 02) on iOS and Android. **Reworked** 2026-12-29 for Amazon Cognito (phase 2d): the register and admin flows and the locked-account one removed; AUTH-01's remembered country, AUTH-03's first-run step, AUTH-06's 503 refresh and ACC-06 to 08 (email, export, withdrawal) added, and every sign-in now picks a country |
 | 6. CI | **done** 2026-12-13 locally: the `maestro-android` / `maestro-ios` groups in `check.sh`, `maestro.yml` (both platforms; smoke sets called from `check.yml`, every flow by hand or weekly, each behind its repository variable), the Release test build on both platforms (smoke set 15/15 on each), the stand-in's typecheck. The review after it added 11 flows (DIS-01, 02, 03; GRW-03; REL-01, with its busy check and deadline; KID-02), 73 in all, on iOS and Android, and `frontend-app/TESTING.md`. Full CI runs since: all 73 passed on Android (run 50580333133) and 70 of 73 on iOS (run 50614258329; [maestro-runs.md](maestro-runs.md), section 4) |
 
 Contents
@@ -53,9 +53,9 @@ Native: no web page or WebView to open, and no web build (`react-native-web` isn
 dependency). Playwright's phone emulation tests the *web* app at a phone's size, which the web
 suite already does.
 
-**In scope.** The screens in `src/navigation/index.tsx`: Login, Register, Home, the child
+**In scope.** The screens in `src/navigation/index.tsx`: Login, the first-run step (`FirstRun`), Home, the child
 profile form, the chat, the journey's orb and circles, Discover, Grow, Transform, Release,
-Connect, child view (`KidsMode`), Account settings, Admin and Not found; their loading, error
+Connect, child view (`KidsMode`), Account settings and Not found; their loading, error
 and locked states; every action that changes something (checked against what the app sent);
 sign-in and sign-out.
 
@@ -64,7 +64,7 @@ sign-in and sign-out.
 | Not covered | Why | What covers it instead |
 |---|---|---|
 | A coverage number | Maestro drives the built app from outside; it can't see which lines ran | Jest coverage (section 10) |
-| Real Google sign-in | The native Google sheet can't be driven | Flows sign in with email and password against the stand-in |
+| Managed login (release builds) | Cognito's hosted pages open in the system browser, with a real user pool | The test build sets `LOCAL_SIGNIN=1` (`.env.e2e`): flows sign in with the dev-only password form against the stand-in's `/auth/*`; the managed-login session is Jest-tested (`src/__tests__/session.test.ts`) |
 | Timed games, exactly | Maestro has no fake clock | Flows check a game starts and ends; scoring rules stay in Jest |
 | Real LLM output | Different every run, costs money | Fixed answers in the stand-in |
 | Push notifications (`@notifee`) | Delivered by the OS, hard to trigger | Jest with notifee mocked; a manual check |
@@ -105,9 +105,11 @@ What this machine has (checked 2026-12-12, phase 0):
 | Maestro CLI | **2.13.0**, in `~/.maestro` | the pinned version; `scripts/maestro.sh` adds `~/.maestro/bin` to `PATH` and turns off Maestro's usage analytics (`MAESTRO_CLI_NO_ANALYTICS=1`) |
 
 The app: Expo ~59.0, React Native 0.89.1, bundle and application ID `com.superpowerapp` on both
-platforms. `react-native-config` reads its settings (`API_URL`, `GOOGLE_CLIENT_ID`,
-`IOS_CLIENT_ID`, `CDN_BASE_URL`, `E2E`) from an env file **at build time**, so the test build has
-its own file (section 4).
+platforms. `react-native-config` reads its settings (`API_URL`, `CDN_BASE_URL`,
+`LOCAL_SIGNIN`, `USER_POOLS`, `E2E`) from an env file **at build time**, so the test build has
+its own file (section 4). `E2E=1` also makes the sign-in screen guess no country (it otherwise
+preselects the device's: `frontend-app/src/lib/countryGuess.ts`), so a flow's country picks are
+the same whatever the machine's time zone.
 
 Install Maestro (once per machine, a download of about 333 MB from GitHub):
 
@@ -138,16 +140,17 @@ frontend-app/
     FLOWS.md                   the inventory (section 8), each row's flow file
     flows/
       smoke/                   one flow per scenario: the main screen loads
-      nav/  onboarding/  discover/  grow/  transform/  release/  connect/  kids/  account/  admin/  auth/  states/
+      nav/  onboarding/  discover/  grow/  transform/  release/  connect/  kids/  account/  auth/  states/
     subflows/
       start.yaml               choose a scenario, clear the app's data, launch it
-      sign-in.yaml             email and password → the first screen
+      sign-in.yaml             the country, email and password → the first screen
+      sign-in-form.yaml        fill in and send Login's form (COUNTRY, PASSWORD): an error stays
+      choose-country.yaml      pick COUNTRY in a country picker (FIELD: its testID)
       finish.yaml              fail if a request had no stub
       child-view.yaml          switch to the child view
       to-circles.yaml          Home → the orb → the circles
       hide-keyboard.yaml       close the keyboard with a tap on a plain text
       type-answer.yaml         type a reflection answer, and type it again until it arrives whole
-      register.yaml            fill in Register (not sent)
     scripts/
       stand-in.js              Maestro runScript helpers: pick a scenario, fail a route, read what was sent
   e2e-stand-in/
@@ -166,8 +169,7 @@ scripts/
 ```
 API_URL=http://localhost:5299
 CDN_BASE_URL=http://localhost:5299
-GOOGLE_CLIENT_ID=test-client-id.apps.example.test
-IOS_CLIENT_ID=test-client-id.apps.example.test
+LOCAL_SIGNIN=1
 E2E=1
 POLL_TIMEOUT_MS=45000
 ```
@@ -253,23 +255,23 @@ both apps are tested against the same answers:
 | `GET /__e2e/missing` | the requests no stub answered (`finish.yaml` fails the flow on any) |
 | `GET /__e2e/health` | 200 once it listens (`scripts/maestro.sh` waits for it) |
 
-The mobile app's auth differs from the web's (`src/api/client.ts`): it reads `access_token` and
-`refresh_token` from the **bodies** of login, register and refresh, stores them in the iOS
-Keychain or Android Keystore (`expo-secure-store`), sends `Authorization: Bearer <access>` on
-every call, and on a 401 sends the refresh token as the Bearer to `/auth/refresh`. The web's
-`aToken()` builder returns only `{ status: 'ok' }` (the web uses cookies), so the stand-in adds
-fake tokens to those answers, and its session check accepts the Bearer header instead of a
-cookie. As built in phase 0:
+The mobile app's sign-in differs from the web's. The web's goes through the edge's cookies;
+the test build (`LOCAL_SIGNIN=1`) posts JSON to `/auth/signin`, `/auth/refresh` and
+`/auth/signout`, outside `/api/v1`, as the local stack's sign-in answers
+(`backend/tools/local_signin.py`), keeps the token pair in the iOS Keychain or Android Keystore
+(`expo-secure-store`, `src/api/session.ts`) and sends `Authorization: Bearer <access>` on every
+call. So the stand-in answers those three itself, not from a scenario (rebuilt in phase 2d of
+`docs/cognito-auth-plan.md`):
 
-- Login, register and Google sign-in answer in **every** scenario, with any email and password:
-  the app starts with no session (`start.yaml` clears its data), so a signed-in scenario is
-  reached through Login, as a real launch is.
-- Their success bodies, and the refresh's, get a fixed pair (`e2e-access-token`,
-  `e2e-refresh-token`). Any other route without that access token as the Bearer gets 401, and
-  the refresh without that refresh token too; a scenario's own refresh stub still decides what a
-  valid refresh gets (an ended session, a locked account).
-- The shared builder `aToken()` is unchanged: the server adds the two fields, so the web suite
-  is unaffected.
+- `POST /auth/signin` signs in **every** scenario, with any email and password, to a location
+  with a pool (every served country's, `locationHint`); another location gets
+  `422 unknown_location`. The app starts with no session (`start.yaml` clears its data), so a
+  signed-in scenario is reached through Login, as a real launch is.
+- It answers a fixed pair (`e2e-access-token`, `e2e-refresh-token`). Any `/api/v1` route
+  without that access token as the Bearer gets 401; `POST /auth/refresh` without that refresh
+  token or a location gets `401 not_signed_in`; `POST /auth/signout` answers 204.
+- The three are logged in `/__e2e/calls` (the password as `***`), and `/__e2e/fail` and
+  `/__e2e/slow` take them as routes, so a flow can refuse a sign-in or a refresh.
 
 **Why not the real backend in test mode.** `docker compose --env-file .env --env-file .env.test`
 runs every service against the `mongo` container and Moto, but the LLM keys stay real
@@ -342,7 +344,7 @@ iOS and Android. A row that isn't worth a device flow says so and names its Jest
 
 | Area | Rows | Device flows (about) | Notes |
 |---|---|---|---|
-| Auth (AUTH) | sign in, a wrong password, register, sign out, an expired session | 5 | email and password only (section 1) |
+| Auth (AUTH) | sign in (the country, remembered), a refused sign-in, the first-run step, sign out, an expired session | 7 | the password form only (section 1) |
 | Navigation (NAV) | Home → the orb → the circles, each circle and back, a locked circle, Start Again, the profile menu | 6 | the stack's back gesture on iOS, the back button on Android |
 | Onboarding (ONB) | the profile form, a photo, the chat's seven answers, voice input, the save and the personality | 5 | the photo picker and the microphone need permissions set in `start.yaml` |
 | Discover (DIS) | the reveal, the results | 2 | |
@@ -351,8 +353,7 @@ iOS and Android. A row that isn't worth a device flow says so and names its Jest
 | Release (REL) | the observations, the moods | 2 | |
 | Connect (CON) | the wins, a share | 2 | sharing opens the OS share sheet: check it opens, then dismiss it |
 | Child view (KID) | the hub, each circle, one game start to end, logging a mood and a quest | 6 | |
-| Account (ACC) | the profile, preferences, delete account (asks first) | 3 | |
-| Admin (ADM) | the allowlist, an account's lock | 2 | |
+| Account (ACC) | the profile, preferences, delete account (asks first), the sign-in email, the export, withdrawing consent | 6 | |
 | States (ALL) | a failed load with Try again, offline, not found | 3 | |
 | **Total** | | **~45** | |
 
@@ -412,7 +413,9 @@ for both platforms, since they run the same code:
   account calls, `TtsContext`, `AmbientAudioContext`, `useKidWorlds`, `useVoiceRecognition`,
   the connect modals (`connect/shared`, `InstagramModal`), the life-pathway fields and
   `NinetyDaySection`, `RecentMoods`, `ProfileSections` and `StageSplash`, to lines 87%
-  (87.1%), statements 85% (86.0%), functions 79% (79.7%), branches 72% (72.8%).
+  (87.1%), statements 85% (86.0%), functions 79% (79.7%), branches 72% (72.8%). Raised on
+  2026-12-29 with the move to Cognito (`api/session.ts`, the account sections) to lines 87%
+  (87.5%), statements 86% (86.4%), functions 81% (81.1%), branches 73% (73.2%).
 - **By folder** (2026-12-11, lines): `hooks/` 96%, `api/` 95%, `lib/` 94%, `theme/` 86%,
   `navigation/` 83%, `components/` 82%. `screens/`, outside the number, is at 7.6% in Jest
   (measured on its own the same day: `--collectCoverageFrom='src/screens/**/*.{ts,tsx}'`
@@ -442,13 +445,14 @@ native modules of its own.
 | `tapOn: Sign in` finds nothing after `hideKeyboard` | On iOS, Maestro's `hideKeyboard` presses the keyboard's Go key, which submits the form | `sign-in.yaml` submits with `pressKey: Enter` on both platforms |
 | An iOS flow fails now and then after signing in | iOS offers "Save Password?" in a sheet over the next screen, only sometimes | `sign-in.yaml` waits for the form to go, then taps Not Now if the sheet comes |
 | Android: no request reaches the stand-in; a "Nearby devices" prompt at launch | Android 17 (API 37) asks for the local network permission (`ACCESS_LOCAL_NETWORK`, in the Nearby devices group) before an app reaches a local address such as `10.0.2.2`, and `start.yaml` denies every permission | `start.yaml` allows `android.permission.ACCESS_LOCAL_NETWORK` and denies the rest. Real users aren't affected: production talks to a public HTTPS address |
+| Android: every flow that signs in fails with `login-password` not found | Seen on a local Pixel AVD with Google Play services (CI's runs never hit it): Google's autofill popup opens over Login's email field and hides the app's view hierarchy from Maestro | `scripts/maestro.sh` switches the autofill service off for the run and puts it back on exit |
 | The first iOS build fails or uses old pods | `ios/Pods` isn't committed; `Podfile.lock` was older than `node_modules` | `pod install` once (section 3); it updated `Podfile.lock` to the installed Expo pods |
 | iOS: the profile menu's rows can't be found or tapped | The menu's backdrop and panel were `Pressable`s, which iOS makes one accessible element each, hiding the rows inside from VoiceOver too. **A real app bug** (accessibility) | `accessible={false}` on both in `AppHeader.tsx`, as `GameDialog` does |
 | Android: the chat's input bar is under the keyboard, then gone after the first answer | With edge-to-edge on (targetSdk 35+), `adjustResize` no longer shrinks the window, and the chat's `KeyboardAvoidingView` only acted on iOS. Then, with it on, the next question's view mounted while the keyboard was closing and kept the keyboard's padding, clipping the bar. **A real app bug**: on Android a parent couldn't see what they typed | `ConversationalOnboarding.tsx`: `behavior="padding"` on both platforms, and on Android the answer closes the keyboard first and moves on once it has closed |
 | iOS: the child form's keyboard covers the fields below, and the age's number pad can't be closed | Padding the screen (`KeyboardAvoidingView`) didn't scroll the focused field into view, and the number pad has no return key. **A real app bug** | `Onboarding.tsx`: the form's `PageScroll` has `automaticallyAdjustKeyboardInsets`; `ChildProfileStep.tsx`: a Done bar above the number pad (`InputAccessoryView`, `testID` `child-age-done`), which `ONB-01` taps on iOS |
 | Android: a circle's tap does nothing | The circle's label sits outside the node's touch area, and Maestro taps the text's centre | `testID`s `circle-…` on the node; flows tap those |
 | A tap on "OR PICK AN AVATAR" opens Add Photo | Maestro's text matching ignores case, so it also hit the Add Photo button's "or pick an avatar" | Tap a text that only appears once |
-| iOS: a confirmation dialog opened after another has closed can't be found | Start Again, then Cancel, then the header's Start Over (or the other way round): the second dialog shows, but iOS's accessibility tree has only the app's root, even seconds later. Not `accessibilityViewIsModal` (tried). **Possibly a real accessibility bug**: check with VoiceOver on a device | Not fixed; each flow opens one dialog |
+| iOS: a confirmation dialog opened after another has closed can't be found | Start Again, then Cancel, then the header's Start Over (or the other way round): the second dialog shows, but iOS's accessibility tree has only the app's root, even seconds later. Not `accessibilityViewIsModal` (tried). **Possibly a real accessibility bug**: check with VoiceOver on a device | Not fixed; each flow opens one dialog (`ACC-08`'s Cancel and Withdraw are two flows) |
 | "Back to parent view" isn't Home | It opens the child's journey page (`/PersonalityJourney/{id}`), as the web does | Flows wait for that page |
 | A new child's chat opens finished | The `newParent` scenario's onboarding read was the finished one | The stand-in's `newChildStartsChat` behaviour (`/__e2e/reset` `with`) |
 | iOS: the profile menu, opened again after a dialog, can't be found | The same as the dialog after a dialog: a child deleted from the menu, then the menu opened again, shows on screen but only the root is in the accessibility tree. So it's any modal opened after another has closed. **Possibly a real accessibility bug** | Not fixed; `ACC-05` checks Home instead of the menu |
@@ -461,8 +465,8 @@ native modules of its own.
 | A failed load shows the page anyway | The app's queries retry once on their own (`src/lib/query-client.ts`), so a request failed once is answered by the retry | The stand-in's `fail` takes `TIMES` (`TIMES: '2'` for a query's page) |
 | The page loader can't be found | It was an unnamed `View`, invisible to screen readers too. **A small accessibility gap** | `PageLoader.tsx`: `accessibilityRole="progressbar"`, `accessibilityLabel="Loading"`, `testID` `page-loader` |
 | Offline can't be set on the iOS simulator | Maestro's airplane mode is Android only | The stand-in's `offline` switch drops every API request's connection, which the app sees as no network on both platforms |
-| Register's fields can't be told from their labels | On Register a label is two elements with its text, and on Android the Country label is none, so "the second match" lands on the label on one platform or finds nothing on the other | `testID`s on Register's inputs (`reg-first-name`, `reg-email`, `reg-password`, `reg-confirm`) and the country picker (`reg-country`, a new `testID` prop on `CountrySelect`) |
-| India isn't found in the country list | The list is about 15 screens; at the default 20 s the scroll stops at E, and a fast scroll goes straight past it | `scrollUntilVisible` at its normal speed with `timeout: 90000` (`subflows/register.yaml`) |
+| Register's fields can't be told from their labels (Register is gone since phase 2d; Login's and the first-run step's inputs have testIDs for the same reason: `login-*`, `signin-country`, `firstrun-*`) | On Register a label is two elements with its text, and on Android the Country label is none, so "the second match" lands on the label on one platform or finds nothing on the other | `testID`s on Register's inputs (`reg-first-name`, `reg-email`, `reg-password`, `reg-confirm`) and the country picker (`reg-country`, a new `testID` prop on `CountrySelect`) |
+| India isn't found in the country list | The list is about 15 screens; at the default 20 s the scroll stops at E, and a fast scroll goes straight past it | `scrollUntilVisible` at its normal speed with `timeout: 90000` (`subflows/choose-country.yaml`; it was Register's) |
 | Android Release build: no request reaches the stand-in | A Release build allows no plain HTTP (React Native sets `usesCleartextTraffic` false for release, after `build.gradle` runs, so it can't be overridden there) | `android/app/src/e2e/`: a network security config allowing plain HTTP to `10.0.2.2`, `localhost` and `127.0.0.1` only, added by `app/build.gradle` only when the env file has `E2E=1`. Checked: the e2e build's merged manifest has it, a store-like build's has none |
 | CI's emulator can't install the Release APK | The ABI split makes only an `arm64-v8a` APK; the emulator on `ubuntu-latest` is x86_64 | `-PsplitAbis=x86_64` (default stays `arm64-v8a`), with `-PreactNativeArchitectures` the same |
 | The stand-in was never type-checked | `frontend-app`'s tsconfig includes `*.ts`, not `.mts`, and the stand-in's types come from the web suite (`@playwright/test`) | `frontend-app/e2e-stand-in/tsconfig.json`, checked by frontend's `npm run typecheck` with the web app's packages |
@@ -484,7 +488,7 @@ native modules of its own.
 | In CI, every flow in an Android shard fails in under a second, the emulator still there: `DeviceServerDiedException: Device server died during 'deviceInfo'` (run 50575566509, shard 3) | Maestro's driver on the device died 5 s in, on an emulator so busy just after boot that the Pixel Launcher wasn't responding either; Maestro doesn't start the driver again | On CI, `scripts/maestro.sh` runs the failed flows once more, 30 s later, if the emulator is still there (since run 51636025883 any failed flow, on both platforms, up to 5 unless all were the driver dying: [maestro-runs.md](maestro-runs.md), Retry of failed flows); the first attempt's report is kept as `report-first.xml`. A flow that fails again still fails the job |
 | In CI, every iOS flow fails within seconds at `launchApp`: "Failed to get app binary directory for bundle com.superpowerapp" (run 50459116260) | The build succeeded, but `react-native run-ios` couldn't install it ("The specified device was not found" for the booted simulator) and still exited 0. `scripts/maestro.sh` now installs the .app the build log names itself, with `xcrun simctl install`, and fails with a clear message if it can't |
 | In CI, iOS flows run out of time waiting for an element that's on screen in the failure screenshot ("Show my grown-up" in KID-08, the circles after the warp in DIS-02), and single steps take 10 s or more (run 50586964726, the first iOS full run: 70 of 73 passed) | The simulator had Reduce Motion off, so the app's decorative loops and the warp kept moving; Maestro reads a screen through XCTest, which waits for the app to settle, and on a shared macOS runner each read was slow enough that the waits ran out first | `maestro.yml`'s "Boot an iPhone simulator" step turns Reduce Motion on (`defaults write com.apple.Accessibility ReduceMotionEnabled`), before the app is built, installed and launched, and fails if it didn't take. The app then draws what the Android emulator does |
-| In CI on iOS, AUTH-02-email-not-allowed sends the form with no country and empty passwords, so the app answers "Please select your country." instead of the expected message (run 50614258329) | The country list's scroll stopped with India on the screen's bottom edge (y 827–872 of 874), and Maestro tapped it at y 849, in the strip iOS keeps for its home-indicator gesture: the tap never reached the list, which stayed open, and the password typing went nowhere | `subflows/register.yaml` scrolls India to the middle (`centerElement: true`) before the tap, then waits for the list to close (`notVisible: Select your country…`), so a missed tap fails there, by name |
+| In CI on iOS, AUTH-02-email-not-allowed sends the form with no country and empty passwords, so the app answers "Please select your country." instead of the expected message (run 50614258329) | The country list's scroll stopped with India on the screen's bottom edge (y 827–872 of 874), and Maestro tapped it at y 849, in the strip iOS keeps for its home-indicator gesture: the tap never reached the list, which stayed open, and the password typing went nowhere | The country picker's subflow (`subflows/register.yaml` then, `subflows/choose-country.yaml` since the Cognito rework) scrolls the country to the middle (`centerElement: true`) before the tap, then waits for the list to close (`notVisible: Select your country…`), so a missed tap fails there, by name |
 | In CI on iOS, GRW-02 fails on what was saved or on the box's text: one answer arrives with letters dropped or moved ("Answer 3" saved as "Aner 3s", run 50614258329; "Anwer 3" twice, run 50639149663; "Answer 5" wrong on all four tries, run 51278598677) | Maestro types far faster than a person, and iOS can move the cursor or drop a letter in a text box whose text the app keeps in its state; `eraseText` deletes only what is before the cursor, so a retry can leave a stray letter behind | GRW-02 types each answer through `subflows/type-answer.yaml`, which checks the box shows the whole answer and, while it doesn't, up to six more times taps the box (`reflection-answer`) to put the cursor at the end, erases it and types it again, waiting for the screen to settle after the tap and the erase |
 | In CI on iOS, KID-03 fails after Done: `"You did it!" is not visible`, the game still open 10 s on (runs 50586964726 and 50614258329); and locally it can fail on `BEST: 7.0S`, the app showing NEW BEST! | CI: Maestro tapped Done's centre and the app got the touch, yet the game didn't close; locally Done closes it every time, by Maestro or by hand, so the cause wasn't found. Locally: Maestro taps the six stars in about 6 s, under the saved 7 s best | KID-03 pauses 8 s after the first star (an `optional` wait for text that never shows), so the round is always slower than the best, and taps Done once more if the game is still open |
 | The iOS build fails in CI with "Could not resolve package dependencies" | `expo-modules-jsi` is a Swift 6.2 package (`swift-tools-version: 6.2`); `macos-15`'s default Xcode 16.4 has Swift 6.1 | `maestro.yml` and `build-ios-ipa.yml` run on `xcode-27` with Xcode 27.3 pinned (`DEVELOPER_DIR`), as locally. A newer Expo may need a newer Xcode: change both files together |
@@ -524,7 +528,7 @@ on CI, follow [maestro-runs.md](maestro-runs.md).
 
 | Choice | Options |
 |---|---|
-| Which tests | The **smoke set** (default, tag `smoke`): 15 flows, one per scenario plus the main journeys (sign in, add a child, the chat, a circle, the child view), ~11–14 min per platform locally. The **full suite** (`MAESTRO_SUITE=full`): all 73 flows, ~75 min on iOS and ~85–110 min on Android locally |
+| Which tests | The **smoke set** (default, tag `smoke`): 15 flows, one per scenario plus the main journeys (sign in, add a child, the chat, a circle, the child view), ~11–14 min per platform locally. The **full suite** (`MAESTRO_SUITE=full`): all 72 flows, ~75 min on iOS and ~85–110 min on Android locally |
 | Which device | Android (`maestro-android`) and iOS (`maestro-ios`), each on its own; both, Android first |
 
 `MAESTRO_SUITE=full` only picks the tests; on its own it runs nothing.

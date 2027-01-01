@@ -1,4 +1,4 @@
-"""What the discover worker does with others' events (docs/auth-users-split.md, 7.4, 7.7, 10, 12.1).
+"""What the discover worker does with others' events (docs/backend-design.md, 7.4, 7.7, 10, 12.1).
 
 - **`child.changed`:** the `child_access` copy, as a version-checked upsert.
 - **`onboarding.conversation_completed`:** the `onboarding_inputs` copy, then the
@@ -141,7 +141,7 @@ async def delete_user(runtime: Runtime, received: ReceivedEvent) -> None:
         producer=SERVICE,
         aggregate_id=user_id,
         location=location,
-        # The account's authz_version, as the request carried it (4.1).
+        # The account record's version, as user.deletion_requested carried it (cognito-auth-plan.md 4.9).
         version=event.version,
         region=runtime.settings.aws_region,
         traceparent=current_traceparent(),

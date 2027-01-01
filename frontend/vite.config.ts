@@ -7,11 +7,12 @@ export default defineConfig(({ mode }) => {
 
   // The split services, through the local gateway (docs/getting-started.md), which routes
   // as the ALB does. API_PROXY_TARGET points elsewhere, e.g. a dev environment.
+  // /api/* and the sign-in's /auth/* (lib/signIn.ts) go to the local gateway, as CloudFront
+  // sends them to the ALB and the edge token handler.
+  const apiTarget = env.API_PROXY_TARGET || 'http://127.0.0.1:8088';
   const proxy: Record<string, ProxyOptions> = {
-    '/api': {
-      target: env.API_PROXY_TARGET || 'http://127.0.0.1:8088',
-      changeOrigin: true,
-    },
+    '/api': { target: apiTarget, changeOrigin: true },
+    '/auth': { target: apiTarget, changeOrigin: true },
   };
 
   // /app-assets/* from the local assets bucket, public for app-assets/* on purpose

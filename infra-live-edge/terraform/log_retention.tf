@@ -15,6 +15,7 @@
 locals {
   log_retention_prefixes = [
     "/aws/lambda/us-east-1.${aws_lambda_function.jwt_validator.function_name}",
+    "/aws/lambda/us-east-1.${aws_lambda_function.token_handler.function_name}",
     # Must match infra-live-backend's local.api_canary_name ("api-health-<env>").
     "/aws/lambda/cwsyn-api-health-${var.environment}-",
   ]
