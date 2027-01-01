@@ -984,8 +984,11 @@ the same with postconditions, so a stack applied on its own stops too.
 strings, and the hosted zone is an input to both stacks, not created by either. Cognito expects a
 custom domain's parent to have a DNS A record when the domain is created; with the flat names of
 section 2 that parent is `<domain>` itself, which no environment stack creates or destroys. Each
-environment's `<domain>` needs one A record, made once by hand if it has none. Confirm this
-requirement in dev before phase 1a.
+environment's `<domain>` needs one A record, made once by hand if it has none
+([environments.md](environments.md) §4 step 7). Made for dev's domain on 2027-01-01 (it had
+none) before the `local` apply, which then created the three `local-auth-*` domains; dev's own
+pools use the same domain, so it covers them too. Whether Cognito still refuses a domain without
+the record wasn't tried, so keep the record for every environment's domain.
 
 | Situation | What to run |
 |---|---|
