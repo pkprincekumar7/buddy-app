@@ -25,7 +25,7 @@ terraform {
     # The Atlas side of the PrivateLink endpoint in stg and prod (atlas.tf, DEC-02).
     mongodbatlas = {
       source  = "mongodb/mongodbatlas"
-      version = "2.22.0"
+      version = "2.23.0"
     }
   }
 }
