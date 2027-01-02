@@ -1432,8 +1432,10 @@ and the identity stacks applied to dev).
   `mfa_configuration = "OPTIONAL"` and signs in with a password or a passkey
   (`first_auth_factors`, `infra-live-identity/terraform/main.tf`; the emailed code as a first
   factor was dropped on 2027-01-02, see 13.1 item 1); the app clients add
-  `ALLOW_USER_AUTH` (choice-based sign-in) next to SRP when a first factor other than the password
-  is on (`modules/cognito/main.tf`), and still never `ALLOW_REFRESH_TOKEN_AUTH`.
+  `ALLOW_USER_AUTH` (choice-based sign-in) and `ALLOW_USER_PASSWORD_AUTH` next to SRP when a first
+  factor other than the password is on (`modules/cognito/main.tf`; choice-based sign-in offers the
+  password only through `ALLOW_USER_PASSWORD_AUTH`, as the `local` pools showed on 2027-01-02),
+  and still never `ALLOW_REFRESH_TOKEN_AUTH`.
 - **The settings: "Sign-in and security"** in both apps' Account settings
   (`frontend/src/components/account/SecuritySection.tsx`, and the mobile port):
   - **Add a passkey** opens managed login's own page, `https://<domain>/passkeys/add`, with the
@@ -1475,10 +1477,11 @@ and the identity stacks applied to dev).
   `/passkeys/add` takes `client_id` and `redirect_uri` as built and returns to both apps (on
   iOS the page opens in Safari, which shares managed login's session with the sign-in's
   browser session only if that wasn't a private one; otherwise it asks to sign in first);
-  Google linking to an invited account and refusing an uninvited one (4.11); whether managed
-  login needs `ALLOW_USER_AUTH` on the clients (drop it if not: it also opens plain-password
-  API sign-in); and, in stg, that the WAF's log shows the new steps match no rule and that its
-  sign-in rate limit (`waf_sign_in_paths`) covers the emailed-code steps, each of which sends
+  Google linking to an invited account and refusing an uninvited one (4.11); that managed login
+  signs in with the password and the passkey (both need `ALLOW_USER_AUTH`; without
+  `ALLOW_USER_PASSWORD_AUTH` the `local` pools offered no password, 2027-01-02, and that adding
+  it fixes this is to confirm there first); and, in stg, that the WAF's log shows the new steps
+  match no rule and that its sign-in rate limit (`waf_sign_in_paths`) covers the emailed-code steps, each of which sends
   an email.
 - **Tests:** `terraform test` in `modules/cognito`, `infra-live-identity` (every environment's
   tfvars) and `infra-live-backend`; the users service's MFA routes and calls (coverage 100%), the

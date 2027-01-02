@@ -269,13 +269,16 @@ resource "aws_cognito_user_pool_client" "this" {
   supported_identity_providers         = concat(["COGNITO"], local.google ? ["Google"] : [])
   # Never ALLOW_REFRESH_TOKEN_AUTH: refresh token rotation (below) refuses it; refreshes go
   # through GetTokensFromRefreshToken and the token endpoint, which need no flow here. Listed
-  # explicitly because, left unset, Cognito adds ALLOW_REFRESH_TOKEN_AUTH by default. SRP is
-  # the one API sign-in left, and it never sends the password. With passkeys or emailed codes
-  # as first factors, ALLOW_USER_AUTH too (choice-based sign-in, for managed login's passkey and
-  # emailed-code steps; to confirm in dev, cognito-auth-plan.md "How 3 was built"). It also
-  # lets the API sign in with the password itself (sent over TLS, not SRP), still under the
-  # pool's lockout, the WAF's sign-in rate limit (waf.tf) and, in prod, threat protection.
-  explicit_auth_flows = local.choice_based ? ["ALLOW_USER_AUTH", "ALLOW_USER_SRP_AUTH"] : ["ALLOW_USER_SRP_AUTH"]
+  # explicitly because, left unset, Cognito adds ALLOW_REFRESH_TOKEN_AUTH by default. SRP alone
+  # never sends the password. With passkeys or emailed codes as first factors, choice-based
+  # sign-in (ALLOW_USER_AUTH), which managed login then uses, and with it
+  # ALLOW_USER_PASSWORD_AUTH: choice-based sign-in offers the password only when the client
+  # allows that flow, not SRP (tried on the local pools, 2027-01-02: with ALLOW_USER_AUTH and
+  # SRP only, InitiateAuth answered "No available challenges for the user" for a user with a
+  # password and no passkey; that this flow fixes it is to confirm on the next local apply).
+  # The password then goes to Cognito itself over TLS, not by SRP, still under the pool's
+  # lockout, the WAF's sign-in rate limit (waf.tf) and, in prod, threat protection.
+  explicit_auth_flows = local.choice_based ? ["ALLOW_USER_AUTH", "ALLOW_USER_PASSWORD_AUTH", "ALLOW_USER_SRP_AUTH"] : ["ALLOW_USER_SRP_AUTH"]
 
   access_token_validity  = 5
   id_token_validity      = 5
