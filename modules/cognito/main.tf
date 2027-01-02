@@ -273,10 +273,10 @@ resource "aws_cognito_user_pool_client" "this" {
   # never sends the password. With passkeys or emailed codes as first factors, choice-based
   # sign-in (ALLOW_USER_AUTH), which managed login then uses; it offers the password as
   # PASSWORD_SRP through ALLOW_USER_SRP_AUTH. Not ALLOW_USER_PASSWORD_AUTH, which would add the
-  # PASSWORD challenge, sending the password itself: being tried on the local pools
-  # (2027-01-02) to see whether managed login signs in without it. If it doesn't, add it back
-  # here and in the test. The "No available challenges for the user" seen there first came
-  # from a user with no password (one that had only signed in with an emailed code).
+  # PASSWORD challenge, sending the password itself: managed login signs in without it
+  # (confirmed on the local pools, 2027-01-02). The "No available challenges for the user"
+  # seen there first came from a user with no password (one that had only signed in with an
+  # emailed code), not from the flows.
   explicit_auth_flows = local.choice_based ? ["ALLOW_USER_AUTH", "ALLOW_USER_SRP_AUTH"] : ["ALLOW_USER_SRP_AUTH"]
 
   access_token_validity  = 5

@@ -63,7 +63,8 @@ export default function SecuritySection() {
             Email code at sign-in
           </h3>
           <p id="email-code-help" className="text-sm text-muted-foreground">
-            Each time you sign in with your password, we'll also email you a code to type in.
+            Each time you sign in with your password, we'll also email you a code to type in. While
+            it's on, sign-in won't offer your passkey.
           </p>
           {mfa.isError && (
             <p role="alert" className="text-sm text-error-strong">

@@ -12,6 +12,8 @@ import QrCode from './QrCode';
 // `otpauth://` link a phone opens), `POST …/totp/verify` checks the app's first code and turns
 // it on, `DELETE …/totp` turns it off. The secret is kept in this component only while
 // setting up, never stored.
+// Cognito offers no passkey at sign-in to a user with MFA on (docs/cognito-auth-plan.md 13.1
+// item 1), so both MFA settings say so.
 
 const errorOf = (e: unknown, fallback: string): string =>
   httpErrorMessage(e instanceof Error ? e : undefined, {
@@ -95,7 +97,7 @@ export default function AuthenticatorApp({
         <>
           <p className="text-sm text-muted-foreground">
             Each time you sign in with your password, we'll ask for a code from your authenticator
-            app.
+            app. While the app is on, sign-in won't offer your passkey.
           </p>
           <Button
             variant="outline"
@@ -111,7 +113,7 @@ export default function AuthenticatorApp({
         <>
           <p className="text-sm text-muted-foreground">
             Use a code from an app such as Google Authenticator or Microsoft Authenticator each time
-            you sign in with your password.
+            you sign in with your password. While the app is on, sign-in won't offer your passkey.
           </p>
           <Button
             variant="outline"

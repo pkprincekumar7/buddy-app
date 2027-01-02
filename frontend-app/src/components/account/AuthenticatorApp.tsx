@@ -13,6 +13,8 @@ import { toast } from '@/lib/toast';
 // …/totp` turns it off. On a phone the app is opened with the `otpauth://` link instead of a
 // QR code (which this phone can't scan of itself), and the key can be typed in instead. The
 // secret is kept in this component only while setting up, never stored.
+// Cognito offers no passkey at sign-in to a user with MFA on (docs/cognito-auth-plan.md 13.1
+// item 1), so both MFA settings say so.
 
 const errorOf = (e: unknown, fallback: string): string =>
   httpErrorMessage(e instanceof Error ? e : undefined, {
@@ -115,7 +117,8 @@ export default function AuthenticatorApp({
         <>
           <Text className="text-sm text-muted-foreground">
             Each time you sign in with your password, we'll ask for a code from
-            your authenticator app.
+            your authenticator app. While the app is on, sign-in won't offer
+            your passkey.
           </Text>
           <Button
             variant="outline"
@@ -130,7 +133,8 @@ export default function AuthenticatorApp({
         <>
           <Text className="text-sm text-muted-foreground">
             Use a code from an app such as Google Authenticator or Microsoft
-            Authenticator each time you sign in with your password.
+            Authenticator each time you sign in with your password. While the
+            app is on, sign-in won't offer your passkey.
           </Text>
           <Button
             variant="outline"

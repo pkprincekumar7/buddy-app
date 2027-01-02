@@ -404,6 +404,8 @@ test.describe('Account settings', () => {
     const toggle = page.getByRole('switch', { name: 'Email code at sign-in' });
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await expect(toggle).toBeEnabled();
+    // Cognito offers no passkey to a user with MFA on: the switch's description says so.
+    await expect(toggle).toHaveAccessibleDescription(/sign-in won't offer your passkey/);
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByText("We'll email you a code each time you sign in")).toBeVisible();
@@ -444,6 +446,12 @@ test.describe('Account settings', () => {
     page,
   }) => {
     await page.goto('/AccountSettings');
+    // Cognito offers no passkey to a user with MFA on: the setting says so, off and on.
+    await expect(
+      page.getByText(
+        /with your password\. While the app is on, sign-in won't offer your passkey\./,
+      ),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Set up an authenticator app' }).click();
     await expect(
       page.getByRole('img', { name: 'QR code for your authenticator app' }),
@@ -466,6 +474,11 @@ test.describe('Account settings', () => {
     ).toBeVisible();
     const remove = page.getByRole('button', { name: 'Remove authenticator app' });
     await expect(remove).toBeVisible();
+    await expect(
+      page.getByText(
+        /your authenticator app\. While the app is on, sign-in won't offer your passkey\./,
+      ),
+    ).toBeVisible();
     await remove.click();
     await expect(page.getByRole('button', { name: 'Set up an authenticator app' })).toBeVisible();
     expect(api.sent('POST /users/me/mfa/totp')).toHaveLength(1);

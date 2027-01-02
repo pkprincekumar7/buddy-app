@@ -153,7 +153,7 @@ and security. Which ways Cognito offers and which the app uses, with their compl
 | Way | Set it up | What signing in asks for |
 |---|---|---|
 | Password (required, by SRP) | `users.seed` (above) sets one, or `users.invite` (below) emails a temporary one | Email, Next, then the password |
-| Passkey (optional) | Sign-in and security → **Add a passkey**: managed login's page, then back to the settings. It's bound to `local-auth-<location>.<domain>`, so it signs in to that location's pool only | After Next, managed login offers the passkey as well as the password |
+| Passkey (optional) | Sign-in and security → **Add a passkey**: managed login's page, then back to the settings. It's bound to `local-auth-<location>.<domain>`, so it signs in to that location's pool only. **Only while no MFA is on:** with the authenticator app (or, expected, the email code) on, Cognito doesn't offer the passkey | After Next, managed login offers the passkey as well as the password |
 | Email code (optional MFA) | Sign-in and security → **Email code at sign-in** on | The password, then a code emailed to you |
 | Authenticator app (optional MFA) | Sign-in and security → **Set up an authenticator app**: scan the QR code (or type the key), then type the app's first code and **Turn on the app** | The password, then the app's current code |
 | Google (optional) | Once step 2 above is done. Google links to an invited account only (the same email); anyone else is refused | The Google button on the first screen |

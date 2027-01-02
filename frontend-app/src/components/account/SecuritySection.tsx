@@ -93,7 +93,7 @@ export default function SecuritySection({ location }: { location: string }) {
           </Text>
           <Text className="text-sm text-muted-foreground">
             Each time you sign in with your password, we'll also email you a
-            code to type in.
+            code to type in. While it's on, sign-in won't offer your passkey.
           </Text>
           {mfa.isError && (
             <View className="flex-row flex-wrap items-center">

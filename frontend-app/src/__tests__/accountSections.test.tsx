@@ -388,6 +388,12 @@ describe('sign-in and security', () => {
     setup();
     await waitFor(() => expect(toggle().props.disabled).toBeFalsy());
     expect(toggle().props.value).toBe(false);
+    // Cognito offers no passkey to a user with MFA on: the setting says so.
+    expect(
+      screen.getByText(
+        /code to type in\. While it's on, sign-in won't offer your passkey\./,
+      ),
+    ).toBeTruthy();
     await act(async () => fireEvent(toggle(), 'valueChange', true));
     expect(mockAccount.mfa.setEmail).toHaveBeenCalledWith(true);
     await waitFor(() => expect(toggle().props.value).toBe(true));
@@ -454,6 +460,11 @@ describe('the authenticator app', () => {
     await waitFor(() =>
       expect(start().props.accessibilityState?.disabled).toBeFalsy(),
     );
+    expect(
+      screen.getByText(
+        /with your password\. While the app is on, sign-in won't offer your passkey\./,
+      ),
+    ).toBeTruthy();
     await act(async () => press('Set up an authenticator app'));
     expect(screen.getByText('JBSW Y3DP EHPK 3PXP')).toBeTruthy();
     await act(async () => press('Open in authenticator app'));
@@ -477,6 +488,11 @@ describe('the authenticator app', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Remove authenticator app')).toBeTruthy(),
     );
+    expect(
+      screen.getByText(
+        /your authenticator app\. While the app is on, sign-in won't offer your passkey\./,
+      ),
+    ).toBeTruthy();
     await act(async () => press('Remove authenticator app'));
     expect(mockAccount.mfa.totp.remove).toHaveBeenCalled();
     await waitFor(() => expect(start()).toBeTruthy());

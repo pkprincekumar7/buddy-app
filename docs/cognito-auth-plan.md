@@ -1483,13 +1483,14 @@ and the identity stacks applied to dev).
   secret for the identity stack's workflow, and apply it.
 - **To confirm in dev** (the done-when): managed login offers the password and the passkey
   with `ALLOW_USER_AUTH` on the clients; how a user with the email code on is asked for it at a
-  password sign-in, and whether a passkey sign-in skips it (13.1 item 1's question); that
+  password sign-in, and that a user with MFA on isn't offered the passkey (seen on `local`,
+  2027-01-02, 13.1 item 1); that
   `/passkeys/add` takes `client_id` and `redirect_uri` as built and returns to both apps (on
   iOS the page opens in Safari, which shares managed login's session with the sign-in's
   browser session only if that wasn't a private one; otherwise it asks to sign in first);
   Google linking to an invited account and refusing an uninvited one (4.11); that managed login
   signs in with the password and the passkey (both need `ALLOW_USER_AUTH`; the password goes
-  by SRP alone, being tried on the `local` pools since 2027-01-02); and, in
+  by SRP alone, confirmed on the `local` pools on 2027-01-02); and, in
   stg, that the WAF's log shows the new steps match no rule and that its sign-in rate limit
   (`waf_sign_in_paths`) covers the emailed-code steps, each of which sends an email.
 - **Tests:** `terraform test` in `modules/cognito`, `infra-live-identity` (every environment's
@@ -1964,6 +1965,16 @@ is in 13.2.
    nothing ("No available challenges for the user", seen on the `local` pools): `users.seed`
    sets one locally; deployed, such a user would need `admin-set-user-password` or a new
    invite.
+
+   **Seen 2027-01-02: MFA turns passkey sign-in off.** On the `local` pools, a user with a
+   registered passkey and the authenticator app on was offered only the password at sign-in
+   (`InitiateAuth` `USER_AUTH` listed `PASSWORD_SRP` and `PASSWORD`, no `WEB_AUTHN`); with
+   the app removed, `WEB_AUTHN` was offered again. So a passkey doesn't skip MFA: while any
+   MFA method is on, the passkey isn't offered at all, and the user signs in with the password
+   and the code. Tried with the authenticator app; the email code, also MFA, is expected to do
+   the same, not yet tried. Both apps' MFA settings (the email code and the authenticator app)
+   now say that sign-in won't offer the passkey while it's on. Whether to make passkeys and
+   MFA a choice of one is still open (section 17 of compliance.md, with required MFA).
 
    If replicas are added later (decision 5), every user who sets up TOTP must also be offered email
    codes, since a replica doesn't support TOTP.

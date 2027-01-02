@@ -470,9 +470,9 @@ service). A change to the pools, the app clients or the MFA routes updates these
 | # | Method (Cognito name) | Used? | Where and how | Compliance note |
 |---|---|---|---|---|
 | 1 | Password by SRP (`ALLOW_USER_SRP_AUTH`, `PASSWORD_SRP`) | ✅ Every environment | Every app client. The password itself never leaves the device. Policy: 15+ characters, no character-class rules, the last 5 can't be reused | NIST SP 800-63B-4. Fails Security Hub **Cognito.3** by design, suppressed with its reason (C-15) |
-| 2 | Plain password (`ALLOW_USER_PASSWORD_AUTH`, `PASSWORD`) | ❌ No | Dropped from the clients on 2027-01-02, with SRP alone being tried on `local` (plan 9, "How 3 was built"). Only Moto's pools allow it, for the dev-only local sign-in | Keeps the password off the network |
+| 2 | Plain password (`ALLOW_USER_PASSWORD_AUTH`, `PASSWORD`) | ❌ No | Dropped from the clients on 2027-01-02: managed login signs in by SRP alone (confirmed on `local` that day; plan 9, "How 3 was built"). Only Moto's pools allow it, for the dev-only local sign-in | Keeps the password off the network |
 | 3 | Choice-based sign-in (`ALLOW_USER_AUTH`) | ✅ Every environment | On whenever passkeys are. Managed login uses it to offer the password or a passkey | — |
-| 4 | Passkeys (`WEB_AUTHN`) | ✅ Optional per user | Bound to each pool's managed login domain. Added from Account settings (Add a passkey) and the prompt on Home after the first sign-in | Phishing-resistant, as NIST SP 800-63B-4 asks for |
+| 4 | Passkeys (`WEB_AUTHN`) | ✅ Optional per user | Bound to each pool's managed login domain. Added from Account settings (Add a passkey) and the prompt on Home after the first sign-in. **Offered only while the user has no MFA on:** with the authenticator app on, Cognito offered the password only (seen on `local`, 2027-01-02; plan 13.1 item 1) | Phishing-resistant, as NIST SP 800-63B-4 asks for |
 | 5 | Emailed code instead of a password (`EMAIL_OTP` as a first factor) | ❌ No | Dropped on 2027-01-02: managed login skipped the password (plan 13.1 item 1) | — |
 | 6 | Text-message code instead of a password (`SMS_OTP` as a first factor) | ❌ No | No SMS configuration | Avoids SIM-swap risk |
 | 7 | Google (social sign-in, OIDC) | ✅ Where configured | Only in an environment whose Google client is set (`COGNITO_GOOGLE_CLIENT_ID`). It links to an invited account only; anyone else is refused (the Pre sign-up trigger, plan 4.11) | Keeps sign-up invite-only |
@@ -490,7 +490,7 @@ service). A change to the pools, the app clients or the MFA routes updates these
 | 14 | Authenticator app (TOTP) | ✅ Optional per user | Account settings, Authenticator app (`POST` / `DELETE /users/me/mfa/totp`, built 2027-01-02). The preferred second step when the email code is on too. No recovery codes: a user who loses the app uses the email code, or has their MFA reset by hand | If replicas come (decision 5, deferred), TOTP users must also get the email code |
 | 15 | Emailed code (`EMAIL_OTP` as MFA) | ✅ Optional per user | Account settings, Email code at sign-in (`PUT /users/me/mfa`). Needs SES out of the sandbox in stg and prod | — |
 | 16 | Text-message code | ❌ No | No SMS configuration | — |
-| — | The MFA policy | Optional (`mfa_configuration = "OPTIONAL"`) | Decided 2026-12-29 (plan 13.1 item 1) | **Cognito.5** covers only pools that allow password-only sign-in; these also allow passkeys. Whether to require MFA for children's data is open (section 17, the DPIA) |
+| — | The MFA policy | Optional (`mfa_configuration = "OPTIONAL"`) | Decided 2026-12-29 (plan 13.1 item 1). Turning an MFA method on turns passkey sign-in off for that user (row 4) | **Cognito.5** covers only pools that allow password-only sign-in; these also allow passkeys. Whether to require MFA for children's data is open (section 17, the DPIA) |
 
 **Around sign-in:**
 
@@ -899,8 +899,8 @@ For the DPIA (C-10) and the risk register:
 | Which markets open first | India alone first needs 3.1 and India's rows | The order of 3.4 |
 | DMARC policies (C-25) | `none` in dev and sbx, `quarantine` in stg and prod (proposed), or `reject` in prod | Email |
 | The prod identity deploy's "stg first" check | Compare the commit only (today), or the regions too | Change management |
-| MFA (decided 2026-12-29: optional) | Keep optional, or require MFA or a passkey given children's data; Cognito.5 (C-15) | Security, the DPIA |
-| An authenticator app (TOTP) in the apps' settings | Add it, or keep passkeys and email codes | MFA |
+| MFA (decided 2026-12-29: optional) | Keep optional, or require MFA or a passkey given children's data; Cognito.5 (C-15). Cognito offers no passkey to a user with MFA on (seen 2027-01-02, 7.1), so required MFA would also end passkey sign-in | Security, the DPIA |
+| Passkeys and MFA together | Cognito offers the passkey only while MFA is off (7.1): both MFA settings now warn (2027-01-02); still open: offer one or the other | The apps' settings |
 | The store category and audience (C-21) | Parents only, or children too | Section 12 |
 
 ---
