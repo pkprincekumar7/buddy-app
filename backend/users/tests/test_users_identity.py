@@ -62,8 +62,11 @@ def test_the_admin_calls_against_moto(fake_aws_credentials):
             assert _attributes(cognito, pool_id, username)["enabled"] == "False"
             await identity.sign_out_user_everywhere("in", username)
             # Moto takes the email MFA call but keeps no email MFA (the route says so).
-            await identity.set_email_mfa("in", username, True)
+            await identity.set_mfa("in", username, email=True, totp=False)
             assert (await identity.get_mfa("in", username)).methods == ()
+            # TOTP only once its first code was verified, as in Cognito.
+            with pytest.raises(idp.InvalidInput):
+                await identity.set_mfa("in", username, email=False, totp=True)
             await identity.enable("in", username)
             assert _attributes(cognito, pool_id, username)["enabled"] == "True"
 
@@ -160,24 +163,92 @@ def test_the_email_mfa_admin_calls():
 
     async def go() -> None:
         assert await identity.get_mfa("in", "u-1") == idp.Mfa(
-            email=True, methods=("EMAIL_OTP", "SOFTWARE_TOKEN_MFA")
+            email=True, totp=True, methods=("EMAIL_OTP", "SOFTWARE_TOKEN_MFA")
         )
-        await identity.set_email_mfa("in", "u-1", True)
-        await identity.set_email_mfa("in", "u-1", False)
+        await identity.set_mfa("in", "u-1", email=True, totp=False)
+        await identity.set_mfa("in", "u-1", email=True, totp=True)
+        await identity.set_mfa("in", "u-1", email=False, totp=False)
 
     asyncio.run(go())
     pool = {"UserPoolId": "ap-south-1_In", "Username": "u-1"}
+
+    def settings(email: tuple[bool, bool], totp: tuple[bool, bool]) -> dict[str, Any]:
+        return {
+            **pool,
+            "EmailMfaSettings": {"Enabled": email[0], "PreferredMfa": email[1]},
+            "SoftwareTokenMfaSettings": {"Enabled": totp[0], "PreferredMfa": totp[1]},
+        }
+
+    # With both on, the authenticator app is the preferred one.
     assert client.calls == [
         ("admin_get_user", pool),
-        ("admin_set_user_mfa_preference", {**pool, "EmailMfaSettings": {"Enabled": True, "PreferredMfa": True}}),
-        ("admin_set_user_mfa_preference", {**pool, "EmailMfaSettings": {"Enabled": False, "PreferredMfa": False}}),
-    ]  # fmt: skip
+        ("admin_set_user_mfa_preference", settings((True, True), (False, False))),
+        ("admin_set_user_mfa_preference", settings((True, False), (True, True))),
+        ("admin_set_user_mfa_preference", settings((False, False), (False, False))),
+    ]
+
+
+def test_the_totp_setup_calls_send_the_token():
+    client = Recording(
+        {
+            "associate_software_token": {"SecretCode": "JBSWY3DPEHPK3PXP"},
+            "verify_software_token": {"Status": "SUCCESS"},
+        }
+    )
+    identity, _ = _identity(client)
+
+    async def go() -> None:
+        assert await identity.start_totp("in", "tok") == "JBSWY3DPEHPK3PXP"
+        await identity.verify_totp("in", "tok", "123456")
+        client.answers["verify_software_token"] = {"Status": "ERROR"}
+        with pytest.raises(idp.InvalidCode):
+            await identity.verify_totp("in", "tok", "654321")
+
+    asyncio.run(go())
+    verify = {"AccessToken": "tok", "FriendlyDeviceName": "Authenticator app"}
+    assert client.calls == [
+        ("associate_software_token", {"AccessToken": "tok"}),
+        ("verify_software_token", {**verify, "UserCode": "123456"}),
+        ("verify_software_token", {**verify, "UserCode": "654321"}),
+    ]
+
+
+def test_the_totp_setup_against_moto(fake_aws_credentials):
+    with mock_aws():
+        cognito = boto3.client("cognito-idp", region_name="ap-south-1")
+        pool_id = _pool(cognito, "in")
+        client_id = cognito.create_user_pool_client(
+            UserPoolId=pool_id, ClientName="web", ExplicitAuthFlows=["ALLOW_USER_PASSWORD_AUTH"]
+        )["UserPoolClient"]["ClientId"]
+        identity = Identity({"in": pool_id})
+
+        async def go() -> None:
+            username = await identity.create_user("in", "jane@example.com", UID, suppress=True)
+            password = "Passphrase-long-enough-1"  # Moto's default policy
+            await identity.set_password("in", username, password)
+            token = cognito.initiate_auth(
+                ClientId=client_id,
+                AuthFlow="USER_PASSWORD_AUTH",
+                AuthParameters={"USERNAME": "jane@example.com", "PASSWORD": password},
+            )["AuthenticationResult"]["AccessToken"]
+            assert await identity.start_totp("in", token)
+            await identity.verify_totp("in", token, "123456")  # Moto takes any code
+            await identity.set_mfa("in", username, email=False, totp=True)
+            assert await identity.get_mfa("in", username) == idp.Mfa(
+                email=False, totp=True, methods=("SOFTWARE_TOKEN_MFA",)
+            )
+            await identity.set_mfa("in", username, email=False, totp=False)
+            assert not (await identity.get_mfa("in", username)).totp
+
+        asyncio.run(go())
 
 
 def test_no_mfa_methods():
     client = Recording({"admin_get_user": {"Username": "u-1"}})
     identity, _ = _identity(client)
-    assert asyncio.run(identity.get_mfa("in", "u-1")) == idp.Mfa(email=False, methods=())
+    assert asyncio.run(identity.get_mfa("in", "u-1")) == idp.Mfa(
+        email=False, totp=False, methods=()
+    )
 
 
 def test_get_user_without_an_email():
@@ -219,6 +290,8 @@ def test_one_client_per_region_at_the_configured_endpoint():
         ("NotAuthorizedException", idp.NotAuthorized),
         ("AliasExistsException", idp.AlreadyExists),
         ("CodeMismatchException", idp.InvalidCode),
+        ("EnableSoftwareTokenMFAException", idp.InvalidCode),
+        ("SoftwareTokenMFANotFoundException", idp.NoSecret),
         ("ExpiredCodeException", idp.CodeExpired),
         ("InvalidParameterException", idp.InvalidInput),
         ("LimitExceededException", idp.TooManyRequests),

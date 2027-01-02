@@ -111,12 +111,18 @@ function onboardedAccount(sent: OnboardingIn): ReturnType<typeof aUserAccount> {
   });
 }
 
+/** A made-up authenticator app secret (base32), as `POST /users/me/mfa/totp` answers. */
+export const TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
+
 /** A signed-in parent whose children are `children` (the first is the one under test). */
 function parent(children: Child[], kid = aKidActivity()): Stubs {
   const first = children[0];
   const byId = (id: string | undefined): Child | undefined => children.find((c) => c.id === id);
-  // The email code at sign-in, as Cognito keeps it (the users service reads it back).
+  // The email code and the authenticator app at sign-in, as Cognito keeps them (the users
+  // service reads them back). The app turns on only with a code after a setup was started.
   let emailMfa = false;
+  let totp = false;
+  let totpStarted = false;
   return {
     // users: the account (sign-in itself is the edge's, e2e/fixtures.ts, or the mobile
     // stand-in's own /auth/* handlers)
@@ -131,10 +137,40 @@ function parent(children: Child[], kid = aKidActivity()): Stubs {
       body: { email: `new-${(body as { code: string }).code}@example.test` },
     }),
     'POST /users/me/signout-everywhere': { status: 204, body: null },
-    'GET /users/me/mfa': () => ({ body: { email: emailMfa } }),
+    'GET /users/me/mfa': () => ({ body: { email: emailMfa, totp } }),
     'PUT /users/me/mfa': ({ body }) => {
       emailMfa = (body as RequestOf<'PUT /users/me/mfa'>).email;
-      return { body: { email: emailMfa } };
+      return { body: { email: emailMfa, totp } };
+    },
+    'POST /users/me/mfa/totp': () => {
+      if (totp) {
+        return {
+          status: 409,
+          body: { detail: { code: 'totp_already_on', msg: 'Remove the authenticator app first' } },
+        };
+      }
+      totpStarted = true;
+      return {
+        body: {
+          secret: TOTP_SECRET,
+          uri: `otpauth://totp/Superpower%3Aparent%40example.test?secret=${TOTP_SECRET}&issuer=Superpower`,
+        },
+      };
+    },
+    'POST /users/me/mfa/totp/verify': () => {
+      if (!totpStarted) {
+        return {
+          status: 409,
+          body: { detail: { code: 'totp_not_started', msg: 'Start adding the app again' } },
+        };
+      }
+      totp = true;
+      totpStarted = false;
+      return { body: { email: emailMfa, totp } };
+    },
+    'DELETE /users/me/mfa/totp': () => {
+      totp = false;
+      return { body: { email: emailMfa, totp } };
     },
     'GET /users/me/export': { body: anExport() },
     'DELETE /users/me': { status: 202, body: null },

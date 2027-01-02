@@ -429,7 +429,7 @@ test.describe('Account settings', () => {
     api.set('GET /users/me/mfa', ({ count }) =>
       count <= 2
         ? { status: 503, body: { detail: { code: 'identity_unavailable', msg: 'No' } } }
-        : { body: { email: false } },
+        : { body: { email: false, totp: false } },
     );
     await page.goto('/AccountSettings');
     const toggle = page.getByRole('switch', { name: 'Email code at sign-in' });
@@ -437,6 +437,74 @@ test.describe('Account settings', () => {
     await expect(toggle).toBeDisabled();
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(toggle).toBeEnabled();
+  });
+
+  test('ACC-14 adding an authenticator app: QR code and key, the first code, then remove it', async ({
+    api,
+    page,
+  }) => {
+    await page.goto('/AccountSettings');
+    await page.getByRole('button', { name: 'Set up an authenticator app' }).click();
+    await expect(
+      page.getByRole('img', { name: 'QR code for your authenticator app' }),
+    ).toBeVisible();
+    await expect(page.getByText('JBSW Y3DP EHPK 3PXP')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'open it in the app' })).toHaveAttribute(
+      'href',
+      /^otpauth:\/\/totp\/Superpower%3A.*secret=JBSWY3DPEHPK3PXP/,
+    );
+    const code = page.getByLabel('Code from the app');
+    const turnOn = page.getByRole('button', { name: 'Turn on the app' });
+    // Six digits before anything is sent.
+    await code.fill('12345');
+    await turnOn.click();
+    await expect(page.getByRole('alert')).toHaveText('Enter the 6-digit code from the app.');
+    await code.fill('123456');
+    await turnOn.click();
+    await expect(
+      page.getByText('Sign-in now asks for a code from your authenticator app.'),
+    ).toBeVisible();
+    const remove = page.getByRole('button', { name: 'Remove authenticator app' });
+    await expect(remove).toBeVisible();
+    await remove.click();
+    await expect(page.getByRole('button', { name: 'Set up an authenticator app' })).toBeVisible();
+    expect(api.sent('POST /users/me/mfa/totp')).toHaveLength(1);
+    expect(api.sent('POST /users/me/mfa/totp/verify')).toEqual([{ code: '123456' }]);
+    expect(api.sent('DELETE /users/me/mfa/totp')).toHaveLength(1);
+  });
+
+  test('ACC-14 a wrong code is told so; Cancel keeps the app off', async ({ api, page }) => {
+    api.fail('POST /users/me/mfa/totp/verify', 422, { code: 'invalid_code', msg: 'No' });
+    await page.goto('/AccountSettings');
+    await page.getByRole('button', { name: 'Set up an authenticator app' }).click();
+    await page.getByLabel('Code from the app').fill('654321');
+    await page.getByRole('button', { name: 'Turn on the app' }).click();
+    await expect(page.getByRole('alert')).toHaveText(
+      "That code isn't right. Check the app and try again.",
+    );
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('button', { name: 'Set up an authenticator app' })).toBeVisible();
+    await expect(page.getByLabel('Code from the app')).toHaveCount(0);
+  });
+
+  test("ACC-14 a setup that can't start, or a removal refused, says so", async ({ api, page }) => {
+    api.fail('POST /users/me/mfa/totp', 429, 'Too many requests');
+    api.fail('DELETE /users/me/mfa/totp', 503, {
+      code: 'identity_unavailable',
+      msg: 'Sign-in service unavailable, try again',
+    });
+    api.set('GET /users/me/mfa', { body: { email: false, totp: true } });
+    await page.goto('/AccountSettings');
+    await page.getByRole('button', { name: 'Remove authenticator app' }).click();
+    await expect(page.getByText('Sign-in service unavailable, try again')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove authenticator app' })).toBeVisible();
+    api.set('GET /users/me/mfa', { body: { email: false, totp: false } });
+    await page.reload();
+    await page.getByRole('button', { name: 'Set up an authenticator app' }).click();
+    await expect(
+      page.getByText('Too many tries. Please wait a while and try again.'),
+    ).toBeVisible();
+    await expect(page.getByLabel('Code from the app')).toHaveCount(0);
   });
 
   test('ACC-04 deleting the account: type the email, DELETE, signed out', async ({ api, page }) => {

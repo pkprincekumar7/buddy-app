@@ -90,7 +90,7 @@ The same stack runs in two modes, chosen by the env files `docker compose` reads
 
 ### Mode 2: the real sign-in screens
 
-Both modes above sign in with the dev-only form on Moto's pools, which has no managed login, Google, passkeys or MFA. To see those as deployed, lay `docker-compose.cognito.yml` over either mode: sign-in then goes to the `local` identity environment's real Cognito pools, in dev's AWS account, with their own users (nothing of dev's; [cognito-auth-plan.md](cognito-auth-plan.md) 6.3, mode 2).
+Both modes above sign in with the dev-only form on Moto's pools, which has no managed login, Google or passkeys, and checks no MFA code (Moto takes any authenticator app code, and the form answers it itself). To see those as deployed, lay `docker-compose.cognito.yml` over either mode: sign-in then goes to the `local` identity environment's real Cognito pools, in dev's AWS account, with their own users (nothing of dev's; [cognito-auth-plan.md](cognito-auth-plan.md) 6.3, mode 2).
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.cognito.yml up -d --build --force-recreate
@@ -142,6 +142,79 @@ docker compose -f docker-compose.yml -f docker-compose.cognito.yml --env-file .e
 - The cookies are the local names without `Secure` (plain HTTP), as in mode 1. Chrome and Firefox are fine; Safari may not keep them.
 - The users you seed stay in the `local` pools across restarts (unlike Moto's). Seeding the same email again keeps its account and sets a new password. If the `users` database is emptied, though, the pool's user still holds the old `uid`, so seeding that email is refused ("a user in this location's pool already has this email"): delete that user from the pool first (Cognito console → the location's `local` pool → Users, or `aws cognito-idp admin-delete-user` with the profile above), then seed again.
 - **The phone app:** a simulator build signs in to the `local` pools too. In `frontend-app/.env`, leave `LOCAL_SIGNIN` out and set `USER_POOLS` to `mobile_pools superpower local` (`scripts/mobile-pools.sh`, run with that profile: `AWS_CONFIG_FILE=~/.aws-superpower/config AWS_SHARED_CREDENTIALS_FILE=~/.aws-superpower/credentials AWS_PROFILE=superpower-local-developer`) and `API_URL` to the gateway (`http://localhost:8088`; `http://10.0.2.2:8088` on the Android emulator).
+
+#### Signing in each way (mode 2)
+
+Every way the app signs in, tried on the `local` pools. The sign-in screens are managed login's
+own, as deployed; the settings are in the app, under Your profile → Account settings → Sign-in
+and security. Which ways Cognito offers and which the app uses, with their compliance notes, is
+[compliance.md](compliance.md) 7.1.
+
+| Way | Set it up | What signing in asks for |
+|---|---|---|
+| Password (required, by SRP) | `users.seed` (above) sets one, or `users.invite` (below) emails a temporary one | Email, Next, then the password |
+| Passkey (optional) | Sign-in and security → **Add a passkey**: managed login's page, then back to the settings. It's bound to `local-auth-<location>.<domain>`, so it signs in to that location's pool only | After Next, managed login offers the passkey as well as the password |
+| Email code (optional MFA) | Sign-in and security → **Email code at sign-in** on | The password, then a code emailed to you |
+| Authenticator app (optional MFA) | Sign-in and security → **Set up an authenticator app**: scan the QR code (or type the key), then type the app's first code and **Turn on the app** | The password, then the app's current code |
+| Google (optional) | Once step 2 above is done. Google links to an invited account only (the same email); anyone else is refused | The Google button on the first screen |
+
+There's no emailed code in place of the password: it was dropped on 2027-01-02
+([cognito-auth-plan.md](cognito-auth-plan.md) 13.1 item 1), so an emailed code only ever
+comes after the password.
+
+**Inviting someone, as deployed** (instead of seeding): the pool emails a temporary password,
+so the address must be verified in SES first (step 4). In the users container:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.cognito.yml exec users sh -c '. /cognito/cognito.env; exec python -m users.invite "$@"' - in you@example.com
+```
+
+The email links to `http://localhost:5173/Login?location=in`. The first sign-in asks for the
+temporary password, then a new one (15 or more characters).
+
+**The authenticator app, step by step:**
+
+1. Sign in with your password, then Sign-in and security → **Set up an authenticator app**. You
+   see a QR code, the key in groups of four and an "open it in the app" link.
+2. Scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator…):
+   it shows **Superpower** and your email. Type its current code in **Code from the app**, then
+   **Turn on the app**: "Sign-in now asks for a code from your authenticator app."
+3. Sign out and in again: after the password, managed login asks for the app's code.
+4. With the email code on too, the authenticator app is the one asked for (the preferred
+   method); managed login may let you choose the email code instead.
+5. **Remove authenticator app** turns it off; delete the entry from the app too, since setting
+   it up again makes a new secret.
+
+Each setting can be read back from the pool (the `in` pool's ID is the `in` entry of
+`USER_POOL_IDS`: `docker compose -f docker-compose.yml -f docker-compose.cognito.yml exec users
+sh -c '. /cognito/cognito.env; echo "$USER_POOL_IDS"'`):
+
+```bash
+AWS_CONFIG_FILE=~/.aws-superpower/config AWS_SHARED_CREDENTIALS_FILE=~/.aws-superpower/credentials aws --profile superpower-local-developer cognito-idp admin-get-user --region ap-south-1 --user-pool-id <in pool id> --username you@example.com --query '{status: UserStatus, mfa: UserMFASettingList, preferred: PreferredMfaSetting}'
+```
+
+`mfa` lists `EMAIL_OTP` and `SOFTWARE_TOKEN_MFA` for the ones that are on.
+
+**When signing in goes wrong:**
+
+- **"No available challenges for the user":** the user has no password (one that only ever
+  signed in with an emailed code, before 2027-01-02). Seed the same email again, which keeps
+  the account and sets one.
+- **The authenticator app is lost, or its codes are refused:** with the email code on too,
+  managed login may offer it instead. Otherwise turn the app off from the terminal, then sign
+  in with the password and set it up again:
+
+  ```bash
+  AWS_CONFIG_FILE=~/.aws-superpower/config AWS_SHARED_CREDENTIALS_FILE=~/.aws-superpower/credentials aws --profile superpower-local-developer cognito-idp admin-set-user-mfa-preference --region ap-south-1 --user-pool-id <in pool id> --username you@example.com --software-token-mfa-settings Enabled=false,PreferredMfa=false
+  ```
+
+  There are no recovery codes: deployed, this is the operator's reset too.
+- **A forgotten password:** the forgot-password link on managed login's password screen emails
+  a reset code (to a verified address, step 4). A user still on an invitation's temporary
+  password can't reset: seed the same email, which sets a permanent password (inviting it
+  again is refused, since the pool already has it).
+- **An emailed code never arrives:** dev's account is in the SES sandbox, which delivers only to
+  verified addresses (step 4), at most 200 a day.
 
 ### First run: what to seed
 

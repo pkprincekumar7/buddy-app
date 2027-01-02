@@ -97,9 +97,22 @@ def account(j: Journey) -> None:
 
     step("users: the email code at sign-in (Moto takes it and keeps none)")
     check(j.http.get(f"{API}/users/me/mfa"), 200)
-    if check(j.http.put(f"{API}/users/me/mfa", json={"email": True}), 200) != {"email": True}:
-        raise WalkFailed("turning on the email code didn't answer {email: true}")
+    on = check(j.http.put(f"{API}/users/me/mfa", json={"email": True}), 200)
+    if on != {"email": True, "totp": False}:
+        raise WalkFailed("turning on the email code didn't answer {email: true, totp: false}")
     check(j.http.put(f"{API}/users/me/mfa", json={"email": False}), 200)
+
+    step("users: an authenticator app added, signed in with, then removed (Moto takes any code)")
+    setup = check(j.http.post(f"{API}/users/me/mfa/totp"), 200)
+    if not setup["uri"].startswith("otpauth://totp/") or setup["secret"] not in setup["uri"]:
+        raise WalkFailed("the authenticator app's setup has no otpauth:// link with its secret")
+    added = check(j.http.post(f"{API}/users/me/mfa/totp/verify", json={"code": "123456"}), 200)
+    if added != {"email": False, "totp": True}:
+        raise WalkFailed("the authenticator app isn't on after its first code")
+    # The local sign-in answers the app's challenge itself (backend/tools/local_signin.py).
+    sign_in(j.email, j.password, j.location)
+    if check(j.http.delete(f"{API}/users/me/mfa/totp"), 200)["totp"]:
+        raise WalkFailed("the authenticator app is still on after removing it")
 
     step("users: signing out everywhere ends every session's refresh token")
     check(

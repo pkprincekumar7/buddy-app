@@ -120,6 +120,38 @@ def test_signing_in_answers_moto_tokens_with_the_uid_and_sets_the_cookies(pool):
     run(_settings(pool_id, app_client), test)
 
 
+def test_a_user_with_an_authenticator_app_still_signs_in(pool):
+    client, pool_id, app_client = pool
+
+    def tokens() -> dict[str, Any]:
+        return dict(
+            client.initiate_auth(
+                ClientId=app_client,
+                AuthFlow="USER_PASSWORD_AUTH",
+                AuthParameters={"USERNAME": EMAIL, "PASSWORD": PASSWORD},
+            )
+        )
+
+    access = tokens()["AuthenticationResult"]["AccessToken"]
+    client.associate_software_token(AccessToken=access)
+    client.verify_software_token(AccessToken=access, UserCode="123456")
+    client.admin_set_user_mfa_preference(
+        UserPoolId=pool_id,
+        Username=EMAIL,
+        SoftwareTokenMfaSettings={"Enabled": True, "PreferredMfa": True},
+    )
+    assert tokens()["ChallengeName"] == "SOFTWARE_TOKEN_MFA"
+
+    async def test(http: httpx.AsyncClient) -> None:
+        good = {"location": "in", "email": EMAIL, "password": PASSWORD}
+        response = await http.post("/auth/signin", json=good)
+        assert response.status_code == 200, response.text
+        claims = jwt.decode(response.json()["access_token"], options={"verify_signature": False})
+        assert claims["uid"] == UID
+
+    run(_settings(pool_id, app_client), test)
+
+
 def test_signing_in_is_refused_with_a_code(pool):
     client, pool_id, app_client = pool
     client.admin_create_user(

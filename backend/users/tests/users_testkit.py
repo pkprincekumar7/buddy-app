@@ -36,7 +36,7 @@ from common.limiter import RateLimits
 from common.mongo import MongoClient
 from users.app import main
 from users.app.consents import CURRENT_VERSIONS
-from users.app.identity import CognitoUser, Identity, IdentityError, Mfa, PoolUser
+from users.app.identity import CognitoUser, Identity, IdentityError, Mfa, NoSecret, PoolUser
 from users.app.ledger import Ledger
 from users.app.mailer import Mailer, MailUnavailable
 from users.app.runtime import Runtime, UsersSettings
@@ -52,6 +52,7 @@ POOLS = TestPools()
 POOL_IDS = {"in": "ap-south-1_TestIn", "eu": "eu-west-1_TestEu"}
 EMAIL = "jane@example.com"
 USERNAME = "cognito-jane"
+TOTP_SECRET = "JBSWY3DPEHPK3PXP"  # a made-up base32 secret
 LEDGER_BUCKET = "test-deletion-ledger"
 
 
@@ -144,6 +145,8 @@ class FakeIdentity(Identity):
         self.errors: dict[str, IdentityError] = {}
         self.found: PoolUser | None = None
         self.email_mfa = False
+        self.totp_mfa = False
+        self.totp_started = False
         self.calls: list[tuple[Any, ...]] = []
 
     def _record(self, method: str, *args: Any) -> None:
@@ -179,11 +182,22 @@ class FakeIdentity(Identity):
 
     async def get_mfa(self, location: str, username: str) -> Mfa:
         self._record("get_mfa", location, username)
-        return Mfa(email=self.email_mfa, methods=("EMAIL_OTP",) if self.email_mfa else ())
+        methods = ("EMAIL_OTP",) * self.email_mfa + ("SOFTWARE_TOKEN_MFA",) * self.totp_mfa
+        return Mfa(email=self.email_mfa, totp=self.totp_mfa, methods=methods)
 
-    async def set_email_mfa(self, location: str, username: str, enabled: bool) -> None:
-        self._record("set_email_mfa", location, username, enabled)
-        self.email_mfa = enabled
+    async def set_mfa(self, location: str, username: str, *, email: bool, totp: bool) -> None:
+        self._record("set_mfa", location, username, email, totp)
+        self.email_mfa, self.totp_mfa = email, totp
+
+    async def start_totp(self, location: str, access_token: str) -> str:
+        self._record("start_totp", location)
+        self.totp_started = True
+        return TOTP_SECRET
+
+    async def verify_totp(self, location: str, access_token: str, code: str) -> None:
+        self._record("verify_totp", location, code)
+        if not self.totp_started:
+            raise NoSecret("SoftwareTokenMFANotFoundException")
 
     async def export_user(self, location: str, username: str) -> dict[str, Any]:
         self._record("export_user", location, username)

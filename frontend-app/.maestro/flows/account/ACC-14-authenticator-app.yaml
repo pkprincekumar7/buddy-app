@@ -1,0 +1,50 @@
+# ACC-14: an authenticator app is set up (the key shown, the first code sent once) and removed.
+appId: com.superpowerapp
+---
+- runFlow:
+    file: ../../subflows/start.yaml
+    env:
+      SCENARIO: everythingDone
+- runFlow: ../../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Continue Your Journey
+    timeout: 30000
+- tapOn: Your profile
+- tapOn: Account settings
+- extendedWaitUntil:
+    visible: Address line 1
+    timeout: 30000
+- scrollUntilVisible:
+    element: Set up an authenticator app
+    direction: DOWN
+    timeout: 60000
+    centerElement: true
+- tapOn: Set up an authenticator app
+- extendedWaitUntil:
+    visible:
+      id: settings-totp-code
+    timeout: 30000
+# The key is inside its sentence, one text element on the device.
+- assertVisible: .*JBSW Y3DP EHPK 3PXP.*
+- tapOn:
+    id: settings-totp-code
+- inputText: '123456'
+- runFlow:
+    file: ../../subflows/hide-keyboard.yaml
+    env:
+      TEXT: Authenticator app
+- tapOn: Turn on the app
+- extendedWaitUntil:
+    visible: Sign-in now asks for a code from your authenticator app\.
+    timeout: 30000
+- tapOn: Remove authenticator app
+- extendedWaitUntil:
+    visible: Sign-in no longer asks for a code from your authenticator app\.
+    timeout: 30000
+- runScript:
+    file: ../../scripts/stand-in.js
+    env:
+      ACTION: sent
+      ROUTE: POST /users/me/mfa/totp/verify
+      EXPECTED: '[{"code":"123456"}]'
+- runFlow: ../../subflows/finish.yaml

@@ -9,7 +9,7 @@ managed login. Moto has no managed login, so locally the gateway sends `/auth/*`
 | Path | What it does |
 |---|---|
 | `GET /auth/signin` | A plain sign-in form: location, email, password |
-| `POST /auth/signin` | InitiateAuth (USER_PASSWORD_AUTH) on the location's Moto pool with its `local` client; sets the access and refresh cookies, then redirects to the app (a form) or answers the tokens (JSON, for the e2e scripts) |
+| `POST /auth/signin` | InitiateAuth (USER_PASSWORD_AUTH) on the location's Moto pool with its `local` client, answering an authenticator app's challenge itself (Moto checks no TOTP code); sets the access and refresh cookies, then redirects to the app (a form) or answers the tokens (JSON, for the e2e scripts) |
 | `POST /auth/refresh` | REFRESH_TOKEN_AUTH with the refresh cookie (or the JSON body's token); sets the new access cookie |
 | `POST /auth/signout` | Clears the cookies |
 | `GET /auth/passkey` | A page saying passkeys need managed login, which the local stack hasn't (the edge redirects to managed login's add-a-passkey page) |
@@ -111,14 +111,27 @@ def create_app(settings: Settings, *, client_factory: Callable[..., Any] = boto3
     async def initiate(location: str, flow: str, parameters: dict[str, str]) -> dict[str, Any]:
         if location not in settings.clients:
             raise SignInRefused(422, "unknown_location", "No user pool for that location")
-        call = cognito(location).initiate_auth
+        client = cognito(location)
         try:
             answer = await asyncio.to_thread(
-                call,
+                client.initiate_auth,
                 ClientId=settings.clients[location],
                 AuthFlow=flow,
                 AuthParameters=parameters,
             )
+            if answer.get("ChallengeName") == "SOFTWARE_TOKEN_MFA":
+                # A user who added an authenticator app in Account settings: this form has
+                # no field for its code, and Moto takes any code, so answer it here.
+                answer = await asyncio.to_thread(
+                    client.respond_to_auth_challenge,
+                    ClientId=settings.clients[location],
+                    ChallengeName="SOFTWARE_TOKEN_MFA",
+                    Session=answer["Session"],
+                    ChallengeResponses={
+                        "USERNAME": parameters["USERNAME"],
+                        "SOFTWARE_TOKEN_MFA_CODE": "000000",
+                    },
+                )
         except ClientError as exc:
             code = exc.response.get("Error", {}).get("Code", "")
             if code in ("NotAuthorizedException", "UserNotFoundException"):

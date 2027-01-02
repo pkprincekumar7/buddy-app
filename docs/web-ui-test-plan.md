@@ -549,7 +549,7 @@ From `frontend/src/api`, plus the edge's `/auth/*`; each needs a builder (sectio
   `POST /auth/signout`, `GET /auth/passkey`
 - users: `GET /users/me`, `PUT /users/me/onboarding`, `POST /users/me/email` and `…/verify`,
   `GET /users/me/export`, `POST /users/me/signout-everywhere`, `GET/PUT /users/me/mfa`,
-  `DELETE /users/me`,
+  `POST/DELETE /users/me/mfa/totp` and `…/verify`, `DELETE /users/me`,
   `DELETE /users/me/consents/child_data`, `GET/PATCH /users/me/profile`,
   `GET/PATCH /users/me/preferences`
 - children: `GET/POST /children`, `GET/PATCH/DELETE /children/{id}`,

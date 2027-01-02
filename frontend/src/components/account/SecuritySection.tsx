@@ -5,11 +5,12 @@ import { Button } from '@/components/ui/button';
 import { httpErrorMessage } from '@/lib/apiError';
 import { authUrl } from '@/lib/signIn';
 import { cn } from '@/lib/utils';
+import AuthenticatorApp from './AuthenticatorApp';
 
 // Sign-in and security (docs/cognito-auth-plan.md phase 3, 13.1): passkeys are added on managed
 // login's own page, through the edge's `GET /auth/passkey`, which knows the session's location;
-// the email code at sign-in is `GET` / `PUT /users/me/mfa`. Authenticator apps (TOTP) aren't
-// offered yet.
+// the email code at sign-in is `GET` / `PUT /users/me/mfa`, and the authenticator app (TOTP)
+// is set up in AuthenticatorApp.tsx.
 
 const MFA_KEY = ['account', 'mfa'] as const;
 
@@ -95,6 +96,12 @@ export default function SecuritySection() {
           />
         </button>
       </div>
+
+      <AuthenticatorApp
+        on={mfa.data?.totp ?? false}
+        disabled={mfa.isPending || mfa.isError}
+        onSaved={(saved) => queryClient.setQueryData(MFA_KEY, saved)}
+      />
     </section>
   );
 }

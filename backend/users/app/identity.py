@@ -78,12 +78,18 @@ class TooManyRequests(IdentityError):
     """Cognito's rate limit, or too many failed attempts."""
 
 
+class NoSecret(IdentityError):
+    """A code for an authenticator app that was never started (no AssociateSoftwareToken)."""
+
+
 _ERRORS: dict[str, type[IdentityError]] = {
     "UserNotFoundException": UserGone,
     "NotAuthorizedException": NotAuthorized,
     "AliasExistsException": AlreadyExists,
     "UsernameExistsException": AlreadyExists,
     "CodeMismatchException": InvalidCode,
+    "EnableSoftwareTokenMFAException": InvalidCode,
+    "SoftwareTokenMFANotFoundException": NoSecret,
     "ExpiredCodeException": CodeExpired,
     "InvalidParameterException": InvalidInput,
     "InvalidPasswordException": InvalidInput,
@@ -112,9 +118,11 @@ class CognitoUser:
 @dataclass(frozen=True)
 class Mfa:
     """The user's MFA, as AdminGetUser gives it (phase 3): whether sign-in asks for a code
-    sent by email, and the methods they have (EMAIL_OTP, SOFTWARE_TOKEN_MFA)."""
+    sent by email, or from an authenticator app (TOTP), and the methods they have
+    (EMAIL_OTP, SOFTWARE_TOKEN_MFA)."""
 
     email: bool
+    totp: bool
     methods: tuple[str, ...]
 
 
@@ -256,17 +264,23 @@ class Identity:
             location, "admin_get_user", UserPoolId=self.pool_id(location), Username=username
         )
         methods = tuple(str(m) for m in found.get("UserMFASettingList") or [])
-        return Mfa(email="EMAIL_OTP" in methods, methods=methods)
+        return Mfa(
+            email="EMAIL_OTP" in methods, totp="SOFTWARE_TOKEN_MFA" in methods, methods=methods
+        )
 
-    async def set_email_mfa(self, location: str, username: str, enabled: bool) -> None:
-        """AdminSetUserMFAPreference: sign-in asks for a code sent to the user's email, or
-        stops asking. Turned on, it's the preferred method; their other methods are kept."""
+    async def set_mfa(self, location: str, username: str, *, email: bool, totp: bool) -> None:
+        """AdminSetUserMFAPreference, both methods at once: whether sign-in asks for a code
+        sent to the user's email, and for one from their authenticator app. With both on,
+        the authenticator app is the preferred one (it needs no email to arrive); Cognito
+        allows only one preferred method. TOTP can be turned on only once its first code was
+        verified (verify_totp)."""
         await self._call(
             location,
             "admin_set_user_mfa_preference",
             UserPoolId=self.pool_id(location),
             Username=username,
-            EmailMfaSettings={"Enabled": enabled, "PreferredMfa": enabled},
+            EmailMfaSettings={"Enabled": email, "PreferredMfa": email and not totp},
+            SoftwareTokenMfaSettings={"Enabled": totp, "PreferredMfa": totp},
         )
 
     async def enable(self, location: str, username: str) -> None:
@@ -335,3 +349,22 @@ class Identity:
             AttributeName="email",
             Code=code,
         )
+
+    async def start_totp(self, location: str, access_token: str) -> str:
+        """AssociateSoftwareToken: a new secret for the user's authenticator app, replacing
+        one not yet verified. It goes back to the user only: never log or store it."""
+        found = await self._call(location, "associate_software_token", AccessToken=access_token)
+        return str(found["SecretCode"])
+
+    async def verify_totp(self, location: str, access_token: str, code: str) -> None:
+        """VerifySoftwareToken: the app's first code proves it holds the secret; after this,
+        set_mfa can turn TOTP on."""
+        found = await self._call(
+            location,
+            "verify_software_token",
+            AccessToken=access_token,
+            UserCode=code,
+            FriendlyDeviceName="Authenticator app",
+        )
+        if found.get("Status") != "SUCCESS":
+            raise InvalidCode("VerifySoftwareToken")

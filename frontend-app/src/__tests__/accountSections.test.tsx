@@ -18,7 +18,7 @@ import SecuritySection from '@/components/account/SecuritySection';
 
 // The account settings' sections, as the web's (frontend/src/components/account/): the email
 // change with a code (4.7), the data export (4.6), withdrawing consent (4.8), and sign-in and
-// security (phase 3: passkeys, the email code at sign-in).
+// security (phase 3: passkeys, the email code and the authenticator app at sign-in).
 
 const mockAccount = {
   email: { change: jest.fn(), verify: jest.fn() },
@@ -26,7 +26,11 @@ const mockAccount = {
   withdrawChildData: jest.fn(),
   withdrawAiProcessing: jest.fn(),
   deleteAccount: jest.fn(),
-  mfa: { get: jest.fn(), setEmail: jest.fn() },
+  mfa: {
+    get: jest.fn(),
+    setEmail: jest.fn(),
+    totp: { start: jest.fn(), verify: jest.fn(), remove: jest.fn() },
+  },
 };
 jest.mock('@/api/account', () => ({
   get account() {
@@ -79,10 +83,24 @@ beforeEach(() => {
   mockAccount.withdrawAiProcessing.mockReset().mockResolvedValue(undefined);
   mockAccount.deleteAccount.mockReset().mockResolvedValue(undefined);
   mockLogout.mockReset().mockResolvedValue(undefined);
-  mockAccount.mfa.get.mockReset().mockResolvedValue({ email: false });
+  mockAccount.mfa.get
+    .mockReset()
+    .mockResolvedValue({ email: false, totp: false });
   mockAccount.mfa.setEmail
     .mockReset()
-    .mockImplementation((email: boolean) => Promise.resolve({ email }));
+    .mockImplementation((email: boolean) =>
+      Promise.resolve({ email, totp: false }),
+    );
+  mockAccount.mfa.totp.start.mockReset().mockResolvedValue({
+    secret: 'JBSWY3DPEHPK3PXP',
+    uri: 'otpauth://totp/Superpower%3Aparent%40example.test?secret=JBSWY3DPEHPK3PXP&issuer=Superpower',
+  });
+  mockAccount.mfa.totp.verify
+    .mockReset()
+    .mockResolvedValue({ email: false, totp: true });
+  mockAccount.mfa.totp.remove
+    .mockReset()
+    .mockResolvedValue({ email: false, totp: false });
   mockPasskeyUrl = 'https://auth-in.example.test/passkeys/add?x=1';
   mockToast.success.mockReset();
   mockToast.error.mockReset();
@@ -407,6 +425,112 @@ describe('sign-in and security', () => {
     expect(toggle().props.disabled).toBe(true);
     await act(async () => press('Try again'));
     await waitFor(() => expect(toggle().props.disabled).toBeFalsy());
+  });
+});
+
+describe('the authenticator app', () => {
+  const clients: QueryClient[] = [];
+  afterEach(() => {
+    clients.splice(0).forEach(c => c.clear());
+    jest.restoreAllMocks();
+  });
+
+  function setup() {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    clients.push(client);
+    render(
+      <QueryClientProvider client={client}>
+        <SecuritySection location="in" />
+      </QueryClientProvider>,
+    );
+  }
+  const start = () => screen.getByLabelText('Set up an authenticator app');
+
+  it('opens the app with the link, shows the key, checks the code, then removes it', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    setup();
+    await waitFor(() =>
+      expect(start().props.accessibilityState?.disabled).toBeFalsy(),
+    );
+    await act(async () => press('Set up an authenticator app'));
+    expect(screen.getByText('JBSW Y3DP EHPK 3PXP')).toBeTruthy();
+    await act(async () => press('Open in authenticator app'));
+    expect(open).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^otpauth:\/\/totp\/Superpower%3A.*secret=JBSWY3DPEHPK3PXP/,
+      ),
+    );
+    fireEvent.changeText(screen.getByLabelText('Code from the app'), '12345');
+    await act(async () => press('Turn on the app'));
+    expect(
+      screen.getByText('Enter the 6-digit code from the app.'),
+    ).toBeTruthy();
+    expect(mockAccount.mfa.totp.verify).not.toHaveBeenCalled();
+    fireEvent.changeText(screen.getByLabelText('Code from the app'), '123456');
+    await act(async () => press('Turn on the app'));
+    expect(mockAccount.mfa.totp.verify).toHaveBeenCalledWith('123456');
+    expect(mockToast.success).toHaveBeenCalledWith(
+      'Sign-in now asks for a code from your authenticator app.',
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText('Remove authenticator app')).toBeTruthy(),
+    );
+    await act(async () => press('Remove authenticator app'));
+    expect(mockAccount.mfa.totp.remove).toHaveBeenCalled();
+    await waitFor(() => expect(start()).toBeTruthy());
+  });
+
+  it('a wrong code is told so, Cancel keeps it off, and a link no app opens says so', async () => {
+    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no app'));
+    mockAccount.mfa.totp.verify.mockRejectedValue(
+      new ApiError(422, { code: 'invalid_code', msg: 'No' }),
+    );
+    setup();
+    await waitFor(() =>
+      expect(start().props.accessibilityState?.disabled).toBeFalsy(),
+    );
+    await act(async () => press('Set up an authenticator app'));
+    await act(async () => press('Open in authenticator app'));
+    expect(mockToast.error).toHaveBeenCalledWith(
+      'No authenticator app on this phone opened it. Enter the key instead.',
+    );
+    fireEvent.changeText(screen.getByLabelText('Code from the app'), '654321');
+    await act(async () => press('Turn on the app'));
+    expect(
+      screen.getByText("That code isn't right. Check the app and try again."),
+    ).toBeTruthy();
+    await act(async () => press('Cancel'));
+    expect(screen.queryByLabelText('Code from the app')).toBeNull();
+    expect(start()).toBeTruthy();
+  });
+
+  it("a setup that can't start, or a removal refused, says so", async () => {
+    mockAccount.mfa.totp.start.mockRejectedValue(
+      new ApiError(429, 'Too many requests'),
+    );
+    setup();
+    await waitFor(() =>
+      expect(start().props.accessibilityState?.disabled).toBeFalsy(),
+    );
+    await act(async () => press('Set up an authenticator app'));
+    expect(mockToast.error).toHaveBeenCalledWith(
+      'Too many tries. Please wait a while and try again.',
+    );
+    expect(screen.queryByLabelText('Code from the app')).toBeNull();
+  });
+
+  it('a refused removal keeps the app on', async () => {
+    mockAccount.mfa.get.mockResolvedValue({ email: false, totp: true });
+    mockAccount.mfa.totp.remove.mockRejectedValue(new Error('offline'));
+    setup();
+    await waitFor(() =>
+      expect(screen.getByLabelText('Remove authenticator app')).toBeTruthy(),
+    );
+    await act(async () => press('Remove authenticator app'));
+    expect(mockToast.error).toHaveBeenCalledWith('offline');
+    expect(screen.getByLabelText('Remove authenticator app')).toBeTruthy();
   });
 });
 

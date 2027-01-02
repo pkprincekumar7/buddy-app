@@ -105,6 +105,7 @@ tagged `smoke`.
 | ACC-12 | Withdraw permission to use AI sends it once, deletes nothing, and opens the first-run step | `account/ACC-12-withdraw-ai-processing.yaml` | pass | pass |
 | ACC-13 | Questions and complaints shows the contact person and the 30-day grievance period | `account/ACC-13-contact-and-grievance-period.yaml` | pass | pass |
 | ACC-10 | the email code at sign-in turns on and off (`PUT /users/me/mfa`, each sent once); Add a passkey opens managed login, which the test build hasn't, so it's checked in dev | `account/ACC-10-email-code-at-sign-in.yaml` | pass | |
+| ACC-14 | an authenticator app is set up (the key shown, the first code sent once) and removed; Open in authenticator app is Jest's (`src/__tests__/accountSections.test.tsx`), since the test device has no authenticator app | `account/ACC-14-authenticator-app.yaml` | | |
 | ACC-11 | Home's prompt to add a passkey: no flow, since the test build has no managed login and never shows it (Jest: `src/__tests__/passkeyPrompt.test.tsx`; checked in dev) | — | | |
 
 Not device flows: ONB-02 (a photo: the picker is the OS's), ONB-05 (voice: the microphone),

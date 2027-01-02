@@ -15,6 +15,7 @@ from users_testkit import (
     LOCATION,
     OTHER,
     PARENT,
+    TOTP_SECRET,
     USERNAME,
     FakeIdentity,
     Running,
@@ -423,23 +424,28 @@ def test_reading_and_setting_email_mfa(mongo_uri):
     async def test(r: Running, fake: FakeIdentity) -> None:
         await create_account(r)
         response = await r.http.get(f"{ME}/mfa", headers=NEW)
-        assert response.status_code == 200 and response.json() == {"email": False}
+        assert response.status_code == 200 and response.json() == {"email": False, "totp": False}
         response = await r.http.put(f"{ME}/mfa", json={"email": True}, headers=NEW)
-        assert response.status_code == 200 and response.json() == {"email": True}
-        assert (await r.http.get(f"{ME}/mfa", headers=NEW)).json() == {"email": True}
+        assert response.status_code == 200 and response.json() == {"email": True, "totp": False}
+        assert (await r.http.get(f"{ME}/mfa", headers=NEW)).json() == {"email": True, "totp": False}
+        # The authenticator app stays as it is.
+        fake.totp_mfa = True
         assert (await r.http.put(f"{ME}/mfa", json={"email": False}, headers=NEW)).json() == {
-            "email": False
+            "email": False,
+            "totp": True,
         }
         assert fake.calls == [
             ("get_mfa", LOCATION, USERNAME),
-            ("set_email_mfa", LOCATION, USERNAME, True),
             ("get_mfa", LOCATION, USERNAME),
-            ("set_email_mfa", LOCATION, USERNAME, False),
+            ("set_mfa", LOCATION, USERNAME, True, False),
+            ("get_mfa", LOCATION, USERNAME),
+            ("get_mfa", LOCATION, USERNAME),
+            ("set_mfa", LOCATION, USERNAME, False, True),
         ]
         for body in ({}, {"email": "yes"}, {"email": True, "totp": True}):
             response = await r.http.put(f"{ME}/mfa", json=body, headers=NEW)
             assert response.status_code == 422, body
-        fake.errors["set_email_mfa"] = idp.TooManyRequests("LimitExceededException")
+        fake.errors["set_mfa"] = idp.TooManyRequests("LimitExceededException")
         assert (await r.http.put(f"{ME}/mfa", json={"email": True}, headers=NEW)).status_code == 429
         fake.errors["get_mfa"] = idp.IdentityUnavailable("InternalErrorException")
         assert (await r.http.get(f"{ME}/mfa", headers=NEW)).status_code == 503
@@ -454,10 +460,80 @@ def test_mfa_finds_the_username_when_the_account_has_none(mongo_uri):
         assert response.status_code == 200
         assert fake.calls == [
             ("get_user", LOCATION),
-            ("set_email_mfa", LOCATION, USERNAME, True),
+            ("get_mfa", LOCATION, USERNAME),
+            ("set_mfa", LOCATION, USERNAME, True, False),
         ]
         stored = await r.runtime.db[ACCOUNTS].find_one({"_id": PARENT})
         assert stored is not None and stored["username"] == USERNAME
+
+    live(mongo_uri, test)
+
+
+def test_adding_and_removing_an_authenticator_app(mongo_uri):
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        await create_account(r)
+        fake.email_mfa = True
+        response = await r.http.post(f"{ME}/mfa/totp", headers=NEW)
+        assert response.status_code == 200
+        assert response.json() == {
+            "secret": TOTP_SECRET,
+            "uri": f"otpauth://totp/Superpower%3Ajane%40example.com?secret={TOTP_SECRET}"
+            "&issuer=Superpower",
+        }
+        response = await r.http.post(f"{ME}/mfa/totp/verify", json={"code": "123456"}, headers=NEW)
+        assert response.status_code == 200 and response.json() == {"email": True, "totp": True}
+        assert (await r.http.get(f"{ME}/mfa", headers=NEW)).json() == {"email": True, "totp": True}
+        response = await r.http.delete(f"{ME}/mfa/totp", headers=NEW)
+        assert response.status_code == 200 and response.json() == {"email": True, "totp": False}
+        assert fake.calls == [
+            ("get_mfa", LOCATION, USERNAME),
+            ("start_totp", LOCATION),
+            ("verify_totp", LOCATION, "123456"),
+            ("get_mfa", LOCATION, USERNAME),
+            ("set_mfa", LOCATION, USERNAME, True, True),
+            ("get_mfa", LOCATION, USERNAME),
+            ("get_mfa", LOCATION, USERNAME),
+            ("set_mfa", LOCATION, USERNAME, True, False),
+        ]
+        # With the app on, a new setup would replace its secret: refused.
+        fake.totp_mfa = True
+        fake.calls.clear()
+        response = await r.http.post(f"{ME}/mfa/totp", headers=NEW)
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "totp_already_on"
+        assert fake.calls == [("get_mfa", LOCATION, USERNAME)]  # no new secret
+
+    live(mongo_uri, test)
+
+
+def test_the_authenticator_apps_code_is_checked(mongo_uri):
+    async def test(r: Running, fake: FakeIdentity) -> None:
+        await create_account(r, username=None)
+        verify = f"{ME}/mfa/totp/verify"
+        response = await r.http.post(verify, json={"code": "123456"}, headers=NEW)
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "totp_not_started"
+        for body in ({}, {"code": "12345"}, {"code": "abcdef"}, {"code": "123456", "x": 1}):
+            assert (await r.http.post(verify, json=body, headers=NEW)).status_code == 422, body
+        await r.http.post(f"{ME}/mfa/totp", headers=NEW)
+        fake.errors["verify_totp"] = idp.InvalidCode("EnableSoftwareTokenMFAException")
+        response = await r.http.post(verify, json={"code": "123456"}, headers=NEW)
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "invalid_code"
+        fake.errors["verify_totp"] = idp.TooManyRequests("TooManyFailedAttemptsException")
+        assert (await r.http.post(verify, json={"code": "123456"}, headers=NEW)).status_code == 429
+        fake.errors["verify_totp"] = idp.NotAuthorized("NotAuthorizedException")
+        assert (await r.http.post(verify, json={"code": "123456"}, headers=NEW)).status_code == 401
+        del fake.errors["verify_totp"]
+        # No stored username: found with GetUser, after the code is checked.
+        response = await r.http.post(verify, json={"code": "123456"}, headers=NEW)
+        assert response.status_code == 200 and response.json() == {"email": False, "totp": True}
+        assert ("get_user", LOCATION) in fake.calls
+        fake.totp_mfa = False
+        fake.errors["start_totp"] = idp.IdentityUnavailable("InternalErrorException")
+        assert (await r.http.post(f"{ME}/mfa/totp", headers=NEW)).status_code == 503
+        fake.errors["set_mfa"] = idp.TooManyRequests("LimitExceededException")
+        assert (await r.http.delete(f"{ME}/mfa/totp", headers=NEW)).status_code == 429
 
     live(mongo_uri, test)
 
@@ -470,6 +546,9 @@ def test_account_routes_need_the_record_and_cognito(mongo_uri):
             ("POST", f"{ME}/signout-everywhere", None),
             ("GET", f"{ME}/mfa", None),
             ("PUT", f"{ME}/mfa", {"email": True}),
+            ("POST", f"{ME}/mfa/totp", None),
+            ("POST", f"{ME}/mfa/totp/verify", {"code": "123456"}),
+            ("DELETE", f"{ME}/mfa/totp", None),
             ("PUT", f"{ME}/onboarding", onboarding()),
         ):
             response = await r.http.request(method, path, json=body, headers=NEW)

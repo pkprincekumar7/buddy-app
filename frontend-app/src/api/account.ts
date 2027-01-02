@@ -1,6 +1,7 @@
 // The account, through the users service (docs/api.md, "Users"), as the web app's
 // (frontend/src/api/account.ts): who is signed in (`GET /users/me`), the first-run step, the
-// profile and preferences, the email change, the export, the email code at sign-in, signing
+// profile and preferences, the email change, the export, the email code and the authenticator
+// app at sign-in, signing
 // out everywhere and deleting the account. Signing in and out themselves are the session's (api/session.ts).
 
 import type { components as UsersComponents } from './generated/users';
@@ -19,8 +20,10 @@ export type Preferences = UsersSchemas['Preferences'];
 export type OnboardingIn = UsersSchemas['OnboardingIn'];
 export type ConsentType = OnboardingIn['consents'][number]['type'];
 export type AccountExport = UsersSchemas['AccountExport'];
-/** Whether sign-in asks for a code sent to the email (phase 3). */
+/** Whether sign-in asks for a code sent to the email, or from an authenticator app (phase 3). */
 export type Mfa = UsersSchemas['MfaOut'];
+/** A new authenticator app's secret: the key to type in, and the `otpauth://` link. */
+export type TotpSetup = UsersSchemas['TotpSetupOut'];
 
 const ME = { params: { path: { user_id: 'me' } } };
 
@@ -82,6 +85,20 @@ export const account = {
     /** Turn the email code at sign-in on or off. */
     setEmail: (email: boolean): Promise<Mfa> =>
       unwrap(services.users.PUT('/api/v1/users/me/mfa', { body: { email } })),
+    totp: {
+      /** A new secret for the app; sign-in doesn't ask for its codes until `verify`. */
+      start: (): Promise<TotpSetup> =>
+        unwrap(services.users.POST('/api/v1/users/me/mfa/totp')),
+      /** The app's first code: sign-in then asks for its codes. */
+      verify: (code: string): Promise<Mfa> =>
+        unwrap(
+          services.users.POST('/api/v1/users/me/mfa/totp/verify', {
+            body: { code },
+          }),
+        ),
+      remove: (): Promise<Mfa> =>
+        unwrap(services.users.DELETE('/api/v1/users/me/mfa/totp')),
+    },
   },
 
   email: {

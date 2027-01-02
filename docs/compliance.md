@@ -459,6 +459,54 @@ itself.
 
 The full control list is the plan's section 8.
 
+### 7.1 How users authenticate
+
+Every way Amazon Cognito can authenticate a user, and whether Superpower uses it (checked
+2027-01-02 against `modules/cognito/main.tf`, `infra-live-identity/terraform/` and the users
+service). A change to the pools, the app clients or the MFA routes updates these tables.
+
+**Ways to sign in:**
+
+| # | Method (Cognito name) | Used? | Where and how | Compliance note |
+|---|---|---|---|---|
+| 1 | Password by SRP (`ALLOW_USER_SRP_AUTH`, `PASSWORD_SRP`) | ✅ Every environment | Every app client. The password itself never leaves the device. Policy: 15+ characters, no character-class rules, the last 5 can't be reused | NIST SP 800-63B-4. Fails Security Hub **Cognito.3** by design, suppressed with its reason (C-15) |
+| 2 | Plain password (`ALLOW_USER_PASSWORD_AUTH`, `PASSWORD`) | ❌ No | Dropped from the clients on 2027-01-02, with SRP alone being tried on `local` (plan 9, "How 3 was built"). Only Moto's pools allow it, for the dev-only local sign-in | Keeps the password off the network |
+| 3 | Choice-based sign-in (`ALLOW_USER_AUTH`) | ✅ Every environment | On whenever passkeys are. Managed login uses it to offer the password or a passkey | — |
+| 4 | Passkeys (`WEB_AUTHN`) | ✅ Optional per user | Bound to each pool's managed login domain. Added from Account settings (Add a passkey) and the prompt on Home after the first sign-in | Phishing-resistant, as NIST SP 800-63B-4 asks for |
+| 5 | Emailed code instead of a password (`EMAIL_OTP` as a first factor) | ❌ No | Dropped on 2027-01-02: managed login skipped the password (plan 13.1 item 1) | — |
+| 6 | Text-message code instead of a password (`SMS_OTP` as a first factor) | ❌ No | No SMS configuration | Avoids SIM-swap risk |
+| 7 | Google (social sign-in, OIDC) | ✅ Where configured | Only in an environment whose Google client is set (`COGNITO_GOOGLE_CLIENT_ID`). It links to an invited account only; anyone else is refused (the Pre sign-up trigger, plan 4.11) | Keeps sign-up invite-only |
+| 8 | Apple, Facebook, Amazon sign-in | ❌ No | — | — |
+| 9 | Enterprise federation (SAML, OIDC) | ❌ No | — | — |
+| 10 | Custom challenges run by Lambda (`CUSTOM_AUTH`) | ❌ No | — | **Cognito.4**: not applicable |
+| 11 | Server-side password sign-in (`ADMIN_USER_PASSWORD_AUTH`) | ❌ No | — | — |
+| 12 | Machine-to-machine (client credentials) | ❌ No | The services call each other with their own service tokens | — |
+| 13 | Identity pools (AWS credentials for users) | ❌ No | — | **Cognito.2**: not applicable |
+
+**The second step at sign-in (MFA):**
+
+| # | Method | Used? | Where and how | Compliance note |
+|---|---|---|---|---|
+| 14 | Authenticator app (TOTP) | ✅ Optional per user | Account settings, Authenticator app (`POST` / `DELETE /users/me/mfa/totp`, built 2027-01-02). The preferred second step when the email code is on too. No recovery codes: a user who loses the app uses the email code, or has their MFA reset by hand | If replicas come (decision 5, deferred), TOTP users must also get the email code |
+| 15 | Emailed code (`EMAIL_OTP` as MFA) | ✅ Optional per user | Account settings, Email code at sign-in (`PUT /users/me/mfa`). Needs SES out of the sandbox in stg and prod | — |
+| 16 | Text-message code | ❌ No | No SMS configuration | — |
+| — | The MFA policy | Optional (`mfa_configuration = "OPTIONAL"`) | Decided 2026-12-29 (plan 13.1 item 1) | **Cognito.5** covers only pools that allow password-only sign-in; these also allow passkeys. Whether to require MFA for children's data is open (section 17, the DPIA) |
+
+**Around sign-in:**
+
+| # | Cognito feature | Used? | Setting | Compliance note |
+|---|---|---|---|---|
+| 17 | Managed login, authorization code with PKCE | ✅ Yes | `allowed_oauth_flows = ["code"]`. The web page never holds a token (the edge token handler, plan 5.1); the mobile app signs in through Amplify in the system browser | RFC 9700, RFC 10017, RFC 8252 (table above) |
+| 18 | Token lifetimes, rotation and revocation | ✅ Yes | Access and ID tokens 5 minutes, refresh tokens 30 days, rotated (10-second grace) and revocable; `ALLOW_REFRESH_TOKEN_AUTH` never allowed. Sign out everywhere revokes them all | OWASP ASVS 5.0.0, RFC 9700 |
+| 19 | Threat protection (adaptive authentication, compromised credentials) | ⚠️ prod only | Plus plan in prod, audit-only (`AUDIT`) for two weeks from the first invitation, then full function (C-91). The other environments are on Essentials, without it | **Cognito.1**: suppressed until then, with its reason |
+| 20 | Invite-only accounts (`allow_admin_create_user_only = true`) | ✅ Yes | No self sign-up. Users come from `users.invite` or the Invite User workflow | Decision 6, to revisit before public launch |
+| 21 | Account recovery | ✅ Email only | A reset code to the verified email; no phone recovery. A user still on a temporary password can't reset | — |
+| 22 | User existence errors hidden (`prevent_user_existence_errors`) | ✅ Yes | A made-up email gets the same answers as a real one | Stops probing for accounts |
+| 23 | Case-insensitive usernames (`case_sensitive = false`) | ✅ Yes | — | — |
+| 24 | Remembered devices (device tracking) | ❌ No | Not configured | — |
+| 25 | WAF on the pools | ⚠️ stg and prod | A per-IP rate limit on sign-in and password reset, and AWS managed rules; Count mode first, then Block (plan 6.1) | The open parts of WAF-01 are ⏸ Deferred |
+| 26 | Deletion protection | ✅ Yes | `deletion_protection = "ACTIVE"` | **Cognito.6**: passes |
+
 ---
 
 ## 8. Your own audit: SOC 2 and ISO 27001

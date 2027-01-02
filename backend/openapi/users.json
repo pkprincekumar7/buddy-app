@@ -523,7 +523,7 @@
           "account"
         ],
         "summary": "Get Mfa",
-        "description": "Your MFA: whether sign-in asks for a code sent to your email (phase 3). Passkeys are added on managed login's own page.",
+        "description": "Your MFA: whether sign-in asks for a code sent to your email, or from your authenticator app (phase 3). Passkeys are added on managed login's own page.",
         "operationId": "get_mfa_api_v1_users_me_mfa_get",
         "responses": {
           "200": {
@@ -551,13 +551,121 @@
           "account"
         ],
         "summary": "Set Mfa",
-        "description": "Turn the email code at sign-in on or off (AdminSetUserMFAPreference). On, it's your preferred second step.",
+        "description": "Turn the email code at sign-in on or off (AdminSetUserMFAPreference); the authenticator app stays as it is. On, it's your preferred second step unless the authenticator app is on too.",
         "operationId": "set_mfa_api_v1_users_me_mfa_put",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/MfaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/mfa/totp": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Start Totp",
+        "description": "Start adding an authenticator app (AssociateSoftwareToken): a new secret, as a key and an `otpauth://` link. Sign-in doesn't ask for its codes until the first one is verified. Starting again replaces a secret not yet verified; with an app already on, remove it first. The secret is sent to you only, never logged or stored.",
+        "operationId": "start_totp_api_v1_users_me_mfa_totp_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpSetupOut"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Stop Totp",
+        "description": "Stop asking for the authenticator app's code at sign-in (AdminSetUserMFAPreference); the email code stays as it is. Adding the app again starts with a new secret.",
+        "operationId": "stop_totp_api_v1_users_me_mfa_totp_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaOut"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/mfa/totp/verify": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Verify Totp",
+        "description": "Finish adding the authenticator app with its first code (VerifySoftwareToken): sign-in then asks for its code, as your preferred second step.",
+        "operationId": "verify_totp_api_v1_users_me_mfa_totp_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeIn"
               }
             }
           },
@@ -996,14 +1104,19 @@
           "email": {
             "type": "boolean",
             "title": "Email"
+          },
+          "totp": {
+            "type": "boolean",
+            "title": "Totp"
           }
         },
         "type": "object",
         "required": [
-          "email"
+          "email",
+          "totp"
         ],
         "title": "MfaOut",
-        "description": "Your MFA (phase 3): `email`, whether sign-in asks for a code sent to your email."
+        "description": "Your MFA (phase 3): whether sign-in asks for a code sent to your email (`email`), and\nfor one from your authenticator app (`totp`)."
       },
       "OnboardingIn": {
         "properties": {
@@ -1340,6 +1453,25 @@
         ],
         "title": "ServiceExport",
         "description": "One service's part of an account export."
+      },
+      "TotpSetupOut": {
+        "properties": {
+          "secret": {
+            "type": "string",
+            "title": "Secret"
+          },
+          "uri": {
+            "type": "string",
+            "title": "Uri"
+          }
+        },
+        "type": "object",
+        "required": [
+          "secret",
+          "uri"
+        ],
+        "title": "TotpSetupOut",
+        "description": "`POST /users/me/mfa/totp`: the new secret for your authenticator app, as the key to\ntype in (`secret`) and as the `otpauth://` link a QR code or the phone opens (`uri`)."
       },
       "ValidationError": {
         "properties": {

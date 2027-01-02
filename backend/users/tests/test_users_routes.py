@@ -56,6 +56,8 @@ def test_internal_routes_stay_on_the_internal_app():
         "/api/v1/users/me/email/verify",
         "/api/v1/users/me/signout-everywhere",
         "/api/v1/users/me/mfa",
+        "/api/v1/users/me/mfa/totp",
+        "/api/v1/users/me/mfa/totp/verify",
         "/api/v1/users/me/export",
         "/api/v1/users/me/consents/child_data",
         "/api/v1/users/me/consents/ai_processing",

@@ -271,14 +271,13 @@ resource "aws_cognito_user_pool_client" "this" {
   # through GetTokensFromRefreshToken and the token endpoint, which need no flow here. Listed
   # explicitly because, left unset, Cognito adds ALLOW_REFRESH_TOKEN_AUTH by default. SRP alone
   # never sends the password. With passkeys or emailed codes as first factors, choice-based
-  # sign-in (ALLOW_USER_AUTH), which managed login then uses, and with it
-  # ALLOW_USER_PASSWORD_AUTH: choice-based sign-in offers the password only when the client
-  # allows that flow, not SRP (tried on the local pools, 2027-01-02: with ALLOW_USER_AUTH and
-  # SRP only, InitiateAuth answered "No available challenges for the user" for a user with a
-  # password and no passkey; that this flow fixes it is to confirm on the next local apply).
-  # The password then goes to Cognito itself over TLS, not by SRP, still under the pool's
-  # lockout, the WAF's sign-in rate limit (waf.tf) and, in prod, threat protection.
-  explicit_auth_flows = local.choice_based ? ["ALLOW_USER_AUTH", "ALLOW_USER_PASSWORD_AUTH", "ALLOW_USER_SRP_AUTH"] : ["ALLOW_USER_SRP_AUTH"]
+  # sign-in (ALLOW_USER_AUTH), which managed login then uses; it offers the password as
+  # PASSWORD_SRP through ALLOW_USER_SRP_AUTH. Not ALLOW_USER_PASSWORD_AUTH, which would add the
+  # PASSWORD challenge, sending the password itself: being tried on the local pools
+  # (2027-01-02) to see whether managed login signs in without it. If it doesn't, add it back
+  # here and in the test. The "No available challenges for the user" seen there first came
+  # from a user with no password (one that had only signed in with an emailed code).
+  explicit_auth_flows = local.choice_based ? ["ALLOW_USER_AUTH", "ALLOW_USER_SRP_AUTH"] : ["ALLOW_USER_SRP_AUTH"]
 
   access_token_validity  = 5
   id_token_validity      = 5

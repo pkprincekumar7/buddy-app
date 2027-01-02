@@ -1431,11 +1431,11 @@ and the identity stacks applied to dev).
 - **Decision 13.1 item 1: optional** (decided 2026-12-29). Every pool has
   `mfa_configuration = "OPTIONAL"` and signs in with a password or a passkey
   (`first_auth_factors`, `infra-live-identity/terraform/main.tf`; the emailed code as a first
-  factor was dropped on 2027-01-02, see 13.1 item 1); the app clients add
-  `ALLOW_USER_AUTH` (choice-based sign-in) and `ALLOW_USER_PASSWORD_AUTH` next to SRP when a first
-  factor other than the password is on (`modules/cognito/main.tf`; choice-based sign-in offers the
-  password only through `ALLOW_USER_PASSWORD_AUTH`, as the `local` pools showed on 2027-01-02),
-  and still never `ALLOW_REFRESH_TOKEN_AUTH`.
+  factor was dropped on 2027-01-02, see 13.1 item 1); the app clients add `ALLOW_USER_AUTH`
+  (choice-based sign-in) next to SRP when a first factor other than the password is on
+  (`modules/cognito/main.tf`; choice-based sign-in then offers the password as `PASSWORD_SRP`),
+  and never `ALLOW_USER_PASSWORD_AUTH`, which sends the password itself, or
+  `ALLOW_REFRESH_TOKEN_AUTH`.
 - **The settings: "Sign-in and security"** in both apps' Account settings
   (`frontend/src/components/account/SecuritySection.tsx`, and the mobile port):
   - **Add a passkey** opens managed login's own page, `https://<domain>/passkeys/add`, with the
@@ -1453,10 +1453,20 @@ and the identity stacks applied to dev).
     (`AdminGetUser`'s MFA list, `AdminSetUserMFAPreference` with `EmailMfaSettings`, the users
     task role's new permission in `infra-live-backend/terraform/identity.tf`). Moto takes the call
     and keeps no email MFA, so on the local stack the switch can't read back what it set.
-- **Deviation, recorded: no authenticator app (TOTP) in the apps yet.** TOTP is on in every pool
-  (the module turns it on with MFA), but the apps only offer passkeys and the email code; adding
-  TOTP setup (`AssociateSoftwareToken`, `VerifySoftwareToken`) is later work. If replicas come
-  (decision 5), TOTP users also need the email code (13.1 item 1).
+  - **Authenticator app** (TOTP, built 2027-01-02; TOTP is on in every pool, the module turns it
+    on with MFA): `POST /users/me/mfa/totp` (`AssociateSoftwareToken` with the user's access
+    token, which the clients' `aws.cognito.signin.user.admin` scope allows: no IAM permission)
+    answers the secret and its `otpauth://` link, never logged or stored; `…/totp/verify`
+    (`VerifySoftwareToken`) checks the app's first code and turns TOTP on; `DELETE …/totp` turns
+    it off. Each `AdminSetUserMFAPreference` now sends both methods, the authenticator app
+    preferred when both are on (Cognito allows one preferred method). The web shows a QR code
+    (`qrcode-generator`, drawn as SVG in `frontend/src/components/account/QrCode.tsx`), the key
+    and the link; the mobile app opens the link in the authenticator app, or shows the key.
+    Managed login asks for the app's code at sign-in. The apps have no recovery codes: a user
+    who loses the app signs in with the email code, if it's on, or needs their MFA reset by
+    hand (`aws cognito-idp admin-set-user-mfa-preference`). Moto takes any code, and the
+    dev-only sign-in answers the app's challenge itself (`backend/tools/local_signin.py`). If
+    replicas come (decision 5), TOTP users also need the email code (13.1 item 1).
 - **The prompt to add a passkey after the first sign-in** that 13.1 item 1's optional choice
   comes with: a card at the top of Home, "Sign in faster with a passkey", once on each device, after the
   first-run step (Home is only reached after it), with "Add a passkey" (the same page as the
@@ -1478,18 +1488,18 @@ and the identity stacks applied to dev).
   iOS the page opens in Safari, which shares managed login's session with the sign-in's
   browser session only if that wasn't a private one; otherwise it asks to sign in first);
   Google linking to an invited account and refusing an uninvited one (4.11); that managed login
-  signs in with the password and the passkey (both need `ALLOW_USER_AUTH`; without
-  `ALLOW_USER_PASSWORD_AUTH` the `local` pools offered no password, 2027-01-02, and that adding
-  it fixes this is to confirm there first); and, in stg, that the WAF's log shows the new steps
-  match no rule and that its sign-in rate limit (`waf_sign_in_paths`) covers the emailed-code steps, each of which sends
-  an email.
+  signs in with the password and the passkey (both need `ALLOW_USER_AUTH`; the password goes
+  by SRP alone, being tried on the `local` pools since 2027-01-02); and, in
+  stg, that the WAF's log shows the new steps match no rule and that its sign-in rate limit
+  (`waf_sign_in_paths`) covers the emailed-code steps, each of which sends an email.
 - **Tests:** `terraform test` in `modules/cognito`, `infra-live-identity` (every environment's
   tfvars) and `infra-live-backend`; the users service's MFA routes and calls (coverage 100%), the
-  local sign-in's passkey page, `scripts/e2e/full-journey.py` (`GET` / `PUT /users/me/mfa`); the
+  local sign-in's passkey page and its answer to the app's challenge,
+  `scripts/e2e/full-journey.py` (`GET` / `PUT /users/me/mfa`, the authenticator app); the
   token handler's `/auth/passkey` (`infra-live-edge/functions/token-handler-lambda.test.js`);
-  Playwright ACC-09 to ACC-11 and the prompt's layout and axe check (`frontend/e2e/FLOWS.md`);
-  Jest for the mobile section, the prompt and `passkeyUrl`, and the Maestro flow ACC-10
-  (`frontend-app/.maestro/FLOWS.md`).
+  Playwright ACC-09 to ACC-11, ACC-14 and the prompt's layout and axe check
+  (`frontend/e2e/FLOWS.md`); Jest for the mobile section, the authenticator app, the prompt and
+  `passkeyUrl`, and the Maestro flows ACC-10 and ACC-14 (`frontend-app/.maestro/FLOWS.md`).
 
 **How 4a is run.** A checklist for the owner, in order; nothing in it is code. Each environment
 is finished, and its checks pass, before the next starts. Before step 1, phases 2a to 3 are
@@ -1930,9 +1940,9 @@ is in 13.2.
 ### 13.1 Open decisions
 
 1. **MFA: optional or required.** **Decided 2026-12-29: optional**, with passkeys and the email
-   code offered in the apps' settings (no authenticator app there yet), and a prompt on Home to
-   add a passkey after the first sign-in. How it's built: 9, "How 3
-   was built"; the question below, how required MFA and passwordless sign-in combine, is still to
+   code offered in the apps' settings (and, since 2027-01-02, an authenticator app), and a
+   prompt on Home to add a passkey after the first sign-in. How it's built: 9, "How 3 was
+   built"; the question below, how required MFA and passwordless sign-in combine, is still to
    check in dev. The pools have MFA optional (6.1): users may add TOTP, email codes
    or a passkey. That's usual for consumer apps, and in prod adaptive authentication (Plus) asks for
    MFA when a sign-in looks risky. But the accounts hold children's data, so decide on purpose:
@@ -1949,7 +1959,11 @@ is in 13.2.
    `first_auth_factors`, managed login (tried on the `local` pools) sent a code as soon as the
    email was entered, with no way to choose the password, so a user's password was never asked
    for. The pools now sign in with a password or a passkey; the email code stays as MFA, for
-   users who turn it on in Account settings.
+   users who turn it on in Account settings. An invited user who signed in only with the code
+   is confirmed without ever setting a password, and once the code is gone Cognito offers them
+   nothing ("No available challenges for the user", seen on the `local` pools): `users.seed`
+   sets one locally; deployed, such a user would need `admin-set-user-password` or a new
+   invite.
 
    If replicas are added later (decision 5), every user who sets up TOTP must also be offered email
    codes, since a replica doesn't support TOTP.

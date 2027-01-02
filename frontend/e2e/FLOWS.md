@@ -133,6 +133,7 @@ moment the gap is fixed (then remove the `test.fail`).
 | ACC-11 | Home's prompt to add a passkey, once on this device after the first-run step | done | flows/home.spec.ts: shown once, Not now puts it away (after a reload too); Add a passkey visits the edge's `/auth/passkey`, and Home no longer shows it; layout.spec.ts: "Home, the passkey prompt" (ALL-01, ALL-02). The other tests' Home has it put away (`fixtures.ts`, `api.passkeyPrompt`) |
 | ACC-12 | withdraw the AI permission (`DELETE /users/me/consents/ai_processing`) → the first-run step, nothing deleted | done | flows/parent.spec.ts: asks first, then the first-run step (child_data not sent); Cancel withdraws nothing |
 | ACC-13 | Questions and complaints: the contact person and the grievance period (DPDP Rules 9 and 14, docs/compliance.md C-35) | done | flows/parent.spec.ts: the role, the 30 days and the `mailto:` link shown |
+| ACC-14 | the authenticator app at sign-in: `POST /users/me/mfa/totp`, the first code (`…/verify`), then `DELETE …/totp` | done | flows/parent.spec.ts: the QR code, the key in groups and the `otpauth://` link shown; 6 digits before sending; the code sent and the app turned on, then removed; a wrong code told so and Cancel keeps it off; a setup that can't start and a refused removal say so |
 
 ## Everywhere (ALL)
 

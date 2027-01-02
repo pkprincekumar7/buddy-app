@@ -189,8 +189,8 @@ run "phase_3_settings" {
     error_message = "MFA is each user's choice; a password, a passkey or an emailed code signs in."
   }
   assert {
-    condition     = alltrue([for c in aws_cognito_user_pool_client.this : join(",", sort(tolist(c.explicit_auth_flows))) == "ALLOW_USER_AUTH,ALLOW_USER_PASSWORD_AUTH,ALLOW_USER_SRP_AUTH"])
-    error_message = "With passkeys or emailed codes, every client allows choice-based sign-in (USER_AUTH) and the password flow it offers the password through, next to SRP, and still never ALLOW_REFRESH_TOKEN_AUTH."
+    condition     = alltrue([for c in aws_cognito_user_pool_client.this : join(",", sort(tolist(c.explicit_auth_flows))) == "ALLOW_USER_AUTH,ALLOW_USER_SRP_AUTH"])
+    error_message = "With passkeys or emailed codes, every client allows choice-based sign-in (USER_AUTH) next to SRP, which it offers the password through, and never ALLOW_USER_PASSWORD_AUTH or ALLOW_REFRESH_TOKEN_AUTH."
   }
 }
 

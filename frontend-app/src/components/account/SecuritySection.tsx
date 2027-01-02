@@ -8,12 +8,14 @@ import { Pressable } from '@/components/ui/pressable';
 import { httpErrorMessage } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { color } from '@/theme';
+import AuthenticatorApp from './AuthenticatorApp';
 
 // "Sign-in and security", as the web's (frontend/src/components/account/SecuritySection.tsx):
 // passkeys are added on managed login's own page (docs/cognito-auth-plan.md phase 3), opened in
 // sign-in's browser session for the account's location (session.ts's openPasskeyPage) and back
 // through the app's passkey URL; the email
-// code at sign-in is `GET` / `PUT /users/me/mfa`. Authenticator apps (TOTP) aren't offered yet.
+// code at sign-in is `GET` / `PUT /users/me/mfa`, and the authenticator app (TOTP) is set up in
+// AuthenticatorApp.tsx.
 
 const MFA_KEY = ['account', 'mfa'] as const;
 
@@ -128,6 +130,12 @@ export default function SecuritySection({ location }: { location: string }) {
           ios_backgroundColor={color['surface-input']}
         />
       </View>
+
+      <AuthenticatorApp
+        on={mfa.data?.totp ?? false}
+        disabled={mfa.isPending || mfa.isError}
+        onSaved={saved => queryClient.setQueryData(MFA_KEY, saved)}
+      />
     </View>
   );
 }

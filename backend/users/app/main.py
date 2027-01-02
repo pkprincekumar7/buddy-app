@@ -5,8 +5,9 @@ internal (port 8001, through Cloud Map only). Each endpoint is in
 docs/api.md:
 
 - `GET /api/v1/users/me`, `PUT …/me/onboarding`, `POST …/me/email`, `…/me/email/verify`,
-  `…/me/signout-everywhere` and `GET` / `PUT …/me/mfa`: the caller's own account, before the
-  first-run step too (docs/cognito-auth-plan.md 4.4, 4.7, 4.8, phase 3), and `DELETE /api/v1/users/me`, which starts the
+  `…/me/signout-everywhere`, `GET` / `PUT …/me/mfa` and `POST` / `DELETE …/me/mfa/totp`,
+  `POST …/me/mfa/totp/verify`: the caller's own account, before the first-run step too
+  (docs/cognito-auth-plan.md 4.4, 4.7, 4.8, phase 3), and `DELETE /api/v1/users/me`, which starts the
   account's deletion (4.9, users.app.deletion). The account record is made by `users.invite`.
 - `GET` / `PATCH /api/v1/users/{user_id}/profile` and `…/preferences`: the user themself
   only (`{user_id}` = their id or `me`); there are no admin APIs in the app
@@ -25,6 +26,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
 from fastapi.exception_handlers import http_exception_handler
@@ -534,9 +536,23 @@ class MfaIn(BaseModel):
 
 
 class MfaOut(BaseModel):
-    """Your MFA (phase 3): `email`, whether sign-in asks for a code sent to your email."""
+    """Your MFA (phase 3): whether sign-in asks for a code sent to your email (`email`), and
+    for one from your authenticator app (`totp`)."""
 
     email: bool
+    totp: bool
+
+
+class TotpSetupOut(BaseModel):
+    """`POST /users/me/mfa/totp`: the new secret for your authenticator app, as the key to
+    type in (`secret`) and as the `otpauth://` link a QR code or the phone opens (`uri`)."""
+
+    secret: str
+    uri: str
+
+
+# The name authenticator apps show next to the code.
+TOTP_ISSUER = "Superpower"
 
 
 class DeleteMeIn(BaseModel):
@@ -775,8 +791,8 @@ async def signout_everywhere(
 @router.get(
     "/me/mfa",
     tags=["account"],
-    description="Your MFA: whether sign-in asks for a code sent to your email (phase 3). "
-    "Passkeys are added on managed login's own page.",
+    description="Your MFA: whether sign-in asks for a code sent to your email, or from your "
+    "authenticator app (phase 3). Passkeys are added on managed login's own page.",
     dependencies=[Depends(per_user("60/minute"))],
 )
 async def get_mfa(request: Request, runtime: Ready, caller: SignedInBeforeOnboarding) -> MfaOut:
@@ -784,14 +800,15 @@ async def get_mfa(request: Request, runtime: Ready, caller: SignedInBeforeOnboar
     account = await _account(runtime, caller)
     username = await _username(runtime, identity, caller, account, _token(request))
     mfa = await _cognito(identity.get_mfa(caller.location, username))
-    return MfaOut(email=mfa.email)
+    return MfaOut(email=mfa.email, totp=mfa.totp)
 
 
 @router.put(
     "/me/mfa",
     tags=["account"],
-    description="Turn the email code at sign-in on or off (AdminSetUserMFAPreference). On, "
-    "it's your preferred second step.",
+    description="Turn the email code at sign-in on or off (AdminSetUserMFAPreference); the "
+    "authenticator app stays as it is. On, it's your preferred second step unless the "
+    "authenticator app is on too.",
     dependencies=[Depends(per_user("10/hour"))],
 )
 async def set_mfa(
@@ -800,9 +817,80 @@ async def set_mfa(
     identity = _identity(runtime, caller)
     account = await _account(runtime, caller)
     username = await _username(runtime, identity, caller, account, _token(request))
-    await _cognito(identity.set_email_mfa(caller.location, username, body.email))
+    mfa = await _cognito(identity.get_mfa(caller.location, username))
+    await _cognito(identity.set_mfa(caller.location, username, email=body.email, totp=mfa.totp))
     # What Cognito accepted; Moto (the local stack) takes the call but keeps no email MFA.
-    return MfaOut(email=body.email)
+    return MfaOut(email=body.email, totp=mfa.totp)
+
+
+@router.post(
+    "/me/mfa/totp",
+    tags=["account"],
+    description="Start adding an authenticator app (AssociateSoftwareToken): a new secret, "
+    "as a key and an `otpauth://` link. Sign-in doesn't ask for its codes until the first "
+    "one is verified. Starting again replaces a secret not yet verified; with an app "
+    "already on, remove it first. The secret is sent to you only, never logged or stored.",
+    dependencies=[Depends(per_user("10/hour"))],
+)
+async def start_totp(
+    request: Request, runtime: Ready, caller: SignedInBeforeOnboarding
+) -> TotpSetupOut:
+    identity = _identity(runtime, caller)
+    account = await _account(runtime, caller)
+    token = _token(request)
+    username = await _username(runtime, identity, caller, account, token)
+    # AssociateSoftwareToken replaces the secret in use, so the app that's on would stop
+    # matching while sign-in still asks for its codes: it's removed first (DELETE).
+    if (await _cognito(identity.get_mfa(caller.location, username))).totp:
+        raise _error(409, "totp_already_on", "Remove the authenticator app first")
+    secret = await _cognito(identity.start_totp(caller.location, token))
+    label = quote(f"{TOTP_ISSUER}:{account['email']}", safe="")
+    uri = f"otpauth://totp/{label}?secret={quote(secret, safe='')}&issuer={TOTP_ISSUER}"
+    return TotpSetupOut(secret=secret, uri=uri)
+
+
+@router.post(
+    "/me/mfa/totp/verify",
+    tags=["account"],
+    description="Finish adding the authenticator app with its first code "
+    "(VerifySoftwareToken): sign-in then asks for its code, as your preferred second step.",
+    dependencies=[Depends(per_user("10/hour"))],
+)
+async def verify_totp(
+    body: CodeIn, request: Request, runtime: Ready, caller: SignedInBeforeOnboarding
+) -> MfaOut:
+    identity = _identity(runtime, caller)
+    account = await _account(runtime, caller)
+    token = _token(request)
+    try:
+        await identity.verify_totp(caller.location, token, body.code)
+    except idp.InvalidCode:
+        raise _error(422, "invalid_code", "That code isn't right") from None
+    except idp.NoSecret:
+        raise _error(409, "totp_not_started", "Start adding the app again") from None
+    except idp.IdentityError as exc:
+        raise _cognito_error(exc) from None
+    username = await _username(runtime, identity, caller, account, token)
+    mfa = await _cognito(identity.get_mfa(caller.location, username))
+    await _cognito(identity.set_mfa(caller.location, username, email=mfa.email, totp=True))
+    return MfaOut(email=mfa.email, totp=True)
+
+
+@router.delete(
+    "/me/mfa/totp",
+    tags=["account"],
+    description="Stop asking for the authenticator app's code at sign-in "
+    "(AdminSetUserMFAPreference); the email code stays as it is. Adding the app again "
+    "starts with a new secret.",
+    dependencies=[Depends(per_user("10/hour"))],
+)
+async def stop_totp(request: Request, runtime: Ready, caller: SignedInBeforeOnboarding) -> MfaOut:
+    identity = _identity(runtime, caller)
+    account = await _account(runtime, caller)
+    username = await _username(runtime, identity, caller, account, _token(request))
+    mfa = await _cognito(identity.get_mfa(caller.location, username))
+    await _cognito(identity.set_mfa(caller.location, username, email=mfa.email, totp=False))
+    return MfaOut(email=mfa.email, totp=False)
 
 
 class AccountExport(BaseModel):

@@ -183,15 +183,59 @@ export interface paths {
         };
         /**
          * Get Mfa
-         * @description Your MFA: whether sign-in asks for a code sent to your email (phase 3). Passkeys are added on managed login's own page.
+         * @description Your MFA: whether sign-in asks for a code sent to your email, or from your authenticator app (phase 3). Passkeys are added on managed login's own page.
          */
         get: operations["get_mfa_api_v1_users_me_mfa_get"];
         /**
          * Set Mfa
-         * @description Turn the email code at sign-in on or off (AdminSetUserMFAPreference). On, it's your preferred second step.
+         * @description Turn the email code at sign-in on or off (AdminSetUserMFAPreference); the authenticator app stays as it is. On, it's your preferred second step unless the authenticator app is on too.
          */
         put: operations["set_mfa_api_v1_users_me_mfa_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/mfa/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Totp
+         * @description Start adding an authenticator app (AssociateSoftwareToken): a new secret, as a key and an `otpauth://` link. Sign-in doesn't ask for its codes until the first one is verified. Starting again replaces a secret not yet verified; with an app already on, remove it first. The secret is sent to you only, never logged or stored.
+         */
+        post: operations["start_totp_api_v1_users_me_mfa_totp_post"];
+        /**
+         * Stop Totp
+         * @description Stop asking for the authenticator app's code at sign-in (AdminSetUserMFAPreference); the email code stays as it is. Adding the app again starts with a new secret.
+         */
+        delete: operations["stop_totp_api_v1_users_me_mfa_totp_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/mfa/totp/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify Totp
+         * @description Finish adding the authenticator app with its first code (VerifySoftwareToken): sign-in then asks for its code, as your preferred second step.
+         */
+        post: operations["verify_totp_api_v1_users_me_mfa_totp_verify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -386,11 +430,14 @@ export interface components {
         };
         /**
          * MfaOut
-         * @description Your MFA (phase 3): `email`, whether sign-in asks for a code sent to your email.
+         * @description Your MFA (phase 3): whether sign-in asks for a code sent to your email (`email`), and
+         *     for one from your authenticator app (`totp`).
          */
         MfaOut: {
             /** Email */
             email: boolean;
+            /** Totp */
+            totp: boolean;
         };
         /**
          * OnboardingIn
@@ -491,6 +538,17 @@ export interface components {
             };
             /** Files */
             files: components["schemas"]["ExportFile"][];
+        };
+        /**
+         * TotpSetupOut
+         * @description `POST /users/me/mfa/totp`: the new secret for your authenticator app, as the key to
+         *     type in (`secret`) and as the `otpauth://` link a QR code or the phone opens (`uri`).
+         */
+        TotpSetupOut: {
+            /** Secret */
+            secret: string;
+            /** Uri */
+            uri: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -872,6 +930,79 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MfaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_totp_api_v1_users_me_mfa_totp_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpSetupOut"];
+                };
+            };
+        };
+    };
+    stop_totp_api_v1_users_me_mfa_totp_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaOut"];
+                };
+            };
+        };
+    };
+    verify_totp_api_v1_users_me_mfa_totp_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeIn"];
             };
         };
         responses: {
